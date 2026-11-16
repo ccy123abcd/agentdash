@@ -1,0 +1,496 @@
+package com.zombieold.agentdash;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.ImageFormat;
+import android.graphics.Rect;
+import android.graphics.YuvImage;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.StreamConfigurationMap;
+import android.media.Image;
+import android.media.ImageReader;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.util.Size;
+
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * 手机摄像头 → 电脑 的推流服务。
+ *
+ * 走 Camera2 的 ImageReader（不预览，省电），拿 YUV 转 NV21 再压 JPEG，
+ * 用一条 TCP 长连接按「4 字节长度 + JPEG」往电脑 8868 端口推。
+ * 电脑那边（cam_bridge.py）只留最新一帧，转成 MJPEG 给 OBS 当摄像头。
+ *
+ * 用前台服务是为了熄屏 / 切后台也能继续推，不然系统几秒就把相机收走。
+ */
+public class CamService extends Service {
+
+    public static final String ACTION_START = "cam.start";
+    public static final String ACTION_STOP = "cam.stop";
+    public static final String ACTION_FLIP = "cam.flip";
+    public static final String EXTRA_HOST = "host";
+
+    public static final int PORT = 8868;
+
+    /** 给页面查状态用（Bridge 直接读这几个静态字段） */
+    public static volatile boolean running = false;
+    public static volatile String msg = "idle";
+    public static volatile int which = 1;          // 0 后置，1 前置（默认前置）
+    /** 当前实际推流的目标主机（USB 优先，失败才退到 WiFi） */
+    public static volatile String activeHost = "";
+
+    private static final String CH_ID = "agentdash_cam";
+    private static final int CH_NOTE = 0x0CA1;
+    /** 连不上时逐个试候选主机，每个给 1.2 秒；全失败就等下一帧再试 */
+    private static final int CONNECT_TIMEOUT_MS = 1200;
+    /** 已经退到备用链路后，每隔这么久回头试一次首选（USB） */
+    private static final long REPREFER_MS = 60000L;
+
+    private String host = "";
+    /** 候选主机列表，顺序即优先级：USB → WiFi → 其它 */
+    private volatile String[] hosts = new String[0];
+    private volatile int hostIdx = 0;
+    private volatile long repreferAt = 0;
+    /** v0.45：连不上电脑时指数退避（1s→2s→4s→…→30s）。
+     *  原来每出一帧就对每个候选主机 connect 一次，断网时会把 CPU / 网络栈烧满。 */
+    private volatile long nextRetryAt = 0;
+    private volatile int backoffMs = 0;
+    private HandlerThread camThread, sendThread;
+    private Handler camHandler, sendHandler;
+    private CameraDevice device;
+    private CameraCaptureSession session;
+    private ImageReader reader;
+    private int width = 640, height = 480;
+
+    /** 待发队列只留 2 帧：网络慢就丢旧的，不堆内存 */
+    private final ArrayBlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(2);
+    private volatile long lastFrameAt = 0;
+    private Socket sock;
+    private OutputStream out;
+
+    public static String stateJson() {
+        return "{\"on\":" + running + ",\"cam\":" + which
+                + ",\"host\":\"" + activeHost + "\""
+                + ",\"msg\":\"" + msg.replace("\"", "'") + "\"}";
+    }
+
+    /** 把 "10.194.163.168,192.168.1.1" 拆成候选列表（去重、去空） */
+    private void setHosts(String csv) {
+        if (csv == null) return;
+        List<String> list = new ArrayList<>();
+        for (String s : csv.split(",")) {
+            String h = s.trim();
+            if (h.length() == 0) continue;
+            if (h.startsWith("127.") || h.equals("localhost")) continue;
+            if (!list.contains(h)) list.add(h);
+        }
+        if (list.isEmpty()) return;
+        hosts = list.toArray(new String[0]);
+        host = hosts[0];
+        hostIdx = 0;
+        repreferAt = 0;
+        activeHost = "";
+        msg = "hosts:" + hosts.length;
+    }
+
+    @Override
+    public IBinder onBind(Intent i) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String act = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(act)) {
+            stopAll();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_FLIP.equals(act)) {
+            which = which == 0 ? 1 : 0;
+            restartCamera();
+            return START_STICKY;
+        }
+        if (intent != null && intent.hasExtra(EXTRA_HOST)) {
+            String h = intent.getStringExtra(EXTRA_HOST);
+            if (h != null && h.trim().length() > 0) setHosts(h);
+        }
+        startForegroundNote();
+        if (!running) startCamera();
+        return START_STICKY;
+    }
+
+    // ---------------------------------------------------------------- 通知
+
+    private void startForegroundNote() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(
+                    CH_ID, "摄像头推流", NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CH_ID)
+                : new Notification.Builder(this);
+        b.setContentTitle("手机摄像头正在推给电脑")
+                .setContentText("关掉这个服务：回到看板点「关」")
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setOngoing(true);
+        startForeground(CH_NOTE, b.build());
+    }
+
+    // ---------------------------------------------------------------- 相机
+
+    private void startCamera() {
+        if (camThread == null) {
+            camThread = new HandlerThread("cam");
+            camThread.start();
+            camHandler = new Handler(camThread.getLooper());
+        }
+        if (sendThread == null) {
+            sendThread = new HandlerThread("cam-send");
+            sendThread.start();
+            sendHandler = new Handler(sendThread.getLooper());
+            sendHandler.post(senderLoop);
+        }
+        openCamera();
+    }
+
+    private String pickCameraId() {
+        CameraManager mgr = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        try {
+            String fallback = null;
+            for (String id : mgr.getCameraIdList()) {
+                CameraCharacteristics c = mgr.getCameraCharacteristics(id);
+                Integer facing = c.get(CameraCharacteristics.LENS_FACING);
+                if (facing == null) continue;
+                if (fallback == null) fallback = id;
+                if (which == 1 && facing == CameraCharacteristics.LENS_FACING_FRONT) return id;
+                if (which == 0 && facing == CameraCharacteristics.LENS_FACING_BACK) return id;
+            }
+            return fallback;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void openCamera() {
+        CameraManager mgr = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        String id = pickCameraId();
+        if (id == null) {
+            fail("找不到摄像头");
+            return;
+        }
+        try {
+            CameraCharacteristics ch = mgr.getCameraCharacteristics(id);
+            StreamConfigurationMap map =
+                    ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            Size best = null;
+            if (map != null) {
+                for (Size s : map.getOutputSizes(ImageFormat.YUV_420_888)) {
+                    // 优先 16:9 且宽度接近 640，退而求其次选 4:3 640×480
+                    if (s.getWidth() == 640 && s.getHeight() == 360) { best = s; break; }
+                    if (best == null && s.getWidth() == 640 && s.getHeight() == 480) best = s;
+                }
+            }
+            if (best == null) best = new Size(640, 480);
+            width = best.getWidth();
+            height = best.getHeight();
+
+            reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2);
+            reader.setOnImageAvailableListener(onImage, camHandler);
+
+            if (Build.VERSION.SDK_INT >= 23
+                    && checkSelfPermission(android.Manifest.permission.CAMERA)
+                    != PackageManager.PERMISSION_GRANTED) {
+                fail("没有摄像头权限");
+                return;
+            }
+            msg = "opening";
+            mgr.openCamera(id, deviceCb, camHandler);
+        } catch (Exception e) {
+            fail("打开失败: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private final CameraDevice.StateCallback deviceCb = new CameraDevice.StateCallback() {
+        @Override
+        public void onOpened(CameraDevice cam) {
+            device = cam;
+            try {
+                final CaptureRequest.Builder req =
+                        cam.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                req.addTarget(reader.getSurface());
+                req.set(CaptureRequest.CONTROL_AE_MODE,
+                        CaptureRequest.CONTROL_AE_MODE_ON);
+                if (Build.VERSION.SDK_INT >= 23) {
+                    req.set(CaptureRequest.CONTROL_AF_MODE,
+                            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                }
+                List<android.view.Surface> targets = new ArrayList<>();
+                targets.add(reader.getSurface());
+                cam.createCaptureSession(targets, new CameraCaptureSession.StateCallback() {
+                    @Override
+                    public void onConfigured(CameraCaptureSession s) {
+                        session = s;
+                        try {
+                            s.setRepeatingRequest(req.build(), null, camHandler);
+                            running = true;
+                            msg = "running";
+                        } catch (Exception e) {
+                            fail("预览启动失败");
+                        }
+                    }
+
+                    @Override
+                    public void onConfigureFailed(CameraCaptureSession s) {
+                        fail("会话配置失败");
+                    }
+                }, camHandler);
+            } catch (Exception e) {
+                fail("创建请求失败");
+            }
+        }
+
+        @Override
+        public void onDisconnected(CameraDevice cam) {
+            cam.close();
+            device = null;
+            running = false;
+            msg = "disconnected";
+        }
+
+        @Override
+        public void onError(CameraDevice cam, int error) {
+            cam.close();
+            device = null;
+            fail("相机错误 " + error);
+        }
+    };
+
+    private final ImageReader.OnImageAvailableListener onImage =
+            new ImageReader.OnImageAvailableListener() {
+                @Override
+                public void onImageAvailable(ImageReader r) {
+                    Image img = null;
+                    try {
+                        img = r.acquireLatestImage();
+                        if (img == null) return;
+                        long now = System.currentTimeMillis();
+                        if (now - lastFrameAt < 80) return;   // 最多 ~12fps，别把手机烤了
+                        lastFrameAt = now;
+
+                        byte[] nv21 = toNv21(img, width, height);
+                        ByteArrayOutputStream bos = new ByteArrayOutputStream(64 * 1024);
+                        new YuvImage(nv21, ImageFormat.NV21, width, height, null)
+                                .compressToJpeg(new Rect(0, 0, width, height), 55, bos);
+                        byte[] jpeg = bos.toByteArray();
+                        if (!queue.offer(jpeg)) {      // 满了就丢最旧的
+                            queue.poll();
+                            queue.offer(jpeg);
+                        }
+                    } catch (Throwable t) {
+                        // 单帧失败不致命，继续
+                    } finally {
+                        if (img != null) img.close();
+                    }
+                }
+            };
+
+    /** YUV_420_888 → NV21（YuvImage 只吃 NV21） */
+    private static byte[] toNv21(Image image, int w, int h) {
+        byte[] out = new byte[w * h * 3 / 2];
+        Image.Plane[] p = image.getPlanes();
+        ByteBuffer yB = p[0].getBuffer();
+        ByteBuffer uB = p[1].getBuffer();
+        ByteBuffer vB = p[2].getBuffer();
+        int yStride = p[0].getRowStride();
+        int uvStride = p[1].getRowStride();
+        int uvPixel = p[1].getPixelStride();
+
+        int pos = 0;
+        for (int row = 0; row < h; row++) {
+            int base = row * yStride;
+            for (int col = 0; col < w; col++) out[pos++] = yB.get(base + col);
+        }
+        for (int row = 0; row < h / 2; row++) {
+            for (int col = 0; col < w / 2; col++) {
+                int i = row * uvStride + col * uvPixel;
+                out[pos++] = vB.get(i);
+                out[pos++] = uB.get(i);
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- 发送
+
+    private final Runnable senderLoop = new Runnable() {
+        @Override
+        public void run() {
+            while (true) {
+                byte[] jpeg;
+                try {
+                    jpeg = queue.poll(1, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (jpeg == null) continue;
+                if (hosts.length == 0) continue;
+
+                // 已经退到备用链路：隔一分钟回头试一次首选（USB），通了就自动切回去
+                long nowMs = System.currentTimeMillis();
+                // v0.45：退避期内只丢帧，不再发起 connect（原来每帧重连会烧满 CPU）
+                if (nowMs < nextRetryAt) continue;
+                if (hostIdx != 0 && nowMs >= repreferAt) {
+                    closeSocket();
+                    hostIdx = 0;
+                    host = hosts[0];
+                    msg = "retry preferred " + host;
+                }
+
+                if (!ensureSocket()) {
+                    if (hostIdx == 0 && repreferAt == 0) repreferAt = nowMs + REPREFER_MS;
+                    // v0.45：1s→2s→4s→…→30s，成功发帧后清零
+                    backoffMs = backoffMs == 0 ? 1000 : Math.min(backoffMs * 2, 30000);
+                    nextRetryAt = System.currentTimeMillis() + backoffMs;
+                    continue;
+                }
+                try {
+                    out.write(new byte[]{
+                            (byte) (jpeg.length >>> 24), (byte) (jpeg.length >>> 16),
+                            (byte) (jpeg.length >>> 8), (byte) jpeg.length});
+                    out.write(jpeg);
+                    out.flush();
+                    backoffMs = 0;              // v0.45：链路恢复，退避清零
+                    nextRetryAt = 0;
+                } catch (Exception e) {
+                    // 这条链路断了：下一帧自动换下一个候选主机
+                    closeSocket();
+                    hostIdx = (hostIdx + 1) % hosts.length;
+                    host = hosts[hostIdx];
+                    repreferAt = System.currentTimeMillis() + REPREFER_MS;
+                    msg = "failover -> " + host;
+                }
+            }
+        }
+    };
+
+    /** 按优先级依次尝试候选主机；连上哪个就记住哪个 */
+    private boolean ensureSocket() {
+        if (sock != null && !sock.isClosed() && sock.isConnected()) return true;
+        closeSocket();
+        if (hosts.length == 0) return false;
+        int n = hosts.length;
+        for (int k = 0; k < n; k++) {
+            int i = (hostIdx + k) % n;
+            String h = hosts[i];
+            try {
+                Socket s = new Socket();
+                s.connect(new InetSocketAddress(h, PORT), CONNECT_TIMEOUT_MS);
+                s.setTcpNoDelay(true);
+                sock = s;
+                out = s.getOutputStream();
+                hostIdx = i;
+                host = h;
+                activeHost = h;
+                msg = "linked " + h;
+                if (i != 0) repreferAt = System.currentTimeMillis() + REPREFER_MS;
+                return true;
+            } catch (Exception e) {
+                // 这个候选不通，试下一个
+            }
+        }
+        activeHost = "";
+        msg = "连不上电脑 " + hosts[hostIdx];
+        return false;
+    }
+
+    private void closeSocket() {
+        try {
+            if (out != null) out.close();
+        } catch (Exception ignored) {
+        }
+        try {
+            if (sock != null) sock.close();
+        } catch (Exception ignored) {
+        }
+        out = null;
+        sock = null;
+    }
+
+    // ---------------------------------------------------------------- 收尾
+
+    private void restartCamera() {
+        closeCamera();
+        running = false;
+        msg = "restarting";
+        camHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                openCamera();
+            }
+        }, 350);
+    }
+
+    private void closeCamera() {
+        try {
+            if (session != null) session.close();
+        } catch (Exception ignored) {
+        }
+        session = null;
+        try {
+            if (device != null) device.close();
+        } catch (Exception ignored) {
+        }
+        device = null;
+        try {
+            if (reader != null) reader.close();
+        } catch (Exception ignored) {
+        }
+        reader = null;
+    }
+
+    private void fail(String why) {
+        msg = "error:" + why;
+        running = false;
+    }
+
+    private void stopAll() {
+        running = false;
+        msg = "idle";
+        closeCamera();
+        closeSocket();
+        queue.clear();
+        stopForeground(true);
+        stopSelf();
+    }
+
+    @Override
+    public void onDestroy() {
+        stopAll();
+        super.onDestroy();
+    }
+}

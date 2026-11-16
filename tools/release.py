@@ -1,0 +1,141 @@
+# -*- coding: utf-8 -*-
+"""v0.33：发版收尾一条命令（把 RELEASE.md 的五步变成可执行的检查）。
+
+为什么要有这个脚本：版本号 / CHANGELOG / tag / push 这四件事全靠脑子记，
+一忙就漏（漏了就等于这一版没发）。脚本只做「机械部分」，写什么内容仍由人决定。
+
+用法：
+  runtime/python/python.exe tools/release.py                  # 只看下一步该做什么（不改文件）
+  runtime/python/python.exe tools/release.py --msg "fix(x): ..."   # 写 CHANGELOG 存根 + 提交 + 打 tag + push
+  runtime/python/python.exe tools/release.py --msg "..." --no-push  # 不推裸仓库
+
+约定（与 RELEASE.md 一致）：
+  · 版本号只加不减，从 git tag 推下一个 vX.YZ（+0.01）
+  · CHANGELOG 标题 `## v上一版 → v本版 · YYYY-MM-DD`（写明这一节的增量区间，
+    例如 `## v0.35 → v0.36 · 2026-11-10`，一眼看出是哪两版之间的改动）
+  · commit message 前缀 `[vX.YZ]`
+  · 运行态文件永不入库
+"""
+import argparse
+import datetime
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# 运行态 / 产物，永远不该进提交。
+# apps.json 即使在产品版也是"首启可写的运行态"：server.py 会生成随机 token
+# 写回去，所以绝不能随版本提交（否则某个开发者本机跑过一次，真实 token 就入库了）。
+# 干净的出厂模板只在 v0.46F 导入那次手工提交，之后靠 package_pc.py 的 CLEAN_CFG 生成。
+RUNTIME = {
+    "dashboard/apps.json",
+    "dashboard/license_state.json",
+    "dashboard/license_state.json.bak",
+    "dashboard/device_id.json",
+    "dashboard/device_id.json.bak",
+    "zoomcam/zoomcam.pid",
+}
+
+
+def git(*args, check=True, strip=True):
+    r = subprocess.run(("git",) + args, cwd=ROOT, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if check and r.returncode != 0:
+        sys.exit("git %s 失败：%s" % (" ".join(args), (r.stderr or r.stdout).strip()))
+    out = r.stdout or ""
+    return out.strip() if strip else out
+
+
+def latest_tag():
+    try:
+        return git("describe", "--tags", "--abbrev=0")
+    except SystemExit:
+        return ""
+
+
+def next_version(tag):
+    # 产品版 v0.46 起用 vX.YZF（FORMAL）后缀区分正式线；兼容无后缀的旧 tag。
+    m = re.match(r"v(\d+)\.(\d+)([A-Z]?)$", tag or "")
+    if not m:
+        sys.exit("最新 tag 不是 vX.YZ 或 vX.YZF 形式（当前 %r），先手工确认版本号" % tag)
+    return "v%s.%02d%s" % (m.group(1), int(m.group(2)) + 1, m.group(3))
+
+
+def dirty_files():
+    # 不能先 strip 再切片：porcelain 的第一列是空格，strip 会把状态位吃掉。
+    out = git("status", "--porcelain", strip=False)
+    files = []
+    for line in out.splitlines():
+        if len(line) < 4:
+            continue
+        files.append(line[3:].strip().strip('"'))
+    return files
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--msg", help="这次改动的描述（会拼成 [vX.YZ] <msg>）")
+    ap.add_argument("--no-push", action="store_true", help="只提交打 tag，不推裸仓库")
+    a = ap.parse_args()
+
+    tag = latest_tag()
+    ver = next_version(tag)
+    files = dirty_files()
+    real = [f for f in files if f not in RUNTIME]
+    print("仓库     :", ROOT)
+    print("上一版   :", tag or "(无)")
+    print("这一版   :", ver)
+    print("待提交   :", len(real), "个文件" + ("（另有 %d 个运行态文件会被跳过）" % (len(files) - len(real)) if len(files) != len(real) else ""))
+    for f in real:
+        print("   ·", f)
+
+    if not a.msg:
+        print("\n[只检查，未改动] 加 --msg \"fix(scope): 一句话\" 执行收尾五步。")
+        print("别忘了：改了代码要重打分发包 → runtime/python/python.exe package_pc.py")
+        return 0
+
+    if not real:
+        sys.exit("没有可提交的改动，别造空版本")
+
+    # 1) CHANGELOG 存根（已存在同名小节就不重复加）
+    cl = os.path.join(ROOT, "CHANGELOG.md")
+    text = open(cl, encoding="utf-8").read()
+    # v0.37：标题带「上一版 → 本版」区间，光写 v0.37 看不出这一节改自哪版。
+    head = "## %s → %s · %s" % (tag or "v0.00", ver,
+                                datetime.date.today().isoformat())
+    if head in text:
+        print("CHANGELOG 已有", head, "，跳过追加")
+    else:
+        with open(cl, "a", encoding="utf-8") as f:
+            f.write("\n%s\n\n- %s\n" % (head, a.msg))
+        print("CHANGELOG 追加", head)
+        if "CHANGELOG.md" not in real:
+            real.append("CHANGELOG.md")
+
+    # 2) 只提交真实改动，运行态一律跳过
+    git("add", "--", *real)
+    git("commit", "-m", "[%s] %s" % (ver, a.msg))
+    print("已提交 :", git("log", "--oneline", "-1"))
+
+    # 3) tag 指向刚提交的 HEAD（顺序不能反，否则 tag 落在上一版）
+    git("tag", "-a", ver, "-m", "%s %s" % (ver, a.msg))
+    print("已打标签:", ver)
+
+    # 4) 推裸仓库
+    if not a.no_push:
+        git("push", "backup", "main", "--tags")
+        print("已推裸仓库 backup")
+
+    print("\n收尾检查：")
+    print("  当前描述 :", git("describe", "--tags"))
+    left = [f for f in dirty_files() if f not in RUNTIME]
+    print("  未提交   :", left or "无（运行态文件不计）")
+    if left:
+        print("  ⚠ 还有真实改动没进这一版，补一个版本或 --amend")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

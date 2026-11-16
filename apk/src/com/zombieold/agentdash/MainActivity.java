@@ -1,0 +1,1180 @@
+package com.zombieold.agentdash;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.media.AudioAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.util.Log;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.Socket;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.Locale;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * AGENT 看板 —— 极简 WebView 套壳
+ *
+ * 做五件事：
+ *   1. 全屏沉浸（系统栏彻底隐藏，不留手势条区域）
+ *   2. 锁横屏（清单里 screenOrientation=landscape）
+ *   3. 插电常亮（FLAG_KEEP_SCREEN_ON）
+ *   4. 自动找电脑（UDP 广播，电脑换 IP 也不用重新打包）
+ *   5. 连不上时显示提示页，不白屏
+ */
+public class MainActivity extends Activity {
+
+    private static final int PORT = 8865;
+    private static final int DISCOVER_PORT = 8866;
+    // v0.44：APK 不再内置「所有电脑通用」的 token。电脑端首次启动会生成
+    // 每机唯一的随机 token，手机连上 8865 后走 /api/pair 取一次，按电脑地址缓存。
+    // 下面这枚只在「旧版电脑端（没有 /api/pair，返回 404）」时兜底；
+    // v0.44+ 电脑端永远不用它鉴权，从 APK 里抠出来也连不上任何新机器。
+    private static final String LEGACY_TOKEN = "1f8bd8429991598a";
+    private static final String KEY_TOKEN = "token_";
+
+    private static final String PREF = "agentdash";
+    private static final String KEY_IP = "last_ip";
+    /** v0.27：是否成功连上过电脑端。从没连上过 → 显示「还差电脑端」引导页；
+     *  连过又断 → 才是真网络问题，显示原来的「正在寻找电脑」。 */
+    private static final String KEY_EVER = "ever_connected";
+
+    /** v0.27：官网下载页。改域名必须同时改这两处，并重生成两张二维码 PNG。 */
+    private static final String URL_ZH = "https://aivaultpro.com/zh/agentdash";
+    private static final String URL_EN = "https://aivaultpro.com/agentdash";
+    /** 构建期用 segno 生成的静态二维码（dashboard/qr_zh.png / qr_en.png），
+     *  内联成 base64，连不上任何网络时也能显示。 */
+    private static final String QR_ZH = "iVBORw0KGgoAAAANSUhEUgAAAMYAAADGAQAAAACh4MLwAAABQ0lEQVR42u1YQQ7DIAyL1gfwJL7Ok3hApMxxgJ46aZfJhyE0teNiEcd2avGw3P4nH0+mYV0R1sKsX7Pnu3V/2dP61QmwdWC8JuANbLwCJ35FsJ3r8paoEqcYNmzU100PG8oK9rWhhi35FgO9EKCcFt/Yp7OfLdSntQpYpIwsdRHSkM6HAcpVfWXuDZCgvQnM2A5K2ILWMEpMnGUVqSnAOJ7auj10hwq2xbEoXzAWVEdDrljK5lSPFBCTwXY0jfSj6av0Avm27WAnJRFsRulIPGyHop9ITekLZV49cRblVHoBl5ZNSiXJnKmTLVefMvS6mJ9WZqNVjVtGhHLIGmcq/crcmx0zvXOvVEaqxFt8mzq+UPPCjm38UwxbJaUs6PJWsTmL40wGEpVsufmWTZGGFTXaSM1ZZRDe1mcHIX37f8n67uQNCnnamjFso00AAAAASUVORK5CYII=";
+    private static final String QR_EN = "iVBORw0KGgoAAAANSUhEUgAAAMYAAADGAQAAAACh4MLwAAABQ0lEQVR42u1YQQ7DIAyzxgN4El/nSX0AUubEtDt10i6TD0WIwbhYieOYIm7GwnPz9eYAR+PaY3Fi5BljvXA3/nVDbIMYG2H2uQDt+acJNkapxWQAm/a1ccIWmdlg6PywEUzm1C5uyTEirELg0YlvqtNxTaM6veSkzx00HS2wzfzpWQtJuTOzJnHbhdCnEupVp32iijRzKvqZ5FRR2hI34mpeHjlVnYp4XFdyzyWnLVQC0Mq0Lh9sB5RQYiv62WhIadoqvW21d4pbcoxpRclI6e5Ed4lbKm0JrxTYylsSkpzbxTcbfZM7QilweXJ1LhNs279Fci/7woCN9oYM29aTUQi9/FvZpJCS+OhbWRHUi3BUx4cP3/YbYdtLyM5ZvWXUvM6uavXOKr3N6RU3Wd8P8Yz4JqM7zydD7O7v9M56vmT9cvMGyibOpgeSDckAAAAASUVORK5CYII=";
+    /** 设置页「麦克风自动开启」，由页面的 setMicAutoStart() 写进来，默认开 */
+    private static final String KEY_MIC_AUTO = "mic_auto_start";
+
+    /** 第一次装、还没记过地址时用这个。连不上会自动广播搜，所以写错也没关系 */
+    private static final String FALLBACK_IP = "192.168.1.1";
+
+    /** USB 网络共享兜底：广播不通时直接 TCP 试这些地址（手机自己当网关，
+     *  电脑一般从 Android 的 DHCP 拿到 10.194.163.168） */
+    private static final String[] USB_FALLBACK = {"10.44.74.158"};
+
+    private WebView web;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private String base;            // http://ip:port
+    private boolean retrying = false;
+    private boolean discovering = false;
+    private boolean offlineShown = false;
+    private boolean preferring = false;
+    // v0.26：首屏加载超时兜底。开机后 USB 网络共享还没起来时，
+    // WebView 会一直停在纯黑空白、不回调 onReceivedError，得自己计时给提示页。
+    private boolean pageLoaded = false;
+    private Runnable loadTimeout = null;
+
+    // ---- v0.06：AI 事件 TTS 播报（APP 前台才播）--------------------------------
+    private boolean ttsForeground = false;       // onResume / onPause 控制
+    private TextToSpeech tts = null;
+    private boolean ttsReady = false;
+    private boolean ttsBusy = false;
+    private String activeUtteranceId = null;
+    private int speechSeq = 0;
+    private final ArrayDeque<String> speechQueue = new ArrayDeque<String>();
+    private String lastQueuedText = "";
+    private long lastQueuedAt = 0L;
+    private final Runnable releaseMicGate = new Runnable() {
+        @Override
+        public void run() {
+            MicService.setTtsSpeaking(false);
+            Log.i("AgentDashTts", "mic gate released");
+        }
+    };
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        hideSystemUi();
+
+        SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        String ip = sp.getString(KEY_IP, FALLBACK_IP);
+        base = "http://" + ip + ":" + PORT;
+
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF0B0F14);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        if (Build.VERSION.SDK_INT >= 21) {
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        }
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                retrying = false;
+                if (url != null && url.startsWith("http")) {
+                    pageLoaded = true;      // v0.26：取消首屏超时，别再弹提示页
+                    if (loadTimeout != null) handler.removeCallbacks(loadTimeout);
+                    offlineShown = false;   // 真的连上了，下次失败可以再显示提示页
+                    getSharedPreferences(PREF, MODE_PRIVATE)
+                            .edit().putBoolean(KEY_EVER, true).apply();
+                }
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                return openExternal(req.getUrl().toString());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return openExternal(url);
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
+                if (Build.VERSION.SDK_INT >= 23 && req.isForMainFrame()) {
+                    onLoadFailed();
+                }
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public void onReceivedError(WebView v, int code, String desc, String failingUrl) {
+                if (Build.VERSION.SDK_INT < 23) onLoadFailed();
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient());
+        // 页面轮询失败会回调 AgentDash.offline()，让 App 重新找电脑
+        web.addJavascriptInterface(new Bridge(), "AgentDash");
+        setContentView(web);
+        load();
+        preferUsbAsync();      // 页面先出来，后台再按 USB 优先换个更稳的地址
+        initTts();             // v0.06：本地 TTS 引擎异步初始化，不阻塞页面
+
+        // 麦克风跟着 App 一起开：打开看板就开始采集，不用再点一次
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                autoStartMic();
+            }
+        }, 1200);
+    }
+
+    // ---- v0.06：AI 事件 TTS 播报 --------------------------------------------
+    // 只播「完成 / 异常 / 兜底 / 等确认」类事件；APP 退到后台立刻停、不补播。
+    // 播报期间 MicService 仍保持 TCP 连接，只把上行 PCM 换成静音帧，避免自己听自己。
+
+    private void initTts() {
+        try {
+            tts = new TextToSpeech(MainActivity.this, new TextToSpeech.OnInitListener() {
+                @Override
+                public void onInit(final int status) {
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (status == TextToSpeech.SUCCESS) {
+                                configureTts();
+                                return;
+                            }
+                            // tts_default_synth=null 时默认引擎可能起不来；这台机器
+                            // 已安装 Google TTS，按官方 API 显式指定它兜底一次。
+                            Log.w("AgentDashTts", "default init failed status=" + status);
+                            initTtsWithEngine("com.google.android.tts");
+                        }
+                    });
+                }
+            });
+        } catch (Throwable t) {
+            Log.w("AgentDashTts", "init failed", t);
+        }
+    }
+
+    private void initTtsWithEngine(final String engine) {
+        try {
+            if (tts != null) {
+                try {
+                    tts.shutdown();
+                } catch (Throwable ignored) {
+                }
+                tts = null;
+            }
+            tts = new TextToSpeech(MainActivity.this, new TextToSpeech.OnInitListener() {
+                @Override
+                public void onInit(final int status) {
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (status == TextToSpeech.SUCCESS) {
+                                configureTts();
+                            } else {
+                                Log.w("AgentDashTts", "engine " + engine
+                                        + " init failed status=" + status);
+                            }
+                        }
+                    });
+                }
+            }, engine);
+        } catch (Throwable t) {
+            Log.w("AgentDashTts", "engine init failed", t);
+        }
+    }
+
+    private void configureTts() {
+        if (ttsReady || tts == null) return;
+        try {
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String utteranceId) {
+                    final String uid = utteranceId;
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Log.i("AgentDashTts", "onStart " + uid);
+                            MicService.setTtsSpeaking(true);
+                        }
+                    });
+                }
+
+                @Override
+                public void onDone(String utteranceId) {
+                    final String uid = utteranceId;
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            finishUtterance(uid, false);
+                        }
+                    });
+                }
+
+                @Override
+                @Deprecated
+                public void onError(String utteranceId) {
+                    final String uid = utteranceId;
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            finishUtterance(uid, true);
+                        }
+                    });
+                }
+
+                @Override
+                public void onError(String utteranceId, int errorCode) {
+                    final String uid = utteranceId;
+                    final int code = errorCode;
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Log.w("AgentDashTts", "onError " + uid + " code=" + code);
+                            finishUtterance(uid, true);
+                        }
+                    });
+                }
+
+                @Override
+                public void onStop(String utteranceId, boolean interrupted) {
+                    final String uid = utteranceId;
+                    final boolean intr = interrupted;
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Log.i("AgentDashTts", "onStop " + uid
+                                    + " interrupted=" + intr);
+                            finishUtterance(uid, true);
+                        }
+                    });
+                }
+            });
+
+            // 勿扰模式当前 allowMedia=true；USAGE_MEDIA 不会被 DND 掐掉。
+            // 不用 USAGE_ASSISTANCE_SONIFICATION：那是 system 类，反而可能被 DND 静音。
+            AudioAttributes aa = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+            tts.setAudioAttributes(aa);
+
+            int lang = tts.isLanguageAvailable(Locale.SIMPLIFIED_CHINESE);
+            Log.i("AgentDashTts", "zh_CN available=" + langResult(lang));
+            if (lang >= TextToSpeech.LANG_AVAILABLE) {
+                tts.setLanguage(Locale.SIMPLIFIED_CHINESE);
+            } else {
+                Log.w("AgentDashTts", "zh_CN voice data missing, keep engine default");
+            }
+            ttsReady = true;
+            pumpQueue();
+        } catch (Throwable t) {
+            Log.w("AgentDashTts", "configure failed", t);
+            ttsReady = false;
+        }
+    }
+
+    private String langResult(int r) {
+        if (r == TextToSpeech.LANG_MISSING_DATA) return "LANG_MISSING_DATA";
+        if (r == TextToSpeech.LANG_NOT_SUPPORTED) return "LANG_NOT_SUPPORTED";
+        if (r == TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE) return "LANG_COUNTRY_VAR_AVAILABLE";
+        if (r == TextToSpeech.LANG_COUNTRY_AVAILABLE) return "LANG_COUNTRY_AVAILABLE";
+        if (r == TextToSpeech.LANG_AVAILABLE) return "LANG_AVAILABLE";
+        return "code=" + r;
+    }
+
+    private void enqueueSpeak(String text) {
+        if (!ttsForeground) {
+            Log.i("AgentDashTts", "skip: app not foreground");
+            return;
+        }
+        if (text == null) return;
+        String s = text.trim();
+        if (s.length() == 0) return;
+        if (s.length() > 200) s = s.substring(0, 200);
+        long now = System.currentTimeMillis();
+        // 多个 Agent 同时完成、或适配器重试时，同一句 8 秒内只播一次。
+        if (s.equals(lastQueuedText) && now - lastQueuedAt < 8000L) {
+            Log.i("AgentDashTts", "skip duplicate: " + s);
+            return;
+        }
+        lastQueuedText = s;
+        lastQueuedAt = now;
+        if (speechQueue.size() >= 8) speechQueue.poll();   // 队列上限，丢最旧的
+        speechQueue.offer(s);
+        pumpQueue();
+    }
+
+    private void pumpQueue() {
+        if (!ttsForeground || !ttsReady || ttsBusy || tts == null) return;
+        String s = speechQueue.poll();
+        if (s == null || s.length() == 0) return;
+        handler.removeCallbacks(releaseMicGate);
+        ttsBusy = true;
+        activeUtteranceId = "adtts" + (++speechSeq);
+        MicService.setTtsSpeaking(true);
+        Bundle params = new Bundle();
+        params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, activeUtteranceId);
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+        int rc = tts.speak(s, TextToSpeech.QUEUE_FLUSH, params, activeUtteranceId);
+        Log.i("AgentDashTts", "speak " + activeUtteranceId
+                + " rc=" + rc + " text=" + s);
+        if (rc != TextToSpeech.SUCCESS) finishUtterance(activeUtteranceId, true);
+    }
+
+    private void finishUtterance(String uid, boolean failed) {
+        if (!ttsBusy) return;
+        if (activeUtteranceId != null && !activeUtteranceId.equals(uid)) return;
+        ttsBusy = false;
+        activeUtteranceId = null;
+        Log.i("AgentDashTts", "finish " + uid + " failed=" + failed);
+        if (!ttsForeground) {
+            speechQueue.clear();
+            MicService.setTtsSpeaking(false);
+            return;
+        }
+        if (!speechQueue.isEmpty()) {
+            pumpQueue();
+            return;
+        }
+        // 尾巴延时：等扬声器余音过去再放开麦克风，避免最后半句被自己录回去。
+        handler.removeCallbacks(releaseMicGate);
+        handler.postDelayed(releaseMicGate, 260);
+    }
+
+    private void clearSpeech() {
+        handler.removeCallbacks(releaseMicGate);
+        speechQueue.clear();
+        ttsBusy = false;
+        activeUtteranceId = null;
+        if (tts != null) {
+            try {
+                tts.stop();
+            } catch (Throwable ignored) {
+            }
+        }
+        MicService.setTtsSpeaking(false);
+        Log.i("AgentDashTts", "cleared, mic gate off");
+    }
+
+    private boolean micAutoStartEnabled() {
+        return getSharedPreferences(PREF, MODE_PRIVATE)
+                .getBoolean(KEY_MIC_AUTO, true);
+    }
+
+    /** 启动时自动开麦克风（用当前 base 的主机）；设置页关掉后整段跳过 */
+    private void autoStartMic() {
+        if (!micAutoStartEnabled()) return;
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(
+                android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        micHost = hostOf(base);
+        startMicService();
+    }
+
+    /** "http://10.194.163.168:8865" → "10.194.163.168" */
+    private static String hostOf(String url) {
+        try {
+            String s = url.replace("http://", "").replace("https://", "");
+            int i = s.indexOf(':');
+            return i > 0 ? s.substring(0, i) : s;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 暴露给页面的接口：页面连续几次拿不到数据就调 offline() */
+    public class Bridge {
+        /** 页面震动反馈（按钮按下 / 音量档位）。WebView 的 Vibration API 被禁时的兜底 */
+        @JavascriptInterface
+        public void vibrate(final int ms) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        int dur = Math.max(1, Math.min(ms, 60));
+                        Vibrator v = (Vibrator) getSystemService(
+                                android.content.Context.VIBRATOR_SERVICE);
+                        Log.i("AgentDashVib", "call ms=" + dur
+                                + " vibrator=" + (v != null)
+                                + " has=" + (v != null && v.hasVibrator()));
+                        if (v == null || !v.hasVibrator()) return;
+
+                        // 这台机器（Pixel 3 XL / API 31）的 HAL 上报 mSupportedEffects=[]，
+                        // 系统预置 CLICK/TICK 只能走 fallback 波形，dumpsys 里实际只有
+                        // 18~20ms，手感上等于没震。改成明确时长 + 满幅 oneshot：
+                        //   按钮 55ms、音量档位 25ms，都是能实实在在摸到的长度。
+                        int realMs = dur <= 15 ? 25 : 55;
+                        String effect;
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            // API 26 起公开、API 33 才废弃；在 API 31 上仍可用。
+                            // USAGE_ASSISTANCE_SONIFICATION 会被系统映射成 USAGE_TOUCH，
+                            // 触感反馈不受勿扰模式拦截（dumpsys 里已验证）。
+                            AudioAttributes aa = new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                                    .build();
+                            v.vibrate(VibrationEffect.createOneShot(realMs, 255), aa);
+                            effect = "oneshot " + realMs + "ms amp=255";
+                        } else {
+                            v.vibrate(realMs);
+                            effect = "legacy " + realMs + "ms";
+                        }
+                        Log.i("AgentDashVib", "vibrate ok ms=" + dur + " effect=" + effect);
+                    } catch (Throwable t) {
+                        // 桥方法绝不能把 App 弄崩：抓 Throwable（NoSuchMethodError 不是 Exception）
+                        Log.w("AgentDashVib", "vibrate failed", t);
+                    }
+                }
+            });
+        }
+
+        /** v0.06：页面在前台收到可播报事件时，把「来源：正文」交给原生 TTS。 */
+        @JavascriptInterface
+        public void speak(final String text) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    enqueueSpeak(text);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void offline() {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    reconnectAsync();
+                }
+            });
+        }
+
+        /** 摄像头推流：状态 {"on":true,"cam":0,"msg":"running"} */
+        @JavascriptInterface
+        public String camState() {
+            return CamService.stateJson();
+        }
+
+        /** 开摄像头推流，ip 是页面当前的电脑地址（location.hostname） */
+        @JavascriptInterface
+        public void camStart(final String ip) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    camHost = ip;
+                    if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(
+                            android.Manifest.permission.CAMERA)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{android.Manifest.permission.CAMERA},
+                                REQ_CAMERA);
+                        return;
+                    }
+                    startCamService();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void camStop() {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    stopService(new Intent(MainActivity.this, CamService.class));
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void camFlip() {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    Intent i = new Intent(MainActivity.this, CamService.class);
+                    i.setAction(CamService.ACTION_FLIP);
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+                    else startService(i);
+                }
+            });
+        }
+
+        /** 麦克风推流：状态 {"on":true,"host":"10.194.163.168","level":0.12,"msg":"running"} */
+        @JavascriptInterface
+        public String micState() {
+            return MicService.stateJson();
+        }
+
+        @JavascriptInterface
+        public void micStart(final String ip) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    micHost = ip;
+                    if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(
+                            android.Manifest.permission.RECORD_AUDIO)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},
+                                REQ_MIC);
+                        return;
+                    }
+                    startMicService();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void micStop() {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    stopService(new Intent(MainActivity.this, MicService.class));
+                }
+            });
+        }
+
+        /** 设置页「麦克风自动开启」：记住下次启动的行为，关的时候顺手停掉当前服务。
+         *  电脑端 /api/config 也存了一份，用来掐断 mic_bridge 的 adb 自动重拉。 */
+        @JavascriptInterface
+        public void setMicAutoStart(final boolean on) {
+            MainActivity.this.getSharedPreferences(PREF, MODE_PRIVATE)
+                    .edit().putBoolean(KEY_MIC_AUTO, on).apply();
+            if (!on) {
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            stopService(new Intent(MainActivity.this, MicService.class));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                });
+            }
+        }
+    }
+
+    private static final int REQ_CAMERA = 4711;
+    private static final int REQ_MIC = 4712;
+    private String camHost = null;
+    private String micHost = null;
+
+    private void startCamService() {
+        Intent i = new Intent(this, CamService.class);
+        i.setAction(CamService.ACTION_START);
+        i.putExtra(CamService.EXTRA_HOST, camHost);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+        else startService(i);
+    }
+
+    private void startMicService() {
+        Intent i = new Intent(this, MicService.class);
+        i.setAction(MicService.ACTION_START);
+        i.putExtra(MicService.EXTRA_HOST, micHost);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+        else startService(i);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == REQ_CAMERA) {
+            if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startCamService();
+            } else {
+                CamService.msg = "error:没给摄像头权限";
+            }
+        } else if (req == REQ_MIC) {
+            if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startMicService();
+            } else {
+                MicService.msg = "error:没给录音权限";
+            }
+        }
+    }
+
+    /** 后台重新发现（已经在发现中就不重复起线程） */
+    private void reconnectAsync() {
+        if (discovering) return;
+        discovering = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                discover();
+            }
+        }).start();
+    }
+
+    /** v0.44：/api/pair 的结果。ok=拿到 token；oldPc=旧电脑端(404)。 */
+    private static class PairResult {
+        boolean ok = false;
+        boolean oldPc = false;
+        String token = "";
+    }
+
+    /** base 形如 http://ip:8865，取纯主机名给 /api/pair 用。 */
+    private String baseHost() {
+        String h = base;
+        if (h == null) return FALLBACK_IP;
+        if (h.startsWith("http://")) h = h.substring(7);
+        else if (h.startsWith("https://")) h = h.substring(8);
+        int slash = h.indexOf('/');
+        if (slash >= 0) h = h.substring(0, slash);
+        int colon = h.indexOf(':');
+        if (colon > 0) h = h.substring(0, colon);
+        return h.length() > 0 ? h : FALLBACK_IP;
+    }
+
+    /** 按电脑地址缓存 token：换一台电脑自然用那台自己的凭证。 */
+    private String savedToken(String host) {
+        return getSharedPreferences(PREF, MODE_PRIVATE)
+                .getString(KEY_TOKEN + host, "");
+    }
+
+    private void saveToken(String host, String t) {
+        getSharedPreferences(PREF, MODE_PRIVATE)
+                .edit().putString(KEY_TOKEN + host, t).apply();
+    }
+
+    /** 子线程调用：向这台电脑要 token。旧电脑端没有这个路由 → 404。 */
+    private PairResult fetchToken(String host) {
+        PairResult r = new PairResult();
+        java.net.HttpURLConnection c = null;
+        try {
+            java.net.URL u = new java.net.URL(
+                    "http://" + host + ":" + PORT + "/api/pair");
+            c = (java.net.HttpURLConnection) u.openConnection();
+            c.setConnectTimeout(1200);
+            c.setReadTimeout(1200);
+            c.setRequestMethod("GET");
+            int code = c.getResponseCode();
+            if (code == 404) { r.oldPc = true; return r; }
+            if (code != 200) return r;
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[512];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            String s = bo.toString("UTF-8");
+            // 响应很小且格式固定 {"token":"..."}，手写取值，不引 JSON 依赖
+            int i = s.indexOf("\"token\"");
+            if (i < 0) return r;
+            int colon = s.indexOf(':', i);
+            int q1 = colon < 0 ? -1 : s.indexOf('"', colon + 1);
+            int q2 = q1 < 0 ? -1 : s.indexOf('"', q1 + 1);
+            if (q2 < 0) return r;
+            String t = s.substring(q1 + 1, q2).trim();
+            if (t.length() >= 8) { r.token = t; r.ok = true; }
+            return r;
+        } catch (Exception e) {
+            return r;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private void load() {
+        if (web == null) return;
+        // v0.26：连不上时 WebView 不保证回调 onReceivedError（连接被挂起/超时），
+        // 3.5 秒还没 onPageFinished 就主动显示「正在寻找电脑」，避免一片黑。
+        // 每次 load 先撤掉上一轮的计时器，防止多轮重连堆积。
+        pageLoaded = false;
+        if (loadTimeout != null) handler.removeCallbacks(loadTimeout);
+        loadTimeout = new Runnable() {
+            @Override public void run() {
+                if (pageLoaded) return;
+                showOffline();
+                reconnectAsync();
+            }
+        };
+        handler.postDelayed(loadTimeout, 3500);
+
+        final String host = baseHost();
+        final String cached = savedToken(host);
+        // 先用手上的 token 立刻渲染，不让用户等一次网络往返
+        if (cached.length() > 0) {
+            web.loadUrl(base + "/?k=" + cached);
+        }
+        // v0.44：每次 load 都向当前电脑确认一次 token（局域网一次往返 <10ms），
+        // 换电脑 / 电脑重置过 token 都能自愈，不用手动清缓存。
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final PairResult r = fetchToken(host);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (web == null) return;
+                        if (r.ok) {
+                            if (!r.token.equals(cached)) {
+                                saveToken(host, r.token);
+                                web.loadUrl(base + "/?k=" + r.token);
+                            }
+                        } else if (r.oldPc && cached.length() == 0) {
+                            // 只升级了 APK、电脑端还是旧版：用旧版凭证兜底。
+                            // 新版电脑端不认这枚值，不构成共享密钥后门。
+                            saveToken(host, LEGACY_TOKEN);
+                            web.loadUrl(base + "/?k=" + LEGACY_TOKEN);
+                        }
+                        // 网络失败时什么都不做：交给 3.5s 超时的
+                        // showOffline() + reconnectAsync()。若这里随便加载
+                        // 一个页面，onPageFinished 会把 pageLoaded 置 true，
+                        // 反而再也不重连了。
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 连不上：先给用户一个说明，再偷偷去广播找电脑 */
+    private void onLoadFailed() {
+        showOffline();
+        reconnectAsync();
+    }
+
+    /** 引导页里的官网链接交给系统浏览器，别在 WebView 里打开（没网时至少能留住网址）。 */
+    private boolean openExternal(String u) {
+        if (u != null && u.startsWith("https://aivaultpro.com/")) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)));
+            } catch (Exception e) {
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** 提示页。第一次连不上就显示，之后每 2 秒静默重试，不反复重绘。
+     *  v0.27：分两种 —— 从没连上过说明「还差电脑端」，别再误导用户去查网络。 */
+    private void showOffline() {
+        if (offlineShown || web == null) return;
+        offlineShown = true;
+        boolean ever = getSharedPreferences(PREF, MODE_PRIVATE)
+                .getBoolean(KEY_EVER, false);
+        web.loadDataWithBaseURL(null, ever ? offlineHtml() : guideHtml(),
+                "text/html", "utf-8", null);
+    }
+
+    /** 连过又断：开机 rndis 未就绪那类真网络问题。中英并列，改一处要改另一处。 */
+    private String offlineHtml() {
+        return "<!DOCTYPE html><html><head>"
+                + "<meta name=viewport content='width=device-width,initial-scale=1'>"
+                + "<style>html,body{margin:0;height:100%;background:#000000}"
+                + "body{display:flex;flex-direction:column;align-items:center;"
+                + "justify-content:center;font-family:sans-serif;color:#8b949e}"
+                + "h2{color:#3fb950;font-size:19px;margin:0 0 12px;font-weight:600}"
+                + "p{font-size:13px;margin:3px 0}"
+                + ".d{display:inline-block;width:7px;height:7px;border-radius:50%;"
+                + "background:#d29922;margin-right:7px;vertical-align:middle}"
+                + ".a{color:#484f58;margin-top:16px;font-size:11px}"
+                + "</style></head><body>"
+                + "<h2>正在寻找电脑 / Looking for your PC</h2>"
+                + "<p><span class=d></span>正在局域网内自动搜索 / Searching the local network</p>"
+                + "<p class=a>WiFi 或 USB 网络共享，任一条通就行 / WiFi or USB tethering</p>"
+                + "<p class=a>" + base + "</p>"
+                + "</body></html>";
+    }
+
+    /** v0.27：只装了手机 APK 的用户看到的引导页。
+     *  注意：这张页在连不上服务端时显示，拿不到 dashboard/i18n.py 的语言包，
+     *  所以中英文案必须在这里成对维护 —— 中文改了英文一定要一起改。
+     *  纯 HTML + 内联 data URI 二维码，不联网、不依赖 JS 桥。 */
+    private String guideHtml() {
+        boolean zh = "zh".equals(Locale.getDefault().getLanguage());
+        String url = zh ? URL_ZH : URL_EN;
+        String qr = zh ? QR_ZH : QR_EN;
+        String title = zh ? "还差一步：安装电脑端" : "One more step: install the PC app";
+        String why = zh
+                ? "AgentDash 需要电脑端 + 手机端配合。你现在只装了手机端，所以连不上 —— 不是网络问题。"
+                : "AgentDash needs both the PC app and the phone app. You only have the phone app, so there is nothing to connect to. This is not a network problem.";
+        String how = zh ? "怎么做" : "What to do";
+        String s1 = zh ? "在电脑上打开下载页，下载并解压完整安装包"
+                       : "On your PC, open the download page and unzip the full package";
+        String s2 = zh ? "双击「启动托盘.bat」启动电脑端"
+                       : "Run the PC launcher from the unzipped folder";
+        String s3 = zh ? "用 USB 连上手机并允许 USB 调试，电脑端会自动装好手机端；回到本页会自动连上"
+                       : "Connect the phone over USB and allow USB debugging. The PC app installs the phone app automatically, then this page connects on its own.";
+        String qrTip = zh ? "或扫码打开下载页" : "Or scan to open the download page";
+        String noNet = zh
+                ? "现在没网？记下网址，连上 WiFi 后用电脑打开。装好电脑端后本页会自动跳转。"
+                : "Offline right now? Note the URL and open it on your PC later. This page switches over automatically once the PC app is running.";
+        return "<!DOCTYPE html><html><head>"
+                + "<meta name=viewport content='width=device-width,initial-scale=1'>"
+                + "<style>html,body{margin:0;background:#0b0f14;color:#c9d1d9;"
+                + "font-family:sans-serif}"
+                + ".w{max-width:860px;margin:0 auto;padding:14px 22px}"
+                + "h2{color:#3fb950;font-size:17px;margin:0 0 6px;font-weight:600}"
+                + "h3{color:#d29922;font-size:13px;margin:10px 0 4px;font-weight:600}"
+                + "p{font-size:12px;margin:4px 0;line-height:1.5}"
+                + "ol{padding-left:18px;margin:4px 0;font-size:12px;line-height:1.55}"
+                + "a{color:#58a6ff;word-break:break-all;font-size:12px}"
+                + ".qr{width:104px;height:104px;image-rendering:pixelated;background:#fff;"
+                + "padding:5px;border-radius:6px}"
+                + ".row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:8px}"
+                + ".m{color:#6e7681;font-size:11px;margin-top:10px}"
+                + "</style></head><body><div class=w>"
+                + "<h2>" + title + "</h2><p>" + why + "</p>"
+                + "<h3>" + how + "</h3><ol><li>" + s1 + "</li><li>" + s2
+                + "</li><li>" + s3 + "</li></ol>"
+                + "<div class=row><img class=qr src='data:image/png;base64," + qr + "'>"
+                + "<div><p>" + qrTip + "</p><a href='" + url + "'>" + url + "</a>"
+                + "<p class=m>aivaultpro.com</p></div></div>"
+                + "<p class=m>" + noNet + "</p>"
+                + "</div></body></html>";
+    }
+
+    /** 启动后后台跑一遍：按 USB 优先的顺序找电脑，找到的比当前更优先就切过去。
+     *
+     *  为什么要这一步：上次记下的地址可能是 WiFi（比如上次 USB 没开），
+     *  而 WiFi 会被路由器跨频段隔离，时通时不通。candidateIps() 里 USB 排第一，
+     *  所以这里只要能通就切到 USB；USB 不通就什么都不做，继续用原来的地址（WiFi 兜底）。
+     */
+    private void preferUsbAsync() {
+        if (preferring) return;
+        preferring = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String best = null;
+                try {
+                    List<String> cands = candidateIps();
+                    for (int k = 0; k < cands.size(); k++) {
+                        if (tcpAlive(cands.get(k))) {
+                            best = cands.get(k);
+                            break;
+                        }
+                    }
+                } finally {
+                    preferring = false;
+                }
+                if (best == null) return;
+                final String ip = best;
+                if (base != null && base.contains(ip + ":")) return;   // 已经是最优地址
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        base = "http://" + ip + ":" + PORT;
+                        getSharedPreferences(PREF, MODE_PRIVATE)
+                                .edit().putString(KEY_IP, ip).apply();
+                        load();
+                        // 麦克风已经在跑的话，让它改用新的（USB）地址
+                        micHost = ip;
+                        if (MicService.running && micAutoStartEnabled()) startMicService();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    /** 广播一轮，收到就换地址重连；收不到 2 秒后再来一轮 */
+    private void discover() {
+        String found = null;
+        DatagramSocket sock = null;
+        try {
+            sock = new DatagramSocket();
+            sock.setBroadcast(true);
+            sock.setSoTimeout(900);
+            byte[] msg = "AGENTDASH?".getBytes("UTF-8");
+
+            List<String> subs = subnetBroadcasts();
+            long deadline = System.currentTimeMillis() + 4000;
+            byte[] buf = new byte[256];
+
+            while (System.currentTimeMillis() < deadline) {
+                // 每轮都重发一次，路由器丢包也能兜住
+                sendProbe(sock, msg, "255.255.255.255");
+                // 手机所有网卡各自广播一遍：WiFi 断了、只剩 USB 共享时，
+                // 靠 10.194.163.255 这条也能找到电脑
+                for (int k = 0; k < subs.size(); k++) sendProbe(sock, msg, subs.get(k));
+
+                long roundEnd = Math.min(deadline, System.currentTimeMillis() + 900);
+                while (System.currentTimeMillis() < roundEnd) {
+                    DatagramPacket r = new DatagramPacket(buf, buf.length);
+                    try {
+                        sock.receive(r);
+                    } catch (Exception te) {
+                        break;   // 这一轮超时，重发
+                    }
+                    String resp = new String(r.getData(), 0, r.getLength(), "UTF-8").trim();
+                    if (resp.startsWith("AGENTDASH!")) {
+                        found = resp.substring(10).trim();
+                        break;
+                    }
+                }
+                if (found != null) break;
+            }
+        } catch (Exception e) {
+            // 忽略，下面统一当没找到处理
+        } finally {
+            if (sock != null) sock.close();
+        }
+
+        // 广播没回应（路由器隔离 / USB 那条路广播不通）→ 直接 TCP 试几个固定地址。
+        // 只要插着 USB 线、开了 USB 网络共享，这条路一定能通。
+        if (found == null) {
+            List<String> cands = candidateIps();
+            for (int k = 0; k < cands.size(); k++) {
+                String ip = cands.get(k);
+                if (tcpAlive(ip)) {
+                    found = ip + ":" + PORT;
+                    break;
+                }
+            }
+        }
+
+        if (found != null && found.length() > 0 && found.indexOf(':') > 0) {
+            final String addr = found;
+            final String ip = found.substring(0, found.indexOf(':'));
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    base = "http://" + addr;
+                    getSharedPreferences(PREF, MODE_PRIVATE)
+                            .edit().putString(KEY_IP, ip).apply();
+                    discovering = false;
+                    retrying = false;
+                    offlineShown = false;
+                    load();
+                }
+            });
+        } else {
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    discovering = false;
+                    retrying = false;
+                    load();          // 还是用老地址再试一次，失败会重新进这里
+                }
+            }, 2000);
+        }
+    }
+
+    private void sendProbe(DatagramSocket sock, byte[] msg, String host) {
+        try {
+            sock.send(new DatagramPacket(msg, msg.length,
+                    InetAddress.getByName(host), DISCOVER_PORT));
+        } catch (Exception e) {
+            // 某个广播地址发不出去就算了
+        }
+    }
+
+    /** 本机所有网卡所在子网的广播地址（WiFi 一条、USB 共享一条……）
+     *  比如 192.168.1.106 -> 192.168.1.255，10.194.163.117 -> 10.194.163.255 */
+    private List<String> subnetBroadcasts() {
+        Set<String> out = new LinkedHashSet<String>();
+        try {
+            Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+            while (ifs != null && ifs.hasMoreElements()) {
+                NetworkInterface ni = ifs.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (a instanceof Inet4Address) {
+                        String ip = a.getHostAddress();
+                        int i = ip.lastIndexOf('.');
+                        if (i > 0) out.add(ip.substring(0, i) + ".255");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // 拿不到就不发子网广播
+        }
+        return new ArrayList<String>(out);
+    }
+
+    /** 广播搜不到时，按 TCP 顺序试的候选地址：USB 固定地址 + 各网段里常见的电脑地址 */
+    private List<String> candidateIps() {
+        Set<String> out = new LinkedHashSet<String>();
+        for (int k = 0; k < USB_FALLBACK.length; k++) out.add(USB_FALLBACK[k]);
+        try {
+            Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+            while (ifs != null && ifs.hasMoreElements()) {
+                NetworkInterface ni = ifs.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (!(a instanceof Inet4Address)) continue;
+                    String ip = a.getHostAddress();
+                    int i = ip.lastIndexOf('.');
+                    if (i <= 0) continue;
+                    String pre = ip.substring(0, i);
+                    out.add(pre + ".168");   // Android USB 共享给电脑的地址
+                    out.add(pre + ".1");     // 路由器 / 网关
+                }
+            }
+        } catch (Exception e) {
+            // 拿不到就只用固定地址
+        }
+        return new ArrayList<String>(out);
+    }
+
+    /** TCP 连一下 8865，通就算找到（比 UDP 广播可靠，能穿过路由器隔离） */
+    private boolean tcpAlive(String ip) {
+        Socket s = null;
+        try {
+            s = new Socket();
+            s.connect(new InetSocketAddress(ip, PORT), 350);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            try {
+                if (s != null) s.close();
+            } catch (Exception e) {
+                // 关不掉就算了
+            }
+        }
+    }
+
+    /** 系统栏全部隐藏，且从边缘滑动也不会浮出来（immersive sticky） */
+    private void hideSystemUi() {
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemUi();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ttsForeground = true;
+        hideSystemUi();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        pumpQueue();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // APP 退到后台 / 锁屏 / 划掉：立刻停播、清队列、放开麦克风，不补播。
+        ttsForeground = false;
+        clearSpeech();
+    }
+
+    /** 返回键不退出，改成刷新页面；想退出按 Home 或最近任务划掉 */
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            offlineShown = false;
+            load();
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    protected void onDestroy() {
+        ttsForeground = false;
+        clearSpeech();
+        if (tts != null) {
+            try {
+                tts.shutdown();
+            } catch (Throwable ignored) {
+            }
+            tts = null;
+        }
+        ttsReady = false;
+        handler.removeCallbacksAndMessages(null);
+        // 真按返回退出时才关摄像头；只是切到后台/息屏的话让它继续推
+        if (isFinishing()) {
+            try {
+                stopService(new Intent(this, CamService.class));
+            } catch (Exception ignored) {
+            }
+        }
+        if (web != null) {
+            web.loadUrl("about:blank");
+            web.destroy();
+            web = null;
+        }
+        super.onDestroy();
+    }
+}

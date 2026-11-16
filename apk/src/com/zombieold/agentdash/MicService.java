@@ -1,0 +1,634 @@
+package com.zombieold.agentdash;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.media.audiofx.AutomaticGainControl;
+import android.media.audiofx.NoiseSuppressor;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+import android.os.Process;
+import android.util.Log;
+
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * 手机麦克风 → 电脑 的推流服务。
+ *
+ * AudioRecord 采 48kHz / 16bit / 单声道原始 PCM（VOICE_RECOGNITION，不加 AGC 和降噪，
+ * 保真优先，给转录用），走和摄像头同一条思路：一条 TCP 长连接推到电脑 8869。
+ *
+ * 协议：
+ *   连上先发 20 字节握手 "AGENTMIC" + rate(4) + ch(2) + bits(2) + frameMs(4)，全部大端；
+ *   之后每帧 4 字节长度 + PCM 字节。
+ *
+ * 电脑那边（dashboard/mic_bridge.py）收下来写进虚拟声卡（VB-Cable 的 CABLE Input），
+ * 转录 App 就能把 CABLE Output 当麦克风选。
+ */
+public class MicService extends Service {
+
+    public static final String ACTION_START = "mic.start";
+    public static final String ACTION_STOP = "mic.stop";
+    public static final String EXTRA_HOST = "host";
+    /** 可选：指定采集源，0=自动（默认走下面的优先级） */
+    public static final String EXTRA_SRC = "src";
+
+    public static final int PORT = 8869;
+
+    /** 采样参数：48k 单声道 16bit = 768kbps，USB 共享毫无压力 */
+    public static final int RATE = 48000;
+    public static final int FRAME_MS = 20;
+
+    /** 平台 AGC：会把静音也泵到目标电平，默认关闭，改 true 可打开 */
+    private static final boolean USE_PLATFORM_AGC = false;
+
+    /** 给页面查状态用 */
+    public static volatile boolean running = false;
+    public static volatile String msg = "idle";
+    public static volatile String activeHost = "";
+    /** 最近一帧的峰值电平 0~1，页面可以拿来做跳动条 */
+    public static volatile float level = 0f;
+    /** 实际用上的采集源（7=VOICE_COMMUNICATION 1=MIC 6=VOICE_RECOGNITION） */
+    public static volatile int audioSource = 0;
+
+    /** v0.06：TTS 播报期间的半双工门控。
+     *  true 时采集循环继续读 AudioRecord（排空缓冲），但把上行 PCM 换成静音帧；
+     *  TCP 连接 / 前台服务都不停，播完由 MainActivity 的回调置回 false。 */
+    public static final AtomicBoolean TTS_SPEAKING = new AtomicBoolean(false);
+
+    public static void setTtsSpeaking(boolean on) {
+        TTS_SPEAKING.set(on);
+        Log.i("AgentDashMic", "tts gate " + (on ? "on" : "off"));
+    }
+
+    private static final String CH_ID = "agentdash_mic";
+    private static final int CH_NOTE = 0x0CA2;
+    private static final int CONNECT_TIMEOUT_MS = 1200;
+    private static final long REPREFER_MS = 60000L;
+
+    private volatile String[] hosts = new String[0];
+    private volatile int hostIdx = 0;
+    private volatile long repreferAt = 0;
+    /** v0.45：连不上电脑时指数退避（1s→2s→4s→…→30s）。
+     *  原来每出一帧就对每个候选主机 connect 一次，断网时会把 CPU / 网络栈烧满。 */
+    private volatile long nextRetryAt = 0;
+    private volatile int backoffMs = 0;
+
+    private volatile boolean wantRun = false;
+    /** 0=自动选择；>0 时强制用这个 AudioSource */
+    private volatile int wantSrc = 0;
+    private Thread capThread, sendThread;
+    private AudioRecord rec;
+    private Socket sock;
+    private PowerManager.WakeLock wl;   // 屏幕熄灭也持续采麦用的唤醒锁
+    private OutputStream out;
+
+    /** 免提通路用到的对象：AudioManager + 系统级 AGC / 降噪 */
+    private AudioManager am;
+    private int prevMode = -1;
+    private boolean prevSpeaker = false;
+    private AutomaticGainControl agc;
+    private NoiseSuppressor ns;
+
+    /** 队列最多压 10 帧（200ms），网络卡住就丢最旧的，不无限吃内存 */
+    private final ArrayBlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(25);
+
+    public static String stateJson() {
+        return "{\"on\":" + running
+                + ",\"host\":\"" + activeHost + "\""
+                + ",\"level\":" + String.format("%.3f", level)
+                + ",\"src\":" + audioSource
+                + ",\"msg\":\"" + msg.replace("\"", "'") + "\"}";
+    }
+
+    private void setHosts(String csv) {
+        if (csv == null) return;
+        List<String> list = new ArrayList<>();
+        for (String s : csv.split(",")) {
+            String h = s.trim();
+            if (h.length() == 0) continue;
+            if (h.startsWith("127.") || h.equals("localhost")) continue;
+            if (!list.contains(h)) list.add(h);
+        }
+        if (list.isEmpty()) return;
+        hosts = list.toArray(new String[0]);
+        hostIdx = 0;
+        repreferAt = 0;
+        activeHost = "";
+    }
+
+    @Override
+    public IBinder onBind(Intent i) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String act = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(act)) {
+            stopAll();
+            return START_NOT_STICKY;
+        }
+        if (intent != null && intent.hasExtra(EXTRA_HOST)) {
+            String h = intent.getStringExtra(EXTRA_HOST);
+            if (h != null && h.trim().length() > 0) setHosts(h);
+        }
+        if (intent != null && intent.hasExtra(EXTRA_SRC)) {
+            int s = intent.getIntExtra(EXTRA_SRC, 0);
+            if (s > 0 && s != wantSrc) {
+                wantSrc = s;
+                closeRec();      // 打断当前采集，循环会用新采集源重开
+            }
+        }
+        startForegroundNote();
+        acquireWakeLock();          // 屏幕熄灭也持续推流（"随时同步"）
+        if (!running) startMic();
+        return START_STICKY;
+    }
+
+    private void startForegroundNote() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(
+                    CH_ID, "麦克风推流", NotificationManager.IMPORTANCE_LOW);
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CH_ID)
+                : new Notification.Builder(this);
+        b.setContentTitle("手机麦克风正在推给电脑")
+                .setContentText("关掉这个服务：回到看板点麦克风")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setOngoing(true);
+        startForeground(CH_NOTE, b.build());
+    }
+
+    private void acquireWakeLock() {
+        if (wl != null && wl.isHeld()) return;
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AgentMic::stream");
+            wl.acquire();   // 一直持有，直到服务停止（onDestroy 释放）
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void releaseWakeLock() {
+        if (wl != null && wl.isHeld()) {
+            try { wl.release(); } catch (Exception ignored) {
+            }
+        }
+        wl = null;
+    }
+
+    // ---------------------------------------------------------------- 采集
+
+    private void startMic() {
+        if (Build.VERSION.SDK_INT >= 23
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            fail("没有录音权限");
+            return;
+        }
+        wantRun = true;
+        enterFarFieldMode();
+        if (sendThread == null) {
+            sendThread = new Thread(senderLoop, "mic-send");
+            sendThread.setDaemon(true);
+            sendThread.start();
+        }
+        if (capThread == null) {
+            capThread = new Thread(captureLoop, "mic-cap");
+            capThread.setDaemon(true);
+            capThread.start();
+        }
+    }
+
+    /**
+     * 切到"免提通话"通路。
+     *
+     * 普通录音（VOICE_RECOGNITION / MIC）是按近讲调的：嘴巴离手机十几厘米才有正常电平，
+     * 隔一米基本只剩底噪。MODE_IN_COMMUNICATION + 扬声器 是手机厂商专门为免提会议调的
+     * 那一套，采集增益高、带双麦降噪，代价是采样率可能被压到 16k、会有轻微处理痕迹。
+     * 对语音转录来说这个取舍是划算的。
+     */
+    private void enterFarFieldMode() {
+        try {
+            if (am == null) am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (prevMode < 0) {                     // 只在第一次进来时记原值
+                prevMode = am.getMode();
+                prevSpeaker = am.isSpeakerphoneOn();
+            }
+            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            am.setSpeakerphoneOn(true);
+        } catch (Throwable ignored) {
+            // 有些机型不让改，退化成普通录音，不影响推流
+        }
+    }
+
+    private void exitFarFieldMode() {
+        try {
+            if (am != null && prevMode >= 0) {
+                am.setSpeakerphoneOn(prevSpeaker);
+                am.setMode(prevMode);
+            }
+        } catch (Throwable ignored) {
+        }
+        prevMode = -1;
+    }
+
+    /** 打开系统级 AGC / 降噪（挂在这次 AudioRecord 的 session 上） */
+    private void enableEffects() {
+        releaseEffects();
+        if (rec == null) return;
+        int sid = rec.getAudioSessionId();
+        try {
+            // 平台 AGC 会把静音也"泵"到目标电平（底噪被拉到 -30dBFS 左右），
+            // 对转录反而不好，所以默认不开；要开改这里。
+            if (USE_PLATFORM_AGC && AutomaticGainControl.isAvailable()) {
+                agc = AutomaticGainControl.create(sid);
+                if (agc != null) agc.setEnabled(true);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (NoiseSuppressor.isAvailable()) {
+                ns = NoiseSuppressor.create(sid);
+                if (ns != null) ns.setEnabled(true);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void releaseEffects() {
+        try {
+            if (agc != null) { agc.setEnabled(false); agc.release(); }
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (ns != null) { ns.setEnabled(false); ns.release(); }
+        } catch (Throwable ignored) {
+        }
+        agc = null;
+        ns = null;
+    }
+
+    private final Runnable captureLoop = new Runnable() {
+        @Override
+        public void run() {
+            // 采集线程必须是音频级优先级。默认优先级下，只要系统有别的活（这台机器
+            // 3.5G/3.6G 内存吃满、swap 1.3G），读 960 帧就会晚回来 200~700ms，
+            // HAL 的 20ms 缓冲随即 overrun —— 电脑端看到的就是"空档 0.2~0.7s"。
+            // 实测这就是抖动缓冲必须开很大、以及偶尔断一下的直接原因。
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+            int frameSamples = RATE * FRAME_MS / 1000;      // 960
+            short[] buf = new short[frameSamples];
+            int minBuf = AudioRecord.getMinBufferSize(
+                    RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            int bufBytes = Math.max(minBuf * 2, frameSamples * 2 * 4);
+
+            while (wantRun) {
+                try {
+                    rec = openRec(bufBytes);
+                    if (rec == null) {
+                        fail("麦克风打不开");
+                        sleepQuiet(1000);
+                        continue;
+                    }
+                    rec.startRecording();
+                    enableEffects();
+                    running = true;
+                    msg = "running";
+                    long lastLog = 0;
+
+                    while (wantRun) {
+                        int n = rec.read(buf, 0, frameSamples);
+                        if (n <= 0) {
+                            if (n == AudioRecord.ERROR_INVALID_OPERATION
+                                    || n == AudioRecord.ERROR_DEAD_OBJECT) break;
+                            sleepQuiet(5);
+                            continue;
+                        }
+                        // v0.06：播报期间继续读麦克风（排空 HAL 缓冲），但上行换成静音帧。
+                        // 不 stopService、不断 TCP，避免 mic_bridge 的守护把服务重新拉起来，
+                        // 也避免播报结束后把积压的扬声器余音一次性送回电脑。
+                        if (TTS_SPEAKING.get()) {
+                            Arrays.fill(buf, 0, n, (short) 0);
+                            level = 0f;
+                        } else {
+                            // 峰值电平：给页面做跳动条
+                            int peak = 0;
+                            for (int i = 0; i < n; i++) {
+                                int v = Math.abs(buf[i]);
+                                if (v > peak) peak = v;
+                            }
+                            level = Math.min(1f, peak / 32768f);
+                        }
+
+                        byte[] pcm = new byte[n * 2];
+                        for (int i = 0; i < n; i++) {
+                            short s = buf[i];
+                            pcm[i * 2] = (byte) (s & 0xFF);
+                            pcm[i * 2 + 1] = (byte) ((s >> 8) & 0xFF);
+                        }
+                        if (!queue.offer(pcm)) {          // 满了丢最旧的
+                            queue.poll();
+                            queue.offer(pcm);
+                        }
+                        long now = System.currentTimeMillis();
+                        if (now - lastLog > 5000) {
+                            lastLog = now;
+                            msg = "running";
+                        }
+                    }
+                    closeRec();
+                    if (wantRun) {                        // 意外中断，重开一次
+                        msg = "restart";
+                        sleepQuiet(300);
+                    }
+                } catch (Throwable t) {
+                    fail("采集异常: " + t.getClass().getSimpleName());
+                    closeRec();
+                    sleepQuiet(800);
+                }
+            }
+            running = false;
+            level = 0f;
+        }
+    };
+
+    /**
+     * 选采集源。实测（Pixel 3 XL / Android 12，手机平放桌面、人距约 50cm）：
+     *   VOICE_RECOGNITION(6)  中位 raw ≈ 0.0035   ← 最响，首选
+     *   MIC(1)                中位 raw ≈ 0.0014
+     *   UNPROCESSED(9)        中位 raw ≈ 0.0003（跟底噪一样，等于收不到）
+     *   VOICE_COMMUNICATION(7) 被系统处理掉，中位 ≈ 0.00005
+     * 所以默认链改成 VOICE_RECOGNITION → MIC → UNPROCESSED。
+     * 注意：不同机型结论可能不同，换机后应重新测一遍。
+     */
+    private AudioRecord openRec(int bufBytes) {
+        int[] srcs;
+        if (wantSrc > 0) {
+            srcs = new int[]{wantSrc,
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    MediaRecorder.AudioSource.MIC};
+        } else {
+            srcs = new int[]{
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    MediaRecorder.AudioSource.MIC,
+                    MediaRecorder.AudioSource.UNPROCESSED};
+        }
+        for (int src : srcs) {
+            AudioRecord r = null;
+            try {
+                r = new AudioRecord(src, RATE, AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT, bufBytes);
+                boolean ok = r.getState() == AudioRecord.STATE_INITIALIZED;
+                if (ok) {
+                    preferBuiltinMic(r);
+                    audioSource = src;
+                    String dev = "?";
+                    try {
+                        android.media.AudioDeviceInfo rd = r.getRoutedDevice();
+                        if (rd != null) dev = String.valueOf(rd.getType());
+                    } catch (Throwable ignored) {
+                    }
+                    android.util.Log.i("AgentMic", "try source=" + src + " ok=true 路由设备=" + dev);
+                    return r;
+                }
+                android.util.Log.i("AgentMic", "try source=" + src + " ok=false");
+            } catch (Throwable t) {
+                android.util.Log.i("AgentMic", "try source=" + src + " 异常 " + t);
+            }
+            try {
+                if (r != null) r.release();
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 强制走内置麦克风（机身底部那颗）。
+     *
+     * 不加这一步时，系统会把 VOICE_COMMUNICATION / MIC 这类源路由到
+     * AUDIO_DEVICE_IN_BACK_MIC（背面那颗降噪参考麦）。手机平放在桌上，
+     * 背面朝下被桌面挡住，采到的就是 -70dBFS 左右的死电平 —— 这就是
+     * "必须把嘴凑到手机边上才行"的根因。
+     */
+    private void preferBuiltinMic(AudioRecord r) {
+        try {
+            if (am == null) am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            android.media.AudioDeviceInfo best = null;
+            for (android.media.AudioDeviceInfo d
+                    : am.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                if (d.getType() == android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC) {
+                    best = d;
+                    break;
+                }
+            }
+            if (best != null) {
+                boolean ok = r.setPreferredDevice(best);
+                android.util.Log.i("AgentMic", "prefer builtin mic id=" + best.getId()
+                        + " ok=" + ok);
+            } else {
+                android.util.Log.i("AgentMic", "没找到内置麦克风设备");
+            }
+        } catch (Throwable t) {
+            android.util.Log.i("AgentMic", "preferBuiltinMic 异常 " + t);
+        }
+    }
+
+    private void closeRec() {
+        releaseEffects();
+        try {
+            if (rec != null) {
+                if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) rec.stop();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (rec != null) rec.release();
+        } catch (Exception ignored) {
+        }
+        rec = null;
+    }
+
+    // ---------------------------------------------------------------- 发送
+
+    private final Runnable senderLoop = new Runnable() {
+        @Override
+        public void run() {
+            // 发送线程也要抬优先级：它一被抢占，队列就积压，积满 25 帧就开始丢最旧的。
+            // 比采集低一档（AUDIO 而不是 URGENT_AUDIO），够用且不和采集抢。
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+            boolean handshake = false;
+            while (wantRun) {
+                byte[] pcm;
+                try {
+                    pcm = queue.poll(1, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (pcm == null) continue;
+                if (hosts.length == 0) continue;
+
+                long nowMs = System.currentTimeMillis();
+                // v0.45：退避期内只丢帧，不再发起 connect（原来每帧重连会烧满 CPU）
+                if (nowMs < nextRetryAt) continue;
+                if (hostIdx != 0 && nowMs >= repreferAt) {
+                    closeSocket();
+                    hostIdx = 0;
+                    handshake = false;
+                    msg = "retry preferred";
+                }
+
+                if (!ensureSocket()) {
+                    if (hostIdx == 0 && repreferAt == 0) repreferAt = nowMs + REPREFER_MS;
+                    // v0.45：1s→2s→4s→…→30s，成功发帧后清零
+                    backoffMs = backoffMs == 0 ? 1000 : Math.min(backoffMs * 2, 30000);
+                    nextRetryAt = System.currentTimeMillis() + backoffMs;
+                    handshake = false;
+                    continue;
+                }
+                try {
+                    if (!handshake) {
+                        out.write(handshakeBytes());
+                        handshake = true;
+                    }
+                    out.write(new byte[]{
+                            (byte) (pcm.length >>> 24), (byte) (pcm.length >>> 16),
+                            (byte) (pcm.length >>> 8), (byte) pcm.length});
+                    out.write(pcm);
+                    out.flush();
+                    backoffMs = 0;              // v0.45：链路恢复，退避清零
+                    nextRetryAt = 0;
+                } catch (Exception e) {
+                    closeSocket();
+                    handshake = false;
+                    hostIdx = (hostIdx + 1) % hosts.length;
+                    repreferAt = System.currentTimeMillis() + REPREFER_MS;
+                    msg = "failover -> " + hosts[hostIdx];
+                }
+            }
+        }
+    };
+
+    /** "AGENTMIC" + rate(4) + ch(2) + bits(2) + frameMs(4)，大端 */
+    private static byte[] handshakeBytes() {
+        byte[] b = new byte[20];
+        byte[] magic = "AGENTMIC".getBytes();
+        System.arraycopy(magic, 0, b, 0, 8);
+        putInt(b, 8, RATE);
+        b[12] = 0;
+        b[13] = 1;                       // channels
+        b[14] = 0;
+        b[15] = 16;                      // bits
+        putInt(b, 16, FRAME_MS);
+        return b;
+    }
+
+    private static void putInt(byte[] b, int off, int v) {
+        b[off] = (byte) (v >>> 24);
+        b[off + 1] = (byte) (v >>> 16);
+        b[off + 2] = (byte) (v >>> 8);
+        b[off + 3] = (byte) v;
+    }
+
+    private boolean ensureSocket() {
+        if (sock != null && !sock.isClosed() && sock.isConnected()) return true;
+        closeSocket();
+        if (hosts.length == 0) return false;
+        int n = hosts.length;
+        for (int k = 0; k < n; k++) {
+            int i = (hostIdx + k) % n;
+            String h = hosts[i];
+            try {
+                Socket s = new Socket();
+                s.connect(new InetSocketAddress(h, PORT), CONNECT_TIMEOUT_MS);
+                s.setTcpNoDelay(true);
+                sock = s;
+                out = s.getOutputStream();
+                hostIdx = i;
+                activeHost = h;
+                msg = "linked " + h;
+                if (i != 0) repreferAt = System.currentTimeMillis() + REPREFER_MS;
+                return true;
+            } catch (Exception ignored) {
+            }
+        }
+        activeHost = "";
+        msg = "连不上电脑 " + hosts[hostIdx];
+        return false;
+    }
+
+    private void closeSocket() {
+        try {
+            if (out != null) out.close();
+        } catch (Exception ignored) {
+        }
+        try {
+            if (sock != null) sock.close();
+        } catch (Exception ignored) {
+        }
+        out = null;
+        sock = null;
+    }
+
+    private void sleepQuiet(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    private void fail(String why) {
+        msg = "error:" + why;
+        running = false;
+    }
+
+    private void stopAll() {
+        wantRun = false;
+        running = false;
+        level = 0f;
+        TTS_SPEAKING.set(false);
+        msg = "idle";
+        closeRec();
+        exitFarFieldMode();
+        closeSocket();
+        queue.clear();
+        stopForeground(true);
+        stopSelf();
+    }
+
+    @Override
+    public void onDestroy() {
+        wantRun = false;
+        running = false;
+        level = 0f;
+        TTS_SPEAKING.set(false);
+        closeRec();
+        exitFarFieldMode();
+        closeSocket();
+        releaseWakeLock();
+        super.onDestroy();
+    }
+}

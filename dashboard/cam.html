@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手机摄像头</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  img{width:100%;height:100%;object-fit:contain;display:block}
+  #tip{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    color:#5a636f;font:14px/1.6 system-ui,sans-serif;text-align:center;padding:20px}
+</style>
+</head>
+<body>
+<!-- OBS「浏览器源」用这个页面：它会自己把 MJPEG 流铺满整屏 -->
+<div id="tip">等待手机推流…<br>（回到看板「多媒体」页点「开」）</div>
+<img id="v" alt="">
+<script>
+  const k = new URL(location.href).searchParams.get('k') || '';
+  const img = document.getElementById('v');
+  function src(){
+    return '/api/cam.mjpg?r=' + Date.now() + (k ? ('&k=' + encodeURIComponent(k)) : '');
+  }
+  let got = false;
+  img.onload = () => { got = true; document.getElementById('tip').style.display = 'none'; };
+  img.src = src();
+  // 还没收到第一帧就每 2 秒重连一次（手机没开推流时不会一直黑着等）
+  setInterval(() => { if (!got) img.src = src(); }, 2000);
+</script>
+</body>
+</html>

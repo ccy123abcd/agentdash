@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+系统级看门狗：负责让 AGENT 看板（server.py）永远活着。
+
+设计目标（对应 2026-11-02 的"看板离线"事故）：
+  * 不依赖 WorkBuddy、不依赖托盘 UI、不依赖任何用户对话。
+  * 由 Windows 任务计划程序定时调用（建议每分钟一次，"无论是否登录都运行"）。
+  * 用 HTTP /api/ping 做健康检查 —— 能识别"进程在但 HTTP 不响应（卡死）"，
+    而不只是"进程没了"。这正是原托盘看门狗的缺口。
+  * 不健康时：先按命令行精准杀掉 server.py，再脱离父进程独立重新拉起。
+
+典型用法：
+  pythonw.exe watchdog.py --once        # 单次检查+必要时重启（任务计划程序用这个）
+  pythonw.exe watchdog.py --loop        # 持续监控（自带兜底）
+"""
+import os
+import sys
+import time
+import argparse
+import subprocess
+import logging
+import urllib.request
+import re
+
+# v0.39：所有 adb 调用统一走 15037，绕开 Windows 保留段 4990-5089 里的 5037。
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import adb_port                                  # noqa: E402  import 时写 os.environ
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 项目根
+DASH = os.path.join(ROOT, "dashboard")
+PYW = os.path.join(ROOT, "runtime", "python", "pythonw.exe")
+SERVER = os.path.join(DASH, "server.py")
+ADB = os.path.join(ROOT, "platform-tools", "adb.exe")
+PORT = 8865
+PING_URL = "http://127.0.0.1:%d/api/ping" % PORT
+HEALTH_TIMEOUT = 4.0
+
+LOG_DIR = os.path.join(ROOT, "logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+logging.basicConfig(
+    filename=os.path.join(LOG_DIR, "watchdog.log"),
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+    encoding="utf-8",
+)
+log = logging.getLogger("watchdog")
+
+
+def is_healthy():
+    """HTTP 健康检查：端口通 + /api/ping 回 ok 才算健康。"""
+    try:
+        req = urllib.request.Request(PING_URL, headers={"User-Agent": "watchdog"})
+        # 绕开系统代理：本机 127.0.0.1 走代理会被网关挡成 502
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=HEALTH_TIMEOUT) as r:
+            data = r.read().decode("utf-8", "ignore")
+        return ("\"ok\"" in data) or ("'ok'" in data)
+    except Exception as e:
+        log.debug("health probe failed: %r", e)
+        return False
+
+
+def find_server_pids():
+    pids = []
+    try:
+        import psutil
+    except Exception:
+        return pids
+    for p in psutil.process_iter(["pid", "cmdline", "name"]):
+        try:
+            cl = " ".join(p.info.get("cmdline") or [])
+            name = (p.info.get("name") or "").lower()
+            if ("server.py" in cl) and ("python" in name):
+                pids.append(p.info["pid"])
+        except Exception:
+            pass
+    return pids
+
+
+def kill_server():
+    pids = find_server_pids()
+    if not pids:
+        return 0
+    killed = 0
+    try:
+        import psutil
+    except Exception:
+        return 0
+    for pid in pids:
+        try:
+            psutil.Process(pid).kill()
+            killed += 1
+            log.warning("killed stale server pid=%s", pid)
+        except Exception as e:
+            log.warning("kill pid=%s failed: %r", pid, e)
+    return killed
+
+
+_NO_WIN = 0x08000000          # CREATE_NO_WINDOW，避免 pythonw 下弹黑窗
+_last_tether_try = 0.0
+# v0.26：原来 60s 节流太长。实测开机后 rndis 第一次下发常不生效，
+# 手机↔PC 的网络要拖到开机后 3~4 分钟才通，APP 那段时间就是一片黑。
+# 改成跟巡检同频（15s）：设备一在线就试，没生效 15s 后再来一次。
+_TETHER_COOLDOWN = 15
+
+
+def ensure_usb_tether(force=False):
+    """手机 USB 连着、但 USB 网络共享(RNDIS)没开时，自动执行
+    `svc usb setFunctions rndis` 把它开起来——实现"开机/USB 插入后自动走 USB"。
+    只在确认设备在线且 rndis0 无 IP 时才动手；默认 15s 内不重复，避免 USB 反复枚举。"""
+    global _last_tether_try
+    if not os.path.exists(ADB):
+        return
+    now = time.time()
+    if not force and now - _last_tether_try < _TETHER_COOLDOWN:
+        return
+
+    def _run(args, t):
+        return subprocess.run([ADB] + args, capture_output=True, timeout=t,
+                              creationflags=_NO_WIN).stdout.decode("utf-8", "ignore")
+
+    try:
+        devs = _run(["devices"], 10)
+    except Exception:
+        return
+    if "\tdevice" not in devs:
+        return                      # 没有 USB 设备，别动
+    try:
+        ip = _run(["shell", "ip -4 addr show rndis0 2>/dev/null | grep inet"], 10)
+    except Exception:
+        ip = ""
+    if "inet " in ip:
+        return                      # 共享已经开着
+
+    # v0.46：Android 每次开 USB 共享都会随机 rndis0 的 MAC / 网段，Windows 按
+    # MAC / 网段认网络，于是每次插拔都新建一个「网络 N」配置文件（本机已到网络 28）。
+    # 手机 WiFi 与电脑同网段且能 ping 通时，就不主动开 RNDIS，让看板走 WiFi
+    # （实测 2~3 ms，够用）；WiFi 不通才开，保留原来的兜底。
+    # 想立刻切回 USB：手机设置里手动开一次「USB 网络共享」即可，watchdog 不会去关它。
+    try:
+        wip = _run(["shell", "ip -4 addr show wlan0 2>/dev/null | grep inet"], 10)
+    except Exception:
+        wip = ""
+    m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", wip or "")
+    if m:
+        pw = m.group(1)
+        try:
+            p = subprocess.run(["ping", "-n", "1", "-w", "800", pw],
+                               capture_output=True, timeout=4,
+                               creationflags=_NO_WIN)
+            if p.returncode == 0:
+                log.info("WiFi path OK (%s) -> skip USB tethering "
+                         "(avoid new Windows network profile)", pw)
+                return
+        except Exception:
+            pass
+
+    _last_tether_try = now
+    try:
+        _run(["shell", "svc usb setFunctions rndis"], 15)
+        log.info("USB tethering was OFF -> issued 'svc usb setFunctions rndis'")
+    except Exception as e:
+        log.warning("enable usb tether failed: %r", e)
+
+
+def free_port():
+    """清掉抢占 PORT 的占坑进程（典型：adb forward tcp:8865 把 PC 本地端口抢走，
+    导致 server 绑不上）。只动非 server.py 的占坑者，绝不杀自己人。"""
+    import psutil
+    # 1) 先尝试用 adb 撤掉 forward（最干净）
+    try:
+        subprocess.run([ADB, "forward", "--remove", "tcp:%d" % PORT],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    except Exception:
+        pass
+    time.sleep(0.5)
+    # 2) 若仍有非 server 进程监听，结束它
+    try:
+        for c in psutil.net_connections(kind="tcp"):
+            if c.status != "LISTEN" or not c.laddr or c.laddr.port != PORT:
+                continue
+            pid = c.pid
+            if pid in (0, None):
+                continue
+            try:
+                cl = " ".join(psutil.Process(pid).cmdline())
+            except Exception:
+                continue
+            if "server.py" in cl:
+                continue
+            try:
+                psutil.Process(pid).kill()
+                log.warning("freed port %d from pid=%s (%s)", PORT, pid, cl[:80])
+            except Exception as e:
+                log.warning("kill pid=%s failed: %r", pid, e)
+    except Exception as e:
+        log.debug("free_port scan skipped: %r", e)
+
+
+def launch_server():
+    """脱离父进程独立拉起 server.py。
+    依次尝试：BREAKAWAY+DETACHED+NEW_GROUP → DETACHED+NEW_GROUP → 普通。
+    BREAKAWAY 在受限作业对象里会被拒(PermissionError)，必须有降级兜底（托盘同款策略）。"""
+    spawn_log = os.path.join(LOG_DIR, "watchdog-spawn.log")
+    attempts = [
+        0x01000000 | 0x00000008 | 0x00000200,   # BREAKAWAY_FROM_JOB | DETACHED | NEW_PROCESS_GROUP
+        0x00000008 | 0x00000200,                # DETACHED | NEW_PROCESS_GROUP
+        0,                                       # 普通启动
+    ]
+    for flags in attempts:
+        try:
+            f = open(spawn_log, "ab", buffering=1)
+            f.write(("\n--- spawn %s flags=0x%x ---\n"
+                     % (time.strftime("%Y-%m-%d %H:%M:%S"), flags)).encode("utf-8"))
+            subprocess.Popen([PYW, SERVER], cwd=DASH,
+                             stdout=f, stderr=subprocess.STDOUT,
+                             creationflags=flags)
+            log.info("launched server.py (cwd=%s, flags=0x%x)", DASH, flags)
+            return True
+        except Exception as e:
+            log.warning("launch attempt flags=0x%x failed: %r", flags, e)
+            continue
+    log.error("launch failed on all attempts")
+    return False
+
+
+# 跨进程锁：避免「--loop 看门狗」与「任务计划 --once」在同一时刻都判定
+# 不健康、各自 kill+launch，导致起出两个 server.py（两个都健康后看门狗就不再合并，
+# 于是长期并存、浪费资源）。持锁者负责重启，另一个并发调用直接跳过。
+_LOCK = os.path.join(LOG_DIR, "watchdog.lock")
+
+
+def _lock_held_by_other():
+    try:
+        with open(_LOCK, "r") as f:
+            pid = int((f.read() or "0").strip() or 0)
+    except Exception:
+        return False
+    if pid <= 0:
+        return False
+    try:
+        import psutil
+        return psutil.pid_exists(pid)
+    except Exception:
+        return True
+
+
+def _acquire_lock():
+    try:
+        fd = os.open(_LOCK, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        return True
+    except FileExistsError:
+        if _lock_held_by_other():
+            return False
+        # 锁文件是僵尸（持有者已死），抢过来
+        try:
+            os.remove(_LOCK)
+        except Exception:
+            return False
+        try:
+            fd = os.open(_LOCK, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            return True
+        except FileExistsError:
+            return False
+
+
+def _release_lock():
+    try:
+        os.remove(_LOCK)
+    except Exception:
+        pass
+
+
+def once():
+    ensure_usb_tether()          # 每次巡检顺带确保 USB 共享开着（手机在线且未开时）
+    if is_healthy():
+        log.debug("server healthy, nothing to do")
+        return "ok"
+    log.warning("server UNHEALTHY (not responding / not running) -> restart")
+    if not _acquire_lock():
+        log.info("another watchdog instance is handling restart, skip")
+        return "locked"
+    try:
+        kill_server()
+        time.sleep(2)
+        if is_healthy():
+            return "recovered"  # 杀掉瞬间另一个实例已顶上
+        free_port()            # 清掉抢占端口的 adb forward / 占坑进程
+        time.sleep(1)
+        # 再确认一遍：若并发的另一次 once() 已经先拉起了一个，就不再重复 launch
+        if find_server_pids():
+            log.info("server already relaunched by peer, skip duplicate launch")
+            return "recovered"
+        ok = launch_server()
+        time.sleep(3)
+        if is_healthy():
+            log.info("server recovered after restart")
+            return "restarted-ok" if ok else "recovered"
+        log.error("server still down after restart attempt")
+        return "failed"
+    finally:
+        _release_lock()
+
+
+def loop(interval=15):
+    log.info("watchdog loop start (interval=%ss)", interval)
+    while True:
+        try:
+            once()
+        except Exception as e:
+            log.error("loop error: %r", e)
+        time.sleep(interval)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="AGENT 看板系统级看门狗")
+    ap.add_argument("--once", action="store_true", help="单次检查+必要时重启（默认）")
+    ap.add_argument("--loop", action="store_true", help="持续监控")
+    ap.add_argument("--interval", type=int, default=15, help="--loop 模式下的检查间隔(秒)")
+    args = ap.parse_args()
+    if args.loop:
+        loop(args.interval)
+    else:
+        print(once())

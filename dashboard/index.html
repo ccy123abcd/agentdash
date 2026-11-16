@@ -1,0 +1,2545 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="__AGENT_THEME__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>AGENT 控制台</title>
+<meta name="google" content="notranslate">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icons/app-192.png">
+<link rel="icon" href="/icons/app-192.png">
+<style>
+:root{
+  --bg:#000000; --rail:#000000; --card:#060709; --card2:#0b0d10; --line:#15181d;
+  --tx:#e6edf3; --mu:#8a949e; --dim:#5f6a76;
+  --grn:#2ea043; --grn2:#1a8a63; --blu:#2f7fd4; --amb:#a86613; --red:#d43c40;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);overflow:hidden;
+  font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+#app{width:100vw;height:100dvh;background:var(--bg);display:flex;overflow:hidden;color:var(--tx)}
+
+#rail{width:54px;flex:0 0 54px;background:var(--rail);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;align-items:center;padding:8px 0 7px;gap:6px}
+#rail .tabs{display:flex;flex-direction:column;align-items:center;gap:7px}
+.tab{width:36px;height:36px;border-radius:11px;background:#0a0c0f;border:1px solid transparent;
+  display:flex;align-items:center;justify-content:center;transition:.15s}
+.tab.on{background:#0e1c12;border-color:#1f6f3f}
+.tab:active{transform:scale(.94)}
+.tab .bars{display:flex;align-items:flex-end;gap:2px;height:12px}
+.tab .bars i{width:3px;background:var(--dim);display:block;border-radius:1px}
+.tab.on .bars i{background:var(--grn)}
+.tab .grid{display:grid;grid-template-columns:5px 5px;gap:2px}
+.tab .grid i{width:5px;height:5px;background:var(--dim);display:block;border-radius:1px}
+.tab.on .grid i{background:var(--grn)}
+.tab .lines{display:flex;flex-direction:column;gap:3px}
+.tab .lines i{width:14px;height:2px;background:var(--dim);display:block;border-radius:1px}
+.tab.on .lines i{background:var(--grn)}
+.tab .chip{width:14px;height:14px;border:1.5px solid var(--dim);border-radius:3px;
+  display:flex;align-items:center;justify-content:center}
+.tab .chip i{width:5px;height:5px;background:var(--dim);display:block;border-radius:1px}
+.tab.on .chip{border-color:var(--grn)}
+.tab.on .chip i{background:var(--grn)}
+.tab svg{width:14px;height:14px;fill:var(--dim)}
+.tab.on svg{fill:var(--grn)}
+#rail .spacer{flex:1}
+#rail .rstat{display:flex;flex-direction:column;align-items:center;gap:3px;width:100%}
+#rail .rhost{font-size:7.5px;color:var(--dim);max-width:48px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;letter-spacing:.2px}
+#rail .rconn{display:flex;align-items:center;gap:3px;font-size:8px;color:var(--grn);white-space:nowrap}
+#rail .rconn i{width:5px;height:5px;border-radius:50%;background:currentColor;display:block}
+#rail .rconn.off{color:var(--red)}
+#rail .rup{font-size:7.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+
+main{flex:1;min-width:0;position:relative}
+.page{position:absolute;inset:0;padding:11px 12px;display:none;flex-direction:column}
+.page.on{display:flex}
+
+.hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;flex:0 0 auto}
+.hd h1{font-size:13px;font-weight:500;letter-spacing:.4px}
+.hd .sub{font-size:9.5px;color:var(--dim);margin-top:2px}
+.pill{display:flex;align-items:center;gap:4px;background:#0c1a10;border:1px solid #1f6f3f;
+  border-radius:20px;padding:3px 9px;font-size:9.5px;color:var(--grn)}
+.pill.off{background:#1c0d0e;border-color:#4d1719;color:var(--red)}
+.pill i{width:5px;height:5px;border-radius:50%;background:currentColor;display:block}
+
+/* ---- v0.14：状态页统一 6 列网格 ----------------------------------------
+   列数 --cols 由 JS 按屏幕宽度给（6 / 4 / 2），行高 1fr 自动摊满，
+   所以 1080p 手机、2K 平板、不同宽高比都不用手调；
+   每张卡用 --s / --r 声明占几列几行，用户自己在设置里改。 */
+.board{flex:1;display:grid;gap:8px;min-height:0;min-width:0;
+  grid-template-columns:repeat(var(--cols,6),minmax(0,1fr));
+  grid-template-rows:repeat(var(--rows,5),minmax(64px,1fr));
+  grid-auto-flow:dense;
+  font-size:calc(9.5px * var(--k,1));overflow-y:auto;-webkit-overflow-scrolling:touch}
+.board > .card{grid-column:span var(--s,2);grid-row:span var(--r,1);
+  min-width:0;min-height:0;padding:calc(8px * var(--k,1)) calc(10px * var(--k,1))}
+/* 卡片内字号跟着 --k 走：小屏不挤、大屏不显小 */
+.board .lbl{font-size:1em}
+.board .pct{font-size:1.16em}
+.board .val{font-size:1.9em}
+.board .val small{font-size:1em}
+.board .seg.big{height:9px;margin-top:6px}
+.board .seg.big i{height:9px}
+.board .legend{gap:9px;margin-top:4px}
+.board .legend span{font-size:.98em}
+.board .logline{font-size:1em}
+.board .vline{font-size:.95em}
+.board .vline b,.board .vline em{font-size:1em}
+.board .hdrow{font-size:.95em}
+.board .prow .nm{font-size:1.05em}
+.board .prow .mb{font-size:1em}
+.board .card[data-blk="temp"] .val,
+.board .card[data-blk="phone"] .val,
+.board .card[data-blk="disk"] .val{margin-top:auto;margin-bottom:auto}
+/* 日志卡：内容区吃满剩余高度，JS 才能量出「能放几行」 */
+#vibeMini{flex:1;min-height:0;overflow:hidden}
+/* 行矮的时候先裁字，别让表格行互相叠上去 */
+.board .ptable .prow2{overflow:hidden}
+.board .card[data-blk="procs"] .lbl{margin-bottom:2px}
+/* 紧凑档：JS 量到卡片不足 86px 高就加 .tight，自动收图例、缩数值，
+   这样 4 行 / 5 行 / 6 行都不会把内容挤烂（不同分辨率都靠这个兜底） */
+.card.tight .legend{display:none}
+.card.tight .val{font-size:1.65em}
+.card.tight .seg.big{margin-top:5px;height:7px}
+.card.tight .seg.big i{height:7px}
+.card.tight .cores{height:9px;margin-top:3px}
+.card.tight .logline{line-height:1.55}
+.card.tight .prow{padding-bottom:5px}
+.card.tight .prow .pb{height:2px}
+
+/* ---- v0.21：CPU / GPU 的 1×1 紧凑版式 -----------------------------------
+   普通 1×1 是「标签行一个小值 + 下面一个大值 + 底部一条 bar」：值重复一遍，
+   中间还空一大块。CPU/GPU 切到 1×1 时不这么排 —— 标签置顶、大数字垂直居中、
+   核心柱 / 显存行铺底，靠 margin-top:auto 把空白分给中间和底部。
+   右上角那个重复的小百分比已整块删掉（两种形态都不再显示两次）。 */
+.board .card.s1x1[data-blk="cpu"] .val,
+.board .card.s1x1[data-blk="gpu"] .gpuTop{margin-top:auto}
+.board .card.s1x1[data-blk="cpu"] .cores{
+  margin-top:auto;height:18px;flex:0 0 18px}
+/* 窄方块放不下折线，隐藏 spark，让大数字独占一行 */
+.board .card.s1x1[data-blk="gpu"] .spark{display:none}
+/* 1×1 里「显存 + 1.2 / 6.0 GB + 20%」一行塞不下，会被压成竖排两行。
+   只留「显存 20%」＋下面那条占比 bar，容量数字让给宽度更大的形态。 */
+.board .card.s1x1[data-blk="gpu"] .vline{white-space:nowrap;margin-bottom:4px}
+.board .card.s1x1[data-blk="gpu"] .vline b{display:none}
+.board .card.s1x1[data-blk="gpu"] .bar{margin-top:0}
+
+/* ---- v0.22：四合一 2×2 复合卡 -------------------------------------------
+   GPU 温度 / 手机电量 / 磁盘 / 今日估算花费 合成一张卡，内部 2×2 四宫格。
+   子格之间只有 1px 分隔线，不再各自带圆角边框和 8px 网格间距 —— 视觉上是一整块，
+   顺带吃掉原来三个 1×1 散卡旁边那格空白。原来三张独立小卡保留不动，关掉即可。 */
+.board > .card[data-blk="quad"]{padding:0;display:grid;
+  grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:0}
+.qcell{min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;
+  padding:calc(7px * var(--k,1)) calc(9px * var(--k,1));
+  border-right:1px solid #1a1f26;border-bottom:1px solid #1a1f26}
+.qcell:nth-child(2n){border-right:none}
+.qcell:nth-child(n+3){border-bottom:none}
+.qcell .qhd{display:flex;justify-content:space-between;gap:4px;min-width:0}
+.qcell .lbl,.qcell .qsub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qcell .pct{flex:0 0 auto}
+.qcell .val{font-size:1.65em;margin-top:auto;margin-bottom:auto}
+.qcell .val small{font-size:.55em}
+.qcell .bar{margin-top:0}
+.qcell .qsub{font-size:.9em;color:var(--dim);margin-top:auto}
+/* v0.24：第 4 格副行改两行（TOKEN+本月 / 未计价+估算）。原来单行 nowrap
+   塞不下这些字段，也不能靠 ellipsis 把「未计价」截掉 —— 那又会把没计价显示成 0 元。 */
+.qcell .qsub.qmulti{white-space:normal;line-height:1.35}
+.qcell .qsub.qmulti > div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---- 左下角：机器名 / 连接 / 时长，下面是摄像头·麦克风·链路的图标状态 ---- */
+#rail .riows{width:100%;display:flex;flex-direction:column;gap:3px;
+  margin-top:5px;padding-top:6px;border-top:1px solid #101318}
+#rail .ri{display:flex;align-items:center;justify-content:center;gap:4px;
+  width:100%;font-size:7px;line-height:1;white-space:nowrap}
+#rail .ri svg{width:12px;height:12px;flex:0 0 auto;fill:none;stroke:currentColor;
+  stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:#4a525c;
+  transition:color .3s}
+#rail .ri svg[hidden]{display:none}
+#rail .ri b{font-weight:500;color:var(--mu);transition:color .3s}
+#rail .ri.ok svg, #rail .ri.ok b{color:var(--grn)}
+#rail .ri.warn svg, #rail .ri.warn b{color:var(--amb)}
+#rail .ri.bad svg, #rail .ri.bad b{color:var(--red)}
+
+.card{background:var(--card);border-radius:12px;padding:9px 10px;display:flex;flex-direction:column;
+  min-width:0;overflow:hidden}
+.lbl{font-size:9.5px;color:var(--mu);letter-spacing:.3px}
+.val{font-size:21px;font-weight:500;line-height:1.15;margin-top:2px;font-variant-numeric:tabular-nums}
+.val small{font-size:9.5px;color:var(--mu);font-weight:400;margin-left:1px}
+.bar{height:2.5px;background:#12151a;border-radius:2px;margin-top:auto;overflow:hidden}
+.bar i{display:block;height:2.5px;border-radius:2px;transition:width .4s}
+.cores{display:flex;gap:2px;height:13px;align-items:flex-end;margin-top:5px}
+.cores i{flex:1;border-radius:1px;background:var(--grn2);min-height:1.5px;transition:height .4s}
+.top{display:flex;justify-content:space-between;align-items:baseline}
+.pct{font-size:11px;color:var(--tx);font-variant-numeric:tabular-nums}
+.seg{display:flex;height:9px;border-radius:3px;overflow:hidden;margin-top:7px;background:#12151a}
+.seg i{display:block;height:9px;transition:width .4s}
+.seg.big{height:12px;border-radius:4px;margin-top:9px}
+.seg.big i{height:12px}
+.legend{display:flex;gap:12px;margin-top:auto;flex-wrap:wrap}
+.legend span{display:flex;align-items:center;gap:4px;font-size:9.5px;color:var(--mu)}
+.legend b{width:7px;height:7px;border-radius:2px;display:block}
+.legend em{color:var(--tx);font-style:normal;font-variant-numeric:tabular-nums}
+
+.proc{display:flex;justify-content:space-between;align-items:center;font-size:10.5px;padding:3px 0}.proc .n{color:var(--tx);display:flex;align-items:center;gap:5px}
+.proc .n i{width:5px;height:5px;border-radius:50%;background:var(--grn);display:block}
+.proc .n i.off{background:#2e3742}
+.proc .v{color:var(--mu);font-size:9.5px}
+.proc .v.bad{color:var(--red)}
+
+/* ---- 内存 TOP：名字 + 数值 + 进度条，行高自适应铺满 ---- */
+#topProcs{flex:1;min-height:0;display:flex;flex-direction:column}
+.prow{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;
+  justify-content:center;padding-bottom:6px}
+.prow .pt{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.prow .nm{color:var(--tx);font-size:10.5px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.prow .mb{color:var(--mu);font-size:10px;font-variant-numeric:tabular-nums;
+  flex:0 0 auto;letter-spacing:.2px}
+.prow .pb{position:absolute;left:0;right:0;bottom:2px;height:3px;background:#12151a;
+  border-radius:2px;overflow:hidden}
+.prow .pb i{display:block;height:3px;background:var(--grn2);border-radius:2px;
+  transition:width .4s}
+
+/* ---- 进程占用表（类任务管理器）---- */
+.ptable{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.ptable .hdrow{display:grid;grid-template-columns:1fr 44px 52px 56px;gap:8px;
+  font-size:8.5px;color:var(--dim);padding:0 2px 4px;letter-spacing:.4px;
+  border-bottom:1px solid #101318}
+.ptable .hdrow span:nth-child(n+2){text-align:right}
+.ptable .prow2{display:grid;grid-template-columns:1fr 44px 52px 56px;gap:8px;
+  align-items:center;font-size:10.5px;font-variant-numeric:tabular-nums;
+  padding:0 2px;flex:1;min-height:0;border-bottom:1px solid #0d1015}
+.ptable .prow2:last-child{border-bottom:none}
+.ptable .pn{color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ptable .pc{color:var(--grn);text-align:right}
+.ptable .pc.warm{color:var(--amb)}
+.ptable .pc.hot{color:var(--red)}
+.ptable .pm{color:var(--mu);text-align:right}
+.ptable .pd{color:var(--blu);text-align:right;font-size:9.5px}
+.ptable .pd.zero{color:#2a323c}
+/* 矮屏（比如电脑浏览器窗口 360px）放不下 5 行，只显示 4 行，避免被裁；
+   手机横屏全屏约 410px，不受影响 */
+@media (max-height: 390px){
+  .prow:nth-child(n+5){display:none}
+}
+
+.logline{font-family:ui-monospace,Consolas,monospace;font-size:9.5px;line-height:1.75;
+  color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.logline .t{color:#2f3844}
+.logline .i{color:var(--grn)}
+.logline .w{color:var(--amb)}
+.logline .e{color:var(--red)}
+
+.strip{display:flex;background:var(--card);border-radius:10px;padding:6px 2px;margin-bottom:8px;flex:0 0 auto}
+.strip div{flex:1;text-align:center;border-left:1px solid var(--line)}
+.strip div:first-child{border-left:none}
+.strip .k{font-size:9px;color:var(--mu)}
+.strip .v{font-size:12.5px;font-weight:500;margin-top:1px}
+
+.apps{flex:1;display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:1fr 1fr;gap:8px;min-height:0}
+.app{background:var(--card2);border:1px solid #161a20;border-radius:14px;padding:12px 13px;
+  display:flex;flex-direction:column;justify-content:center;gap:9px;transition:.12s;
+  min-height:0;overflow:hidden;cursor:pointer}
+.app:active{transform:scale(.975);background:#11151a}
+.app.busy{border-color:#1f6f3f}
+.app .ico{width:38px;height:38px;border-radius:10px;display:block;object-fit:cover}
+.app .nm{font-size:13px;color:var(--tx);line-height:1.2}
+.app .st{font-size:9.5px;color:var(--dim);margin-top:3px}
+.app .st.run{color:var(--grn)}
+.app.dead{opacity:.42;filter:grayscale(.75);border-color:#3a2020}
+.app.dead .st,.app.dead .st.run{color:var(--red)}
+.app .web{display:inline-block;font-size:8px;color:#8b949e;background:#12151a;border-radius:3px;
+  padding:1px 4px;margin-left:4px;letter-spacing:.5px;vertical-align:1px}
+
+.ticker{flex:0 0 auto;background:var(--card);border-radius:10px;padding:6px 10px;margin-top:8px;
+  display:flex;align-items:center;gap:7px;overflow:hidden}
+
+.specs{flex:1;display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:1fr 1fr;gap:8px;min-height:0}
+.spec{background:var(--card);border-radius:12px;padding:9px 10px;min-width:0;overflow:hidden;
+  display:flex;flex-direction:column}
+.spec h2{font-size:10px;color:var(--mu);font-weight:500;letter-spacing:.4px;
+  margin-bottom:4px;display:flex;align-items:center;gap:5px;flex:0 0 auto}
+.spec h2 b{width:2px;height:9px;background:var(--grn2);display:block;border-radius:1px}
+.srows{flex:1;display:flex;flex-direction:column;justify-content:space-around;min-height:0}
+.sr{display:flex;gap:7px;font-size:10.5px;align-items:baseline}
+.sr .k{color:var(--dim);flex:0 0 30px;font-size:9px}
+.sr .v{color:var(--tx);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr .v.hl{color:var(--grn)}
+
+.chips{display:flex;gap:5px}
+.chip{font-size:9px;color:var(--mu);background:#060709;border:1px solid var(--line);
+  border-radius:20px;padding:2.5px 9px;transition:.15s}
+.chip.on{background:#0e1c12;border-color:#1f6f3f;color:var(--grn)}
+.stream{flex:1;background:var(--card);border-radius:12px;padding:9px 11px;overflow:hidden;
+  font-family:ui-monospace,Consolas,monospace;font-size:10px;line-height:1.95;color:var(--mu)}
+.stream div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stream .t{color:#2f3844;margin-right:6px}
+.stream .lv{margin-right:7px}
+
+/* ---- 多媒体页 ---- */
+.mwrap{flex:1;display:flex;flex-direction:row;gap:10px;min-height:0}
+.mctl{flex:1;display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:10px;min-height:0}
+.mbtn{background:var(--card2);border:1px solid #161a20;border-radius:16px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
+  cursor:pointer;transition:.12s;color:var(--tx);min-height:0}
+.mbtn:active{transform:scale(.97);background:#11151a}
+.mbtn svg{width:78px;height:78px;fill:currentColor}
+.mbtn span{font-size:12px;color:#9aa4b0}
+.mbtn.play{background:#0e1c12;border-color:#1f6f3f}
+.mbtn.play svg{width:100px;height:100px;fill:var(--grn)}
+.mbtn.play:active{background:#122414}
+/* ---- 手机摄像头（推给电脑当摄像头）---- */
+.cam{flex:0 0 244px;background:var(--card);border-radius:16px;padding:9px 10px;
+  display:flex;flex-direction:column;gap:7px;min-height:0}
+.camHd{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.camHd .lbl{font-size:9.5px;color:var(--mu);letter-spacing:.3px}
+.camDot{width:7px;height:7px;border-radius:50%;background:#2e3742;margin-left:auto;
+  transition:.2s}
+.camDot.on{background:var(--red);box-shadow:0 0 7px rgba(248,81,73,.8)}
+.camPrev{position:relative;flex:1;min-height:0;background:#000000;border-radius:10px;
+  overflow:hidden;display:flex;align-items:center;justify-content:center}
+.camPrev .ph{font-size:9.5px;color:#2f3844}
+.camPrev img{width:100%;height:100%;object-fit:cover;display:none;background:#000000}
+.camPrev.live .ph{display:none}
+.camPrev.live img{display:block}
+.camBtns{display:flex;gap:7px;flex:0 0 auto}
+.cbtn{flex:1;height:34px;border-radius:10px;background:#0f1216;color:var(--tx);
+  display:flex;align-items:center;justify-content:center;font-size:11px;cursor:pointer;
+  transition:.12s;-webkit-user-select:none;user-select:none}
+.cbtn:active{transform:scale(.96);background:#12161b}
+.cbtn.on{background:#1c0d0e;color:var(--red)}
+.camStat{font-size:9px;color:var(--dim);text-align:center;line-height:12px;min-height:12px;
+  font-variant-numeric:tabular-nums;flex:0 0 auto}
+/* ---- 手机麦克风（三个媒体按钮下面的长条）---- */
+.mctlWrap{flex:1;display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+.micBar{flex:0 0 auto;height:70px;background:var(--card);border-radius:16px;
+  padding:0 12px 0 14px;display:flex;align-items:center;gap:12px;
+  transition:background .2s}
+.micBar.on{background:#0a120c}
+.micIco{width:40px;height:40px;border-radius:13px;background:#0f1216;flex:0 0 auto;
+  display:flex;align-items:center;justify-content:center;transition:.2s}
+.micIco svg{width:22px;height:22px;fill:none;stroke:#4a525c;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round;transition:stroke .2s}
+.micBar.on .micIco{background:#0e1c12}
+.micBar.on .micIco svg{stroke:var(--grn)}
+.micTxt{flex:1;min-width:0}
+.micT{font-size:12px;color:var(--tx);letter-spacing:.2px;line-height:1.2}
+.micS{font-size:9px;color:var(--dim);margin-top:3px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.micTrack{height:4px;border-radius:2px;background:#101318;margin-top:7px;overflow:hidden}
+.micTrack i{display:block;height:4px;width:0;border-radius:2px;background:var(--grn);
+  transition:width .1s linear}
+.micBtn{flex:0 0 84px;height:48px;border-radius:14px;background:#0f1216;color:var(--tx);
+  display:flex;align-items:center;justify-content:center;font-size:15px;letter-spacing:2px;
+  cursor:pointer;transition:.12s;-webkit-user-select:none;user-select:none}
+.micBtn:active{transform:scale(.96);background:#12161b}
+.micBar.on .micBtn{background:#1c0d0e;color:var(--red)}
+
+/* ---- 音量：最右边一整条，百分比在顶、滑块竖向（上下拖） ---- */
+.vol{flex:0 0 152px;background:var(--card);border-radius:16px;padding:10px 10px 12px;
+  display:flex;flex-direction:column;align-items:center;gap:8px;min-height:0}
+.vnum{font-size:34px;font-weight:600;color:var(--tx);font-variant-numeric:tabular-nums;
+  line-height:1;display:flex;align-items:baseline;gap:1px;flex:0 0 auto}
+.vnum small{font-size:14px;color:var(--dim);font-weight:400}
+.vbtn{width:50px;height:50px;border-radius:14px;background:#0f1216;display:flex;
+  align-items:center;justify-content:center;cursor:pointer;color:var(--mu);
+  transition:.12s;flex:0 0 auto;font-size:23px;line-height:1}
+.vbtn:active{transform:scale(.94);background:#12161b}
+.vbtn svg{width:26px;height:26px;fill:currentColor}
+.vbtn.on{color:var(--red)}
+/* 竖向滑块：--p 是 0~1 的进度，圆点半径 17px 所以两端各留 17px */
+.vslider{position:relative;flex:1;width:100%;min-height:0;cursor:pointer;--p:0;
+  touch-action:none;-webkit-user-select:none;user-select:none}
+.vrail{position:absolute;left:50%;top:17px;bottom:17px;width:18px;margin-left:-9px;
+  background:#12151a;border-radius:9px;overflow:hidden;display:flex;align-items:flex-end}
+.vfill{width:100%;height:calc(var(--p) * 100%);background:var(--grn2);border-radius:9px;
+  transition:height .12s}
+.vknob{position:absolute;left:50%;width:34px;height:34px;border-radius:50%;
+  bottom:calc(17px + (100% - 34px) * var(--p));
+  background:#e8eef5;box-shadow:0 2px 12px rgba(0,0,0,.6);
+  transform:translate(-50%,50%);transition:bottom .12s,transform .12s;pointer-events:none}
+.vslider.drag .vknob{transform:translate(-50%,50%) scale(1.15);transition:transform .08s}
+.vslider.drag .vfill{transition:none}
+.vslider.drag .vknob{transition:transform .08s}
+
+/* ---- GPU 卡：使用率 + 走势 + 显存 ---- */
+.gpuTop{display:flex;align-items:center;gap:7px;margin-top:1px;min-height:0}
+.gpuTop .val{flex:0 0 auto}
+.spark{flex:1;height:24px;min-width:0;display:block;overflow:visible}
+.vline{display:flex;align-items:baseline;gap:4px;font-size:9px;color:var(--dim);margin-top:auto}
+.vline b{color:var(--tx);font-weight:500;font-size:9.5px;font-variant-numeric:tabular-nums}
+.vline em{margin-left:auto;font-style:normal;color:var(--blu);font-size:9.5px;
+  font-variant-numeric:tabular-nums}
+
+/* ---- 图标兜底：抠不到图标就显示首字母 ---- */
+.icoWrap{width:38px;height:38px;border-radius:10px;background:#12151a;position:relative;
+  display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--mu);
+  flex:0 0 auto;overflow:hidden}
+.icoWrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+
+/* ---- 设置页 ---- */
+.setwrap{flex:1;display:flex;gap:10px;min-height:0}
+.setcol{flex:1;display:flex;flex-direction:column;gap:7px;min-width:0;min-height:0}
+/* v0.12：左列内容变多（模块 + 手机端 + 语言），给一屏放不下时自己滚，
+   不再被挤出屏幕；子项不压缩，保证每块都完整。
+   v0.23：把左列调宽（.85 → 1.25），右边的启动页按钮自然往右挪；
+   配合模块格改 3 列、删掉说明文字，语言开关不用滚动就能看到。 */
+.setcol.l{flex:1.25;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:3px}
+.setcol.l > *{flex:0 0 auto}
+.blkGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start}
+/* v0.23：模块从 10 个变 11 个（加了四合一），2 列要排 6 行、把语言行挤出去。
+   左列变宽后排 3 列只要 4 行。prefGrid 只有两个开关，仍走上面的 2 列。 */
+#blkGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+/* 语言：一行「标签 + 分段开关」，比一整行两个大格子省高度 */
+.langRow{display:flex;align-items:center;gap:8px;margin-top:4px}
+.langSeg{display:flex;gap:2px;background:#0a0c0f;border:1px solid #12151a;
+  border-radius:9px;padding:2px;flex:0 0 auto}
+.lseg{font-size:9.5px;color:var(--mu);padding:4px 10px;border-radius:7px;cursor:pointer;
+  white-space:nowrap;line-height:1.4}
+.lseg.on{background:#0e1c12;color:var(--grn);box-shadow:inset 0 0 0 1px #1f6f3f}
+.lseg:active{transform:scale(.97)}
+.blk{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid #12151a;
+  border-radius:9px;padding:7px 8px;font-size:10px;color:var(--mu);cursor:pointer;
+  white-space:nowrap;overflow:hidden}
+.blk.on{background:#0e1c12;border-color:#1f6f3f;color:var(--grn)}
+.blk i{width:6px;height:6px;border-radius:50%;background:#2e3742;flex:0 0 auto}
+.blk.on i{background:var(--grn)}
+.blk:active{transform:scale(.97)}
+/* v0.20：形态徽标（行×列），点它换档，点 chip 本身还是开关 */
+.blk .bn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.blk .bsz{flex:0 0 auto;font-size:8.5px;line-height:1.55;padding:0 4px;border-radius:5px;
+  background:#0a0c0f;border:1px solid #1a1f26;color:var(--dim);cursor:pointer;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.blk.on .bsz{color:var(--grn);border-color:#1f6f3f}
+.bsz:active{transform:scale(.9)}
+/* v0.20：只有一种形态的模块置灰且不可点（进程 / 内存 TOP / VIBE 日志） */
+.bsz.fixed,.blk.on .bsz.fixed{opacity:.55;cursor:default;color:var(--dim);border-color:#1a1f26}
+.bsz.fixed:active{transform:none}
+.appList{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:5px;min-height:0;
+  -webkit-overflow-scrolling:touch}
+.arow{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:9px;
+  padding:5px 8px;flex:0 0 auto}
+.arow .icoWrap{width:24px;height:24px;border-radius:6px;font-size:11px}
+.arow .an{font-size:10.5px;color:var(--tx);flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.arow .at{font-size:8.5px;color:var(--dim);flex:0 0 auto}
+.arow .ax{color:var(--red);font-size:15px;padding:0 3px;cursor:pointer;line-height:1}
+.setRow{display:flex;gap:6px;flex:0 0 auto}
+.ipt{flex:1;background:#0a0c0f;border:1px solid #12151a;border-radius:8px;color:var(--tx);
+  font-size:9.5px;padding:7px 9px;font-family:inherit;min-width:0;outline:none}
+.ipt:focus{border-color:#1f6f3f}
+.sbtn{background:#0f1216;border:1px solid #161a20;border-radius:8px;padding:7px 11px;
+  font-size:10.5px;color:var(--tx);cursor:pointer;flex:0 0 auto;white-space:nowrap}
+.sbtn:active{background:#12161b}
+.sbtn.grn{background:#0e1c12;border-color:#1f6f3f;color:var(--grn)}
+/* ---- v0.28：Pro 授权面板（仅电脑浏览器）--------------------------------
+   颜色全走 var()，v0.25 的浅色覆盖层会自动跟着切，不用再写一套 light 规则。 */
+#licPanel{display:none;margin-top:6px;padding:8px;border:1px solid var(--line);
+  border-radius:10px;background:var(--card);flex-direction:column;gap:6px}
+#licPanel.on{display:flex}
+#licPanel .licHd{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--tx)}
+#licPanel .licTag{font-size:8px;color:var(--grn);border:1px solid var(--grn);
+  border-radius:5px;padding:0 4px}
+#licPanel .licLn{font-size:9px;color:var(--mu);line-height:1.45;word-break:break-word}
+#licPanel .licState{font-size:9.5px;color:var(--tx);font-weight:600}
+#licPanel .licState.bad{color:var(--red)}
+#licPanel .licState.ok{color:var(--grn)}
+#licPanel .licFpRow{display:flex;align-items:center;gap:6px}
+#licPanel .licFp{flex:1;min-width:0;font-family:monospace;font-size:9px;color:var(--tx);
+  letter-spacing:.6px;word-break:break-all}
+#licPanel .licCode{width:100%;min-height:44px;max-height:96px;resize:vertical;
+  background:var(--card2);border:1px solid var(--line);border-radius:8px;color:var(--tx);
+  font-family:monospace;font-size:9px;line-height:1.4;padding:6px 7px;outline:none;
+  box-sizing:border-box;word-break:break-all}
+#licPanel .licCode:focus{border-color:var(--grn)}
+#licPanel .licBtns{display:flex;gap:6px;flex-wrap:wrap}
+#licPanel .licMsg{font-size:9px;min-height:11px;color:var(--mu)}
+#licPanel .licMsg.bad{color:var(--red)}
+#licPanel .licMsg.ok{color:var(--grn)}
+/* 手机端只允许显示「已锁定」的一行状态文字，没有链接、没有按钮 */
+#proGate{display:none;font-size:9px;line-height:1.45;color:var(--amb);
+  border:1px solid var(--amb);border-radius:8px;padding:6px 8px;background:var(--card)}
+#proGate.on{display:block}
+#pick{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;z-index:60;
+  padding:12px;flex-direction:column;gap:8px}
+#pick.on{display:flex}
+.pickHead{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.pickHead .ttl{font-size:11px;color:var(--tx);flex:1;min-width:0;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.pickList{flex:1;overflow-y:auto;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;
+  background:var(--card);border-radius:12px;padding:9px;min-height:0;
+  -webkit-overflow-scrolling:touch;align-content:start}
+.pitem{display:flex;align-items:center;gap:6px;padding:5px 6px;border-radius:8px;
+  cursor:pointer;min-width:0;border:1px solid transparent}
+.pitem.sel{background:#0e1c12;border-color:#1f6f3f}
+.pitem .icoWrap{width:20px;height:20px;border-radius:5px;font-size:9px}
+.pitem span{font-size:9.5px;color:var(--mu);overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap}
+.pitem.sel span{color:var(--grn)}
+.pitem.hide{display:none}
+.pickFind{flex:0 0 auto;display:flex}
+.pickFind .ipt{flex:1;width:100%}
+
+/* ===== v0.25：白底「普通模式」================================================
+   原则：深色是用户已验收的 OLED 版，**原来那些 CSS 一行都不改**。
+   这里只做两件事：① 在 html[data-theme="light"] 下重定义 :root 变量；
+   ② 用更高优先级的选择器，把散落的硬编码深色值盖成浅色。
+   删掉这一整块 + 设置页开关，就完整回到 v0.24 深色。
+   摄像头预览 .camPrev / .camPrev img 故意保持纯黑：那是视频画面区，不是主题背景。 */
+html[data-theme="light"]{
+  --bg:#ffffff; --rail:#f2f5f8; --card:#ffffff; --card2:#f4f7fa; --line:#dbe2ea;
+  --tx:#1b2430; --mu:#5c6978; --dim:#788594;
+  --grn:#187f3b; --grn2:#0f7a55; --blu:#1f6fbf; --amb:#a86100; --red:#c8343a;
+}
+/* 1) 控件底：输入框 / 按钮 / 徽标 / 分段开关 / 面板 */
+html[data-theme="light"] .tab,
+html[data-theme="light"] .chip,
+html[data-theme="light"] .blk .bsz,
+html[data-theme="light"] .ipt,
+html[data-theme="light"] .langSeg,
+html[data-theme="light"] .cbtn,
+html[data-theme="light"] .micBtn,
+html[data-theme="light"] .micIco,
+html[data-theme="light"] .vbtn,
+html[data-theme="light"] .sbtn{background:#f4f7fa;border-color:#dbe2ea}
+html[data-theme="light"] .blk,
+html[data-theme="light"] .app,
+html[data-theme="light"] .mbtn,
+html[data-theme="light"] .pitem{background:#ffffff;border-color:#dbe2ea}
+html[data-theme="light"] .app:active,
+html[data-theme="light"] .mbtn:active,
+html[data-theme="light"] .cbtn:active,
+html[data-theme="light"] .micBtn:active,
+html[data-theme="light"] .vbtn:active,
+html[data-theme="light"] .sbtn:active{background:#e9eef4}
+/* 2) 选中 / 激活 / 播放态：淡绿底 + 浅绿边 */
+html[data-theme="light"] .tab.on,
+html[data-theme="light"] .pill,
+html[data-theme="light"] .chip.on,
+html[data-theme="light"] .blk.on,
+html[data-theme="light"] .lseg.on,
+html[data-theme="light"] .sbtn.grn,
+html[data-theme="light"] .mbtn.play,
+html[data-theme="light"] .app.busy,
+html[data-theme="light"] .pitem.sel,
+html[data-theme="light"] .micBar.on .micIco{background:#e8f5ec;border-color:#8ccca0;color:var(--grn)}
+html[data-theme="light"] .blk.on .bsz{border-color:#8ccca0}
+html[data-theme="light"] .bsz.fixed,
+html[data-theme="light"] .blk.on .bsz.fixed{border-color:#dbe2ea;color:var(--dim)}
+html[data-theme="light"] .ipt:focus{border-color:var(--grn)}
+html[data-theme="light"] .lseg.on{box-shadow:inset 0 0 0 1px #8ccca0}
+html[data-theme="light"] .mbtn.play:active{background:#d8eddf}
+html[data-theme="light"] .micBar.on{background:#eef8f1}
+/* 3) 进度条 / 轨道 / 分隔线 */
+html[data-theme="light"] .bar,
+html[data-theme="light"] .seg,
+html[data-theme="light"] .micTrack,
+html[data-theme="light"] .prow .pb,
+html[data-theme="light"] .vrail,
+html[data-theme="light"] .icoWrap{background:#e6ebf1}
+html[data-theme="light"] .qcell,
+html[data-theme="light"] #rail .riows,
+html[data-theme="light"] .ptable .hdrow,
+html[data-theme="light"] .ptable .prow2{border-color:#e6ebf1}
+html[data-theme="light"] .vknob{background:#2b3949;box-shadow:0 2px 10px rgba(20,35,55,.25)}
+/* 4) 暗淡文字 / 小圆点 / 图标描边 */
+html[data-theme="light"] .logline .t,
+html[data-theme="light"] .stream .t,
+html[data-theme="light"] .ptable .pd.zero{color:#8d99a6}
+html[data-theme="light"] .app .web{color:var(--mu);background:#eef2f6}
+html[data-theme="light"] .mbtn span{color:var(--mu)}
+html[data-theme="light"] .proc .n i.off,
+html[data-theme="light"] .camDot{background:#b7c1cc}
+html[data-theme="light"] .micIco svg,
+html[data-theme="light"] #rail .ri svg{stroke:#8794a2;color:#8794a2}
+/* 5) 关闭 / 异常态：淡红 */
+html[data-theme="light"] .pill.off,
+html[data-theme="light"] .cbtn.on,
+html[data-theme="light"] .micBar.on .micBtn{background:#fdecec;border-color:#e8b4b6;color:var(--red)}
+html[data-theme="light"] .app.dead{border-color:#e8b4b6}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <nav id="rail">
+    <div class="tabs">
+      <div class="tab on" data-p="status"><div class="bars"><i style="height:5px"></i><i style="height:9px"></i><i style="height:12px"></i></div></div>
+      <div class="tab" data-p="launch"><div class="grid"><i></i><i></i><i></i><i></i></div></div>
+      <div class="tab" data-p="system"><div class="chip"><i></i></div></div>
+      <div class="tab" data-p="log"><div class="lines"><i></i><i></i><i></i></div></div>
+      <div class="tab" data-p="media"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>
+      <div class="tab" data-p="settings"><svg viewBox="0 0 24 24"><path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64l-2.11-1.65zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></div>
+    </div>
+    <div class="spacer"></div>
+    <div class="rstat">
+      <span class="rhost" id="rHost">--</span>
+      <span class="rconn" id="rConn"><i></i><span id="rConnTx" data-i18n="conn_connecting">连接中</span></span>
+      <span class="rup" id="rUp">--</span>
+      <div class="riows">
+        <div class="ri" id="riCam" title="摄像头" data-i18n-title="ri_cam">
+          <svg viewBox="0 0 24 24"><path d="M3 7.6h3.2L8 5h8l1.8 2.6H21v11H3z"/><circle cx="12" cy="13" r="3.4"/></svg>
+          <b>--</b>
+        </div>
+        <div class="ri" id="riMic" title="麦克风" data-i18n-title="ri_mic">
+          <svg viewBox="0 0 24 24"><rect x="9.2" y="2.2" width="5.6" height="10.6" rx="2.8"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0"/><path d="M12 17.8v3.4"/></svg>
+          <b>--</b>
+        </div>
+        <div class="ri" id="riNet" title="链路" data-i18n-title="ri_net">
+          <svg class="usb" viewBox="0 0 24 24"><path d="M12 21.2V6.4"/><circle cx="12" cy="4" r="1.7"/><path d="M12 14.6 7.6 11.6V8.8"/><path d="M12 17.4 16.4 14.4v-2.8"/><circle cx="7.6" cy="7.4" r="1.3"/><rect x="15.2" y="9.9" width="2.5" height="2.5" rx=".5"/></svg>
+          <svg class="wifi" viewBox="0 0 24 24" hidden><path d="M2.6 8.6a13.5 13.5 0 0 1 18.8 0"/><path d="M6.1 12.3a8.6 8.6 0 0 1 11.8 0"/><path d="M9.5 16a4.1 4.1 0 0 1 5 0"/><circle cx="12" cy="19.4" r="1.1"/></svg>
+          <b>--</b>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <main>
+    <section class="page on" id="p-status">
+      <div class="board" id="board">
+          <div class="card" data-blk="mem">
+            <div class="top"><span class="lbl" data-i18n="lbl_mem">内存</span><span class="pct" id="memPct">--%</span></div>
+            <div class="val"><span id="memUsed">--</span><small id="memTotal"> / -- GB</small></div>
+            <div class="seg big">
+              <i id="segMemUsed" style="width:0%;background:var(--grn2)"></i>
+              <i id="segMemFree" style="width:100%;background:#14181e"></i>
+            </div>
+            <div class="legend">
+              <span><b style="background:var(--grn2)"></b><span data-i18n="leg_used">使用中</span> <em id="legUsed">--</em></span>
+              <span><b style="background:#14181e"></b><span data-i18n="leg_free">可用</span> <em id="legFree">--</em></span>
+            </div>
+          </div>
+          <div class="card" data-blk="net">
+            <div class="top"><span class="lbl" id="netName">网络</span><span class="pct" id="netTag">--</span></div>
+            <div class="val" style="font-size:19px">
+              <span style="color:var(--grn)">↑<span id="netUp">0</span></span>
+              <span style="color:var(--blu);margin-left:4px">↓<span id="netDown">0</span></span>
+              <small>MB/s</small>
+            </div>
+            <div class="seg big">
+              <i id="segUp" style="width:0%;background:var(--grn2)"></i>
+              <i id="segDown" style="width:0%;background:var(--blu)"></i>
+            </div>
+            <div class="legend">
+              <span><b style="background:var(--grn2)"></b><span data-i18n="leg_up">上行</span> <em id="legUp">0</em></span>
+              <span><b style="background:var(--blu)"></b><span data-i18n="leg_down">下行</span> <em id="legDown">0</em></span>
+            </div>
+          </div>
+          <div class="card" data-blk="procs">
+            <div class="lbl" style="margin-bottom:4px"><span data-i18n="lbl_procs">进程占用</span>
+              <span style="color:var(--dim);font-size:8.5px" data-i18n="by_cpu">按 CPU</span></div>
+            <div class="ptable" id="procTable">
+              <div class="hdrow"><span data-i18n="proc_name">进程</span><span data-i18n="proc_cpu">CPU</span><span data-i18n="proc_mem">内存</span><span data-i18n="proc_disk">磁盘</span></div>
+            </div>
+          </div>
+
+          <div class="card" data-blk="cpu">
+              <!-- v0.21：标签行不再放小百分比，下面那个大数字已经是同一个值，别重复 -->
+              <div class="top"><span class="lbl">CPU</span></div>
+              <div class="val"><span id="cpuVal">--</span><small>%</small></div>
+              <div class="cores" id="cores"></div>
+            </div>
+            <div class="card" data-blk="gpu">
+              <div class="top"><span class="lbl">GPU</span></div>
+              <div class="gpuTop">
+                <div class="val"><span id="gpuVal">--</span><small>%</small></div>
+                <svg class="spark" id="gpuSpark" viewBox="0 0 100 24" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="gGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#3fb950" stop-opacity=".38"/>
+                      <stop offset="100%" stop-color="#3fb950" stop-opacity="0"/>
+                    </linearGradient>
+                  </defs>
+                  <path id="gpuArea" fill="url(#gGrad)" d=""/>
+                  <polyline id="gpuLine" fill="none" stroke="#3fb950"
+                    stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"
+                    vector-effect="non-scaling-stroke" points=""/>
+                </svg>
+              </div>
+              <div class="vline"><span data-i18n="lbl_vram">显存</span><b id="gpuVram">--</b><em id="gpuVramPct">--%</em></div>
+              <div class="bar"><i id="gpuVramBar" style="width:0%;background:var(--blu)"></i></div>
+            </div>
+            <div class="card" data-blk="temp">
+              <div class="top"><span class="lbl" data-i18n="lbl_gpu_temp">GPU 温度</span><span class="pct" id="tempPct">--</span></div>
+              <div class="val"><span id="tempVal">--</span><small>°C</small></div>
+              <div class="bar"><i id="tempBar" style="width:0%;background:var(--red)"></i></div>
+            </div>
+            <div class="card" data-blk="phone">
+              <div class="top"><span class="lbl" data-i18n="lbl_phone">手机</span><span class="pct" id="phSt">--</span></div>
+              <div class="val"><span id="phVal">--</span><small>%</small></div>
+              <div class="bar"><i id="phBar" style="width:0%;background:var(--grn)"></i></div>
+            </div>
+            <div class="card" data-blk="disk">
+              <div class="top"><span class="lbl" id="diskLbl">磁盘</span><span class="pct" id="diskPct">--%</span></div>
+              <div class="val"><span id="diskFree">--</span><small data-i18n="gb_free">GB 可用</small></div>
+              <div class="bar"><i id="diskBar" style="width:0%;background:var(--amb)"></i></div>
+            </div>
+            <!-- v0.22：四合一 2×2 复合卡。三张独立小卡（temp/phone/disk）保持原样，
+                 设置里关掉它们、打开这块即可；第 4 格走 /api/usage 的「今日估算花费」。 -->
+            <div class="card" data-blk="quad">
+              <div class="qcell">
+                <div class="qhd"><span class="lbl" data-i18n="blk_temp">GPU 温度</span></div>
+                <div class="val"><span id="qTempVal">--</span><small>°C</small></div>
+                <div class="bar"><i id="qTempBar" style="width:0%;background:var(--red)"></i></div>
+              </div>
+              <div class="qcell">
+                <div class="qhd"><span class="lbl" data-i18n="blk_phone">手机电量</span>
+                  <span class="pct" id="qPhSt">--</span></div>
+                <div class="val"><span id="qPhVal">--</span><small>%</small></div>
+                <div class="bar"><i id="qPhBar" style="width:0%;background:var(--grn)"></i></div>
+              </div>
+              <div class="qcell">
+                <div class="qhd"><span class="lbl" id="qDiskLbl">磁盘</span></div>
+                <div class="val"><span id="qDiskFree">--</span><small data-i18n="gb_free">GB 可用</small></div>
+                <div class="bar"><i id="qDiskBar" style="width:0%;background:var(--amb)"></i></div>
+              </div>
+              <div class="qcell">
+                <div class="qhd"><span class="lbl" data-i18n="lbl_quad_cost">今日花费</span></div>
+                <div class="val"><span id="qCostVal">--</span></div>
+                <!-- v0.24：主值仍是金额，副行补今日 TOKEN 与未计价条数。
+                     文案全部复用语言包现有键（usage_month / quad_est / usage_unpriced），
+                     中英自动同步；cache_read 量级过大不进这格。 -->
+                <div class="qsub qmulti">
+                  <div><span id="qCostTok">--</span> · <span data-i18n="usage_month">本月</span> <span id="qCostMonth">--</span></div>
+                  <div><span id="qCostUnpriced">--</span></div>
+                </div>
+              </div>
+            </div>
+          <div class="card" data-blk="top">
+              <div class="lbl" style="margin-bottom:3px"><span data-i18n="lbl_mem_top">内存 TOP</span>
+                <span style="color:var(--dim);font-size:8.5px" data-i18n="by_proc">按进程合计</span></div>
+              <div id="topProcs"></div>
+            </div>
+            <div class="card" data-blk="log">
+              <div class="lbl" style="margin-bottom:2px" data-i18n="lbl_vibe_log">VIBE CODING 日志</div>
+              <div id="vibeMini"><div class="logline" data-i18n="wait_ai_events">等待 AI 事件…</div></div>
+            </div>
+
+      </div>
+    </section>
+
+    <section class="page" id="p-launch">
+      <div class="strip" id="strip"></div>
+      <div class="apps" id="apps"></div>
+      <div class="ticker">
+        <span style="font-size:9px;color:#2f3844" id="tickT">--:--</span>
+        <span style="font-size:9px;color:var(--grn)" id="tickLv">INFO</span>
+        <span style="font-size:9.5px;color:var(--mu);white-space:nowrap;overflow:hidden;
+          text-overflow:ellipsis" id="tickMsg" data-i18n="wait_data">等待数据…</span>
+      </div>
+    </section>
+
+    <section class="page" id="p-system">
+      <div class="specs" id="specs"></div>
+    </section>
+
+    <section class="page" id="p-log">
+      <div class="hd">
+        <div><h1 data-i18n="page_log_title">VIBE CODING 日志</h1><div class="sub" data-i18n="page_log_sub">事件 · 用量 · 最新在上</div></div>
+      </div>
+      <div class="card" style="margin-bottom:8px;flex:none">
+        <div class="lbl" style="margin-bottom:2px"><span data-i18n="lbl_ai_events">AI 事件</span>
+          <span style="color:var(--dim);font-size:9px" data-i18n="ai_events_sub">仅 App 在前台自动播报 · 完成/异常/等确认</span>
+        </div>
+        <div id="eventsMini"><div class="logline" data-i18n="wait_ai_events">等待 AI 事件…</div></div>
+      </div>
+      <div class="card" style="margin-bottom:8px;flex:none">
+        <div class="lbl" style="margin-bottom:2px"><span data-i18n="lbl_ai_usage">AI 用量</span>
+          <span style="color:var(--dim);font-size:9px" data-i18n="ai_usage_sub">HERMES 本机只读 · 无 KEY · 估算值非账单</span>
+        </div>
+        <div id="usageMini"><div class="logline" data-i18n="reading">读取中…</div></div>
+      </div>
+    </section>
+
+    <section class="page" id="p-media">
+      <div class="mwrap">
+        <div class="cam">
+          <div class="camHd"><span class="lbl" data-i18n="lbl_cam">手机摄像头</span>
+            <span class="camDot" id="camDot"></span></div>
+          <div class="camPrev" id="camPrev">
+            <span class="ph" data-i18n="cam_off">未开启</span>
+            <img id="camImg" alt="">
+          </div>
+          <div class="camBtns">
+            <div class="cbtn" id="camToggle" data-i18n="btn_on">开</div>
+            <div class="cbtn" id="camFlip" data-i18n="cam_flip">翻转</div>
+          </div>
+          <div class="camStat" id="camStat" data-i18n="cam_hint">点「开」推到电脑</div>
+        </div>
+        <div class="mctlWrap">
+          <div class="mctl">
+            <div class="mbtn" data-act="prev">
+              <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+              <span data-i18n="media_prev">上一首</span>
+            </div>
+            <div class="mbtn play" data-act="play" id="playBtn">
+              <svg viewBox="0 0 24 24" id="playIco"><path d="M8 5v14l11-7z"/></svg>
+              <span id="playTxt" data-i18n="media_play">播放</span>
+            </div>
+            <div class="mbtn" data-act="next">
+              <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+              <span data-i18n="media_next">下一首</span>
+            </div>
+          </div>
+          <div class="micBar" id="micBar">
+            <div class="micIco">
+              <svg viewBox="0 0 24 24"><rect x="9.2" y="2.2" width="5.6" height="10.6" rx="2.8"/><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0"/><path d="M12 17.8v3.4"/></svg>
+            </div>
+            <div class="micTxt">
+              <div class="micT" data-i18n="lbl_mic">手机麦克风</div>
+              <div class="micS" id="micStat" data-i18n="cam_off">未开启</div>
+              <div class="micTrack"><i id="micLv"></i></div>
+            </div>
+            <div class="micBtn" id="micToggle" data-i18n="btn_on">开</div>
+          </div>
+          <!-- v0.28：试用过期后手机端只给一行中性提示，没有链接 / 按钮 / 购买入口。
+               默认 display:none，Pro 正常时完全不占位置，v0.22 验收过的版式不动。 -->
+          <div id="proGate"></div>
+        </div>
+        <div class="vol">
+          <div class="vnum"><span id="volTxt">--</span><small id="volUnit">%</small></div>
+          <div class="vslider" id="vslider">
+            <div class="vrail"><div class="vfill" id="volFill"></div></div>
+            <div class="vknob" id="volKnob"></div>
+          </div>
+          <div class="vbtn" id="muteBtn">
+            <svg viewBox="0 0 24 24" id="muteIco"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="page" id="p-settings">
+      <div class="setwrap">
+        <div class="setcol l">
+          <div class="lbl"><span data-i18n="settings_modules">状态页模块</span> <span style="color:var(--dim);font-size:9px" data-i18n="tap_toggle">点一下开关</span></div>
+          <div class="blkGrid" id="blkGrid"></div>
+          <!-- v0.23：删掉 modules_hint 说明行。徽标上直接写着 1×1 / 1×2 / 2×2，
+               标签也已有「点一下开关」，不用再占一行；文案仍留在 i18n.py 里，想恢复加回这个 div 即可。 -->
+          <div class="lbl" style="margin-top:6px"><span data-i18n="settings_phone">手机端</span> <span
+            style="color:var(--dim);font-size:9px" data-i18n="tap_toggle">点一下开关</span></div>
+          <div class="blkGrid" id="prefGrid">
+            <div class="blk" data-pref="haptic"><i></i><span data-i18n="haptic_label">震动反馈</span></div>
+            <div class="blk" data-pref="mic_auto"><i></i><span data-i18n="mic_auto_label">麦克风自动开启</span></div>
+          </div>
+          <!-- v0.23：删掉 phone_hint 三行说明（用户说「震动反馈已经很明显了，不用说明」）。
+               这两段是左列把语言开关挤出屏幕的主因；文案仍留在 i18n.py，中英都没改。 -->
+          <div class="langRow">
+            <span class="lbl" style="margin:0;flex:1" data-i18n="lbl_language">语言</span>
+            <div class="langSeg" id="langGrid">
+              <span class="lseg" data-lang="zh">中文</span>
+              <span class="lseg" data-lang="en">English</span>
+            </div>
+          </div>
+          <!-- v0.25：主题开关，跟语言同款一行分段控件，复用 .langRow/.langSeg/.lseg，
+               不新增 CSS。默认 dark（已验收的 OLED 深色），light 是白底普通模式。 -->
+          <div class="langRow">
+            <span class="lbl" style="margin:0;flex:1" data-i18n="lbl_theme">主题</span>
+            <div class="langSeg" id="themeGrid">
+              <span class="lseg" data-theme="dark" data-i18n="theme_dark">深色</span>
+              <span class="lseg" data-theme="light" data-i18n="theme_light">白色</span>
+            </div>
+          </div>
+          <!-- v0.26：刷新频率，复用同款分段控件。只调状态页主轮询 tick 间隔，
+               慢/中/快 = 5000/3000/1500 ms；默认中（3000）。不改其它轮询。 -->
+          <div class="langRow">
+            <span class="lbl" style="margin:0;flex:1" data-i18n="lbl_refresh">刷新频率</span>
+            <div class="langSeg" id="refreshGrid">
+              <span class="lseg" data-ms="5000" data-i18n="refresh_slow">慢</span>
+              <span class="lseg" data-ms="3000" data-i18n="refresh_mid">中</span>
+              <span class="lseg" data-ms="1500" data-i18n="refresh_fast">快</span>
+            </div>
+          </div>
+          <!--LIC_BEGIN-->
+          <!-- v0.28：Pro 授权面板。__AGENT_DESKTOP__ 由服务端按 User-Agent 注入：
+               手机 APK 的 WebView 里 DESKTOP=false，服务端会连 LIC_BEGIN~LIC_END
+               这一整段都从 HTML 里摘掉（前端 JS 再兜一层 remove()），
+               所以 APK 拿到的页面既没有激活码输入框，也没有任何「去官网购买」按钮。
+               面板放在左列最后，左列本来就能滚；手机端删掉后面板一屏布局一点没变。 -->
+          <div id="licPanel">
+            <div class="licHd"><span data-i18n="lic_title">Pro 授权</span>
+              <span class="licTag" data-i18n="lic_pro_tag">Pro</span></div>
+            <div class="licLn" data-i18n="lic_free">免费：完整看板</div>
+            <div class="licLn" data-i18n="lic_pro">Pro：麦克风 · 摄像头 · 语音播报 · 灵宠</div>
+            <div class="licState" id="licState">--</div>
+            <div class="licLn" id="licSub"></div>
+            <div class="licBtns">
+              <span class="sbtn grn" id="licBuy" data-i18n="lic_buy">购买 Pro · CA$4.99</span>
+              <span class="sbtn" id="licRefresh" data-i18n="lic_refresh">刷新状态</span>
+            </div>
+            <div class="licFpRow">
+              <span class="licLn" data-i18n="lic_fp">设备码</span>
+              <span class="licFp" id="licFp">--</span>
+              <span class="sbtn" id="licCopy" data-i18n="lic_copy">复制</span>
+            </div>
+            <textarea class="licCode" id="licCode" spellcheck="false" autocapitalize="off"
+              autocomplete="off" data-i18n-ph="lic_code_ph"></textarea>
+            <div class="licBtns">
+              <span class="sbtn grn" id="licGo" data-i18n="lic_activate">激活</span>
+              <span class="sbtn" id="licRebind" data-i18n="lic_rebind">换绑到这台电脑</span>
+            </div>
+            <div class="licMsg" id="licMsg"></div>
+            <div class="licLn" style="color:var(--dim)" data-i18n="lic_hint">在官网购买后把激活码粘贴到这里；只需激活一次，之后完全离线使用。</div>
+            <div class="licLn" style="color:var(--dim)" id="licLocalNote" data-i18n="lic_local_note">当前为本机激活占位。</div>
+          </div>
+          <!--LIC_END-->
+        </div>
+        <div class="setcol">
+          <div class="lbl"><span data-i18n="launch_title">启动页按钮</span> <span id="appCount"
+            style="color:var(--dim);font-size:9px"></span></div>
+          <div class="appList" id="appList"></div>
+          <div class="setRow">
+            <input class="ipt" id="folderIpt" placeholder="快捷方式文件夹" data-i18n-ph="folder_ph">
+            <div class="sbtn grn" id="folderScan" data-i18n="folder_scan">浏览添加</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="pick">
+  <div class="pickHead">
+    <span class="ttl" id="pickTtl" data-i18n="pick_title">选择要加进来的快捷方式</span>
+    <span class="sbtn" id="pickCancel" data-i18n="pick_cancel">取消</span>
+    <span class="sbtn grn" id="pickOk" data-i18n="pick_ok">添加</span>
+  </div>
+  <div class="pickFind"><input class="ipt" id="pickFind" placeholder="搜索快捷方式" data-i18n-ph="pick_search_ph" autocomplete="off"></div>
+  <div class="pickList" id="pickList"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const LS_KEY = 'agent_dash_token';
+
+// ---- v0.08：单一语言包（server.py 把当前语言的文案表直接注入 STR）--------
+// 显示文本走这里；TTS 播报文本由服务端按 kind 给 speak_text，二者彻底分开。
+let STR = {};
+try { STR = __I18N__; } catch(_) { STR = {}; }
+function T(k, p){
+  let s = (STR && STR[k] != null) ? STR[k] : k;
+  if (p) for (const key in p) s = String(s).split('{' + key + '}').join(p[key]);
+  return s;
+}
+function applyI18n(root){
+  const r = root || document;
+  try { document.title = T('app_title'); } catch(_) {}
+  r.querySelectorAll('[data-i18n]').forEach(el => {
+    const v = T(el.getAttribute('data-i18n'));
+    if (el.hasAttribute('data-i18n-html')) el.innerHTML = v; else el.textContent = v;
+  });
+  r.querySelectorAll('[data-i18n-ph]').forEach(el => {
+    el.setAttribute('placeholder', T(el.getAttribute('data-i18n-ph')));
+  });
+  r.querySelectorAll('[data-i18n-title]').forEach(el => {
+    el.setAttribute('title', T(el.getAttribute('data-i18n-title')));
+  });
+}
+// ---- v0.28：授权面板只在电脑浏览器出现 ----------------------------------
+// 服务端按 User-Agent 把 __AGENT_DESKTOP__ 注入成 true / false。
+// 手机 APK 里用 remove() 删掉整块 DOM（不是 display:none），保证 APK 内
+// 连激活码输入框都不存在，更不会有任何「去官网购买」按钮。
+// 直接用 file:// 打开（没经过 server 注入）时这里是未定义标识符，
+// try/catch 会落到 false —— 安全默认是不显示。
+let DESKTOP = false;
+try { DESKTOP = __AGENT_DESKTOP__; } catch(_) { DESKTOP = false; }
+if (!DESKTOP) {
+  const _lp = document.getElementById('licPanel');
+  if (_lp) _lp.remove();
+}
+applyI18n();
+
+// ---- 震动反馈 ----------------------------------------------------------
+// 必须同步发生在用户手势里：Chrome / Android WebView 没有 user activation 会直接忽略。
+// APK 里优先走原生桥 AgentDash.vibrate()（宿主需持 android.permission.VIBRATE）；
+// 浏览器环境才用 navigator.vibrate 兜底。25 = 按钮一下，12 = 音量档位一下。
+// HAPTIC_ON 默认开；设置页的开关状态从电脑端 apps.json 读回来后覆盖。
+let HAPTIC_ON = true;
+function haptic(ms){
+  try {
+    if (!HAPTIC_ON) return;                 // 设置页关掉了就一次都不震
+    if (document.visibilityState !== 'visible') return;
+    // APK 里优先走原生桥：部分 WebView 的 navigator.vibrate 存在却静默失败
+    // （返回 true 但不震）；原生桥按 ms 分档，用满幅 oneshot，不受勿扰拦截。
+    if (window.AgentDash && AgentDash.vibrate) { AgentDash.vibrate(ms); return; }
+    if (navigator.vibrate) navigator.vibrate(ms);   // 浏览器环境兜底
+  } catch(_) {}
+}
+// 所有可点控件按下去给一下轻震（25 → 原生桥 55ms 满幅）；音量滑块另有档位 tick，这里跳过避免重复
+document.addEventListener('pointerdown', ev => {
+  const t = ev.target;
+  if (!t || !t.closest || t.closest('#vslider')) return;
+  if (t.closest('.app, .sbtn, .pitem, .mbtn, .vbtn, .cbtn, .tab')) haptic(25);
+}, {passive: true});
+
+(function grabToken(){
+  const u = new URL(location.href);
+  const k = u.searchParams.get('k');
+  if (k) {
+    localStorage.setItem(LS_KEY, k);
+    u.searchParams.delete('k');
+    history.replaceState({}, '', u.pathname + u.search + u.hash);
+  }
+})();
+const TOKEN = localStorage.getItem(LS_KEY) || '';
+const HDR = {'X-Token': TOKEN};
+
+// v0.16：所有轮询请求必须带超时。
+// 没超时的话，USB/WiFi 一瞬断，fetch 会一直挂着不返回也不报错：
+// tick() 永远走不到 catch → 页面停在「连接中」、启动器空白，只能手动重载。
+// 加了超时，断线会变成"失败"，链路恢复后下一轮自动接上。
+function req(url, opts, ms){
+  const ctl = new AbortController();
+  const timer = setTimeout(() => { try { ctl.abort(); } catch(_){} }, ms || 6000);
+  const o = Object.assign({}, opts || {});
+  o.signal = ctl.signal;
+  return fetch(url, o).finally(() => clearTimeout(timer));
+}
+
+let lastData = null;
+// v0.06：AI 事件游标。null = 还没对齐；回前台重新对齐，离开期间的事件不补播。
+let EVENT_CURSOR = null;
+let EVENTS_BUSY = false;
+let EVENT_LINES = [];
+let EVENT_RAW = [];        // v0.12：首页 VIBE 卡自己排版，需要原始事件
+let netPeak = 0;
+let shiftIdx = 0;
+const SHIFTS = [[0,0],[1,1],[2,0],[1,2],[0,1],[2,2]];
+
+async function keepAwake(){
+  try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch(e){}
+}
+keepAwake();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    keepAwake();
+    // 回到前台只对齐「此刻」：APP 关着期间攒下的事件一律不补播
+    EVENT_CURSOR = null;
+    resetEventCursor();
+    loadUsage();                 // v0.07：用量卡片回前台顺手刷一次
+  } else {
+    EVENT_CURSOR = null;
+  }
+});
+
+// 浏览器直开（未安装成 PWA）时，第一次点击尝试进全屏 + 锁横屏
+let fsTried = false;
+async function goFullscreen(){
+  if (fsTried) return;
+  fsTried = true;
+  if (window.matchMedia('(display-mode: fullscreen)').matches) return;
+  if (window.matchMedia('(display-mode: standalone)').matches) return;
+  try {
+    const el = document.documentElement;
+    if (el.requestFullscreen) await el.requestFullscreen({navigationUI: 'hide'});
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+  } catch(e){ /* 不支持就算了，用户自己转屏 */ }
+}
+document.addEventListener('click', goFullscreen, {once: true});
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+setInterval(() => {
+  shiftIdx = (shiftIdx + 1) % SHIFTS.length;
+  document.getElementById('app').style.transform =
+    `translate(${SHIFTS[shiftIdx][0]}px,${SHIFTS[shiftIdx][1]}px)`;
+}, 120000);
+
+function showPage(name){
+  const tab = document.querySelector(`.tab[data-p="${name}"]`);
+  const page = $('p-' + name);
+  if (!tab || !page) return;
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+  document.querySelectorAll('.page').forEach(x => x.classList.remove('on'));
+  tab.classList.add('on');
+  page.classList.add('on');
+  // v0.19：状态页从隐藏变可见之后宽度才量得到，切回来必须重算一次网格。
+  // 否则在设置页改过模块/尺寸后，会一直沿用隐藏时算错的列数和行数。
+  if (name === 'status') applyBoard();
+  if (location.hash !== '#' + name) history.replaceState({}, '', '#' + name);
+}
+
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => showPage(t.dataset.p));
+});
+const startPage = (location.hash || '').replace('#', '');
+if (startPage) showPage(startPage);
+// v0.13：旧日志页的 INFO/WARN/ERROR 筛选随「实时日志」流一起删除。
+
+const lvColor = lv => lv === 'ERROR' ? 'var(--red)' : lv === 'WARN' ? 'var(--amb)' : 'var(--grn)';
+const lvClass = lv => lv === 'ERROR' ? 'e' : lv === 'WARN' ? 'w' : 'i';
+
+// ---- GPU 使用率走势（最近 48 个点，约 100 秒）----
+const gpuHist = [];
+function pushHist(v){
+  gpuHist.push(Math.max(0, Math.min(100, v)));
+  if (gpuHist.length > 48) gpuHist.shift();
+}
+function drawSpark(){
+  const a = gpuHist;
+  if (a.length < 2) return;
+  const W = 100, H = 24, PAD = 1.5;
+  const pt = a.map((v, i) => {
+    const x = i / (a.length - 1) * W;
+    const y = H - PAD - (v / 100) * (H - PAD * 2);
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  });
+  $('gpuLine').setAttribute('points', pt.join(' '));
+  $('gpuArea').setAttribute('d', `M0,${H} L` + pt.join(' L') + ` L${W},${H} Z`);
+}
+
+// 抠不到图标就显示首字母，不至于出现裂图
+function icoHTML(name, url, cls){
+  const ch = (name || '?').trim().charAt(0).toUpperCase();
+  const img = url ? `<img src="${url}" onerror="this.remove()">` : '';
+  return `<div class="icoWrap ${cls || ''}"><span>${ch}</span>${img}</div>`;
+}
+
+function renderStatus(d){
+  const m = d.mem || {};
+  $('memPct').textContent = Math.round(m.pct || 0) + '%';
+  $('memUsed').textContent = (m.used || 0).toFixed(1);
+  $('memTotal').textContent = ` / ${Math.round(m.total || 0)} GB`;
+  $('segMemUsed').style.width = (m.pct || 0) + '%';
+  $('segMemFree').style.width = (100 - (m.pct || 0)) + '%';
+  $('legUsed').textContent = (m.used || 0).toFixed(1) + ' GB';
+  $('legFree').textContent = ((m.total || 0) - (m.used || 0)).toFixed(1) + ' GB';
+
+  const nets = d.net || [];
+  const n = nets[0];
+  if (n){
+    $('netName').textContent = T('lbl_net') + ' · ' + n.name;
+    $('netUp').textContent = n.up.toFixed(1);
+    $('netDown').textContent = n.down.toFixed(1);
+    $('legUp').textContent = n.up.toFixed(1);
+    $('legDown').textContent = n.down.toFixed(1);
+    // 自适应量程：低速时也能看出变化，峰值缓慢回落，量程最小 1 MB/s
+    const cur = Math.max(n.up, n.down);
+    netPeak = Math.max(cur, netPeak * 0.97);
+    const REF = Math.max(1, netPeak * 1.2);
+    $('segUp').style.width = Math.min(100, n.up / REF * 100) + '%';
+    $('segDown').style.width = Math.min(100, n.down / REF * 100) + '%';
+    $('netTag').textContent = n.name.includes('以太网') ? T('net_usb_share') : n.name;
+  } else {
+    $('netName').textContent = T('lbl_net');
+    $('netTag').textContent = T('net_no_traffic');
+  }
+
+  const c = d.cpu || {};
+  $('cpuVal').textContent = Math.round(c.pct || 0);
+  // v0.21：右上角那个小百分比已删，同一个值不再显示两次
+  const cs = c.cores || [];
+  const box = $('cores');
+  if (box.childElementCount !== cs.length){
+    box.innerHTML = cs.map(() => '<i></i>').join('');
+  }
+  // v0.39：睿频时 PDH 每核可 >100%，按容器百分比算并夹到 100%，
+  // 否则 121 * 0.16 = 19px 会顶出 13px（紧凑卡 9px）的 .cores 容器。
+  [...box.children].forEach((el, i) => {
+    el.style.height = Math.max(2, Math.min(100, Math.max(0, cs[i] || 0))) + '%';
+  });
+
+  const g = d.gpu;
+  if (g){
+    const u = Math.round(g.util || 0);
+    $('gpuVal').textContent = u;
+    const used = g.mem_used || 0, tot = g.mem_total || 0;
+    const vp = tot ? Math.round(used / tot * 100) : 0;
+    $('gpuVram').textContent = `${(used / 1024).toFixed(1)} / ${(tot / 1024).toFixed(1)} GB`;
+    $('gpuVramPct').textContent = vp + '%';
+    $('gpuVramBar').style.width = vp + '%';
+    pushHist(u);
+    drawSpark();
+    $('tempVal').textContent = g.temp != null ? Math.round(g.temp) : '--';
+    $('tempPct').textContent = g.temp != null ? Math.round(g.temp) + '°C' : '--';
+    $('tempBar').style.width = Math.min(100, g.temp || 0) + '%';
+  }
+
+  // 磁盘：挑占用最高的那块
+  const dk = (d.disk || []).slice().sort((a, b) => (b.pct || 0) - (a.pct || 0))[0];
+  if (dk){
+    $('diskLbl').textContent = T('lbl_disk') + ' ' + dk.mnt;
+    $('diskPct').textContent = Math.round(dk.pct || 0) + '%';
+    $('diskFree').textContent = Math.round(dk.free || 0);
+    $('diskBar').style.width = (dk.pct || 0) + '%';
+  }
+
+  const p = d.phone || {};
+  if (p.online){
+    $('phVal').textContent = p.level;
+    $('phSt').textContent = p.status;
+    $('phBar').style.width = p.level + '%';
+  } else {
+    $('phVal').textContent = '--';
+    $('phSt').textContent = T('phone_off');
+    $('phBar').style.width = '0%';
+  }
+
+  // v0.22：四合一复合卡，复用上面已算好的 dk / p，不额外发请求、不重复取数
+  const qg = d.gpu || {};
+  $('qTempVal').textContent = qg.temp != null ? Math.round(qg.temp) : '--';
+  $('qTempBar').style.width = Math.min(100, qg.temp || 0) + '%';
+  if (dk){
+    $('qDiskLbl').textContent = T('lbl_disk') + ' ' + dk.mnt;
+    $('qDiskFree').textContent = Math.round(dk.free || 0);
+    $('qDiskBar').style.width = (dk.pct || 0) + '%';
+  }
+  $('qPhVal').textContent = p.online ? p.level : '--';
+  $('qPhSt').textContent = p.online ? p.status : T('phone_off');
+  $('qPhBar').style.width = p.online ? p.level + '%' : '0%';
+
+  renderProcTop5(d.proc_top5 || []);
+
+  const fmtMB = v => v >= 1024 ? (v / 1024).toFixed(1) + ' G' : Math.round(v) + ' M';
+  // v0.14：卡片高度由网格决定，能放几行就显示几行（原来写死 5 行，矮卡会叠在一起）
+  const tp = $('topProcs');
+  const rowH = 16 * (parseFloat(getComputedStyle(tp).fontSize) || 9.5) / 9.5;
+  const tpN = Math.max(2, Math.min(5, Math.floor(((tp.clientHeight || 80) - 2) / rowH)));
+  tp.innerHTML = (d.top || []).slice(0, tpN).map(x =>
+    `<div class="prow">
+       <div class="pt"><span class="nm">${x.name}</span><span class="mb">${fmtMB(x.mem)}</span></div>
+       <div class="pb"><i style="width:${x.share}%"></i></div>
+     </div>`
+  ).join('') || ('<div class="prow"><span class="nm">' + T('no_data') + '</span></div>');
+
+  // v0.12：状态页第一页的日志卡已改成 VIBE CODING 事件流（见 renderHomeVibe），
+  // 旧的 net_daemon 日志恒空，不再往首页塞。
+
+  $('rHost').textContent = d.sys.host;
+  $('rUp').textContent = d.uptime;
+}
+
+function fmtRate(kb){
+  if (kb >= 1024) return (kb / 1024).toFixed(1) + 'M';
+  if (kb >= 10) return Math.round(kb) + 'K';
+  return kb.toFixed(1) + 'K';
+}
+
+function renderProcTop5(list){
+  const box = $('procTable');
+  if (!box) return;
+  const fmtMB = v => v >= 1024 ? (v / 1024).toFixed(1) + 'G' : Math.round(v) + 'M';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const head = '<div class="hdrow"><span>' + T('proc_name') + '</span><span>' + T('proc_cpu') + '</span><span>' + T('proc_mem') + '</span><span>' + T('proc_disk') + '</span></div>';
+  // v0.16：行数按卡片实际高度算。以前固定 5 行，卡片矮的时候（比如 6 列满宽只占 1 行）
+  // 就会溢出、行叠行，看着像一堆乱码。
+  const lh = parseFloat(getComputedStyle(box).lineHeight) || 15;
+  const cap = Math.max(1, Math.min(5, Math.floor(((box.clientHeight || 95) - 16) / lh)));
+  const rows = (list || []).slice(0, cap);
+  if (!rows.length){
+    box.innerHTML = head + ('<div class="prow2"><span class="pn">' + T('no_data') + '</span></div>');
+    return;
+  }
+  box.innerHTML = head + rows.map(x => {
+    const dr = x.disk_r || 0, dw = x.disk_w || 0;
+    const tot = dr + dw;
+    const hasDisk = tot > 0.05;
+    const arrow = (dr > 0.05 && dw > 0.05) ? '⇅' : (dw > 0.05 ? '↑' : '↓');
+    const disk = hasDisk ? arrow + ' ' + fmtRate(tot) : '—';
+    const cpu = x.cpu || 0;
+    const cpuTxt = (cpu >= 10 ? Math.round(cpu) : cpu.toFixed(1)) + '%';
+    const cls = cpu >= 40 ? ' hot' : (cpu >= 12 ? ' warm' : '');
+    return `<div class="prow2">
+      <span class="pn" title="${esc(x.name)}">${esc(x.name)}</span>
+      <span class="pc${cls}">${cpuTxt}</span>
+      <span class="pm">${fmtMB(x.mem || 0)}</span>
+      <span class="pd${hasDisk ? '' : ' zero'}">${disk}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderStrip(d){
+  const g = d.gpu || {};
+  const p = d.phone || {};
+  const n = (d.net || [])[0];
+  const items = [
+    ['CPU', Math.round((d.cpu || {}).pct || 0) + '%', ''],
+    ['GPU', Math.round(g.util || 0) + '%', ''],
+    [T('m_temp'), (g.temp != null ? Math.round(g.temp) : '--') + '°', 'color:var(--red)'],
+    [T('lbl_mem'), Math.round((d.mem || {}).pct || 0) + '%', ''],
+    [T('lbl_net'), n ? (n.name.includes('以太网') ? 'USB' : n.name.slice(0, 4)) : '--', 'color:var(--grn)'],
+    [T('lbl_phone'), p.online ? p.level + '%' : '--', 'color:var(--grn)'],
+  ];
+  $('strip').innerHTML = items.map(([k, v, s]) =>
+    `<div><div class="k">${k}</div><div class="v" style="${s}">${v}</div></div>`).join('');
+}
+
+// v0.16：初始值用 null 而不是 ''。空字符串会和"应用列表暂时为空"撞签名，
+// 导致首轮判定"没变化"直接跳过，启动器一直是空的。
+let appsBuilt = null;
+const pending = {};   // id -> 提示文案过期时间戳
+
+function renderApps(d){
+  const apps = d.apps || [];
+  const sig = apps.map(a => a.id).join(',');
+  if (sig !== appsBuilt){
+    $('apps').innerHTML = apps.map(a => {
+      const isWeb = a.type === 'url';
+      const dead = a.exists === false;
+      const sub = dead ? T('target_dead') : (isWeb ? a.host : T('click_launch'));
+      return `<div class="app${dead ? ' dead' : ''}" data-id="${a.id}">
+        ${icoHTML(a.name, a.icon_url)}
+        <div><div class="nm">${a.name}${isWeb ? ' <span class="web">WEB</span>' : ''}</div>
+        <span class="st">${sub}</span></div>
+      </div>`;
+    }).join('');
+    document.querySelectorAll('.app').forEach(el => {
+      el.addEventListener('click', () => launch(el.dataset.id, el));
+    });
+    // v0.16：签名在渲染成功之后才记。以前先记后渲染，万一这一步抛错，
+    // 之后每轮都判定"签名没变"直接跳过，启动器就永远空着了。
+    appsBuilt = sig;
+  }
+
+  // 只更新状态文案，不重建节点（否则「启动中…」会被刷掉）
+  const now = Date.now();
+  document.querySelectorAll('.app').forEach(el => {
+    const id = el.dataset.id;
+    const a = apps.find(x => x.id === id);
+    if (!a) return;
+    const sub = el.querySelector('.st');
+    if (!sub) return;
+    if (pending[id] && now < pending[id]) return;
+    delete pending[id];
+    // 目标文件不在了：常驻置灰 + 写明原因，别让按钮看着还能点
+    const dead = a.exists === false;
+    el.classList.toggle('dead', dead);
+    if (dead) {
+      sub.textContent = T('target_dead');
+      sub.className = 'st dead';
+      sub.style.color = '';
+      return;
+    }
+    sub.textContent = a.running ? T('running') : (a.type === 'url' ? a.host : T('click_launch'));
+    sub.className = 'st' + (a.running ? ' run' : '');
+    sub.style.color = '';
+  });
+
+  // v0.13：底部「最新动态」那行改由 AI 事件驱动（见 renderHomeVibe），旧日志已删。
+}
+
+async function launch(id, el){
+  if (el.classList.contains('busy')) return;
+  el.classList.add('busy');
+  const sub = el.querySelector('.st');
+  const show = (txt, color) => {
+    if (!sub) return;
+    sub.textContent = txt;
+    sub.style.color = color;
+    pending[id] = Date.now() + 3000;
+  };
+  show(T('launching'), 'var(--grn)');
+  try {
+    const r = await req('/api/launch', {
+      method: 'POST', headers: Object.assign({'Content-Type': 'application/json'}, HDR),
+      body: JSON.stringify({id})
+    }, 15000);
+    const j = await r.json();
+    show(j.ok ? j.msg : (T('fail') + ' ' + (j.msg || '')), j.ok ? 'var(--grn)' : 'var(--red)');
+  } catch(e){
+    show(T('conn_fail'), 'var(--red)');
+  }
+  setTimeout(() => el.classList.remove('busy'), 700);
+}
+
+function renderSystem(d){
+  const s = d.sys || {};
+  const mem = d.mem || {};
+  const disks = s.disks || [];
+  const g = d.gpu || {};
+  const diskRows = disks.slice(0, 3).map(x => {
+    const live = (d.disk || []).find(y => y.mnt === x.mnt);
+    return live ? `${live.mnt} ${live.free}G` : x.mnt;
+  }).join(' · ');
+
+  const cards = [
+    [T('si_cpu'), [[T('si_model'), s.cpu], [T('si_cores'), `${s.cores} ${T('si_core_unit')} ${s.threads} ${T('si_thread_unit')}`], [T('si_freq'), (s.freq_max || 0) + ' GHz'], [T('si_arch'), (s.arch || '').toUpperCase()]]],
+    [T('si_mb'), [[T('si_model'), s.model], [T('si_bios'), s.bios], [T('si_date'), s.bios_date], [T('si_board'), s.board]]],
+    [T('si_gpu'), [[T('si_dgpu'), (s.gpu || {}).name], [T('si_vram'), g.mem_total ? Math.round(g.mem_total / 1024) + ' GB' : '--'], [T('si_driver'), (s.gpu || {}).driver], [T('si_temp'), g.temp != null ? g.temp + ' °C' : '--']]],
+    [T('si_mem'), [[T('si_cap'), Math.round(s.mem_total || 0) + ' GB'], [T('si_used'), (mem.used || 0).toFixed(1) + ' GB'], [T('si_free'), Math.max(0, (s.mem_total || 0) - (mem.used || 0)).toFixed(1) + ' GB'], [T('si_pct'), Math.round(mem.pct || 0) + '%', true]]],
+    [T('si_storage'), [[T('si_disk'), diskRows], [T('si_part'), disks.map(x => x.mnt).join(' / ')], [T('si_total'), Math.round(disks.reduce((a, b) => a + (b.total || 0), 0)) + ' GB'], [T('si_sysdisk'), (d.disk || [])[0] ? (d.disk[0].free + ' ' + T('si_g_free')) : '--']]],
+    [T('si_os'), [[T('si_ver'), s.os], [T('si_internal'), s.os_ver], [T('si_screen'), s.screen], [T('si_host'), s.host]]],
+  ];
+
+  $('specs').innerHTML = cards.map(([title, rows]) => `
+    <div class="spec"><h2><b></b>${title}</h2>
+      <div class="srows">${rows.map(([k, v, hl]) => `<div class="sr"><span class="k">${k}</span>
+        <span class="v ${hl ? 'hl' : ''}">${v || '--'}</span></div>`).join('')}</div>
+    </div>`).join('');
+}
+
+let VOL_DRAG = false;
+
+/** 只画界面，不发请求 */
+function paintVol(v, muted){
+  const p = Math.max(0, Math.min(100, Math.round(v || 0)));
+  $('vslider').style.setProperty('--p', p / 100);   // 竖向：0 在底、1 在顶
+  $('volFill').style.background = muted ? '#2e3742' : 'var(--grn2)';
+  if (muted) {
+    $('volTxt').textContent = T('vol_mute');
+    $('volUnit').style.display = 'none';
+  } else {
+    $('volTxt').textContent = p;
+    $('volUnit').style.display = '';
+  }
+}
+
+function renderAudio(a){
+  if (!a) return;
+  if (VOL_DRAG) return;            // 正在拖：别让轮询把圆点拽回去
+  paintVol(a.vol || 0, !!a.mute);
+  $('muteBtn').classList.toggle('on', !!a.mute);
+}
+
+async function media(action, value, quiet){
+  try {
+    const r = await req('/api/media', {
+      method: 'POST',
+      headers: Object.assign({'Content-Type': 'application/json'}, HDR),
+      body: JSON.stringify({action, value})
+    }, 8000);
+    const j = await r.json();
+    // 直接用接口回来的实时音量刷新，不用等下一轮轮询（拖动手感才对得上）
+    // quiet=true 时不回刷：拖动时界面以手指位置为准，否则会被先发的旧值拽回去
+    if (!quiet && j && j.audio && j.audio.ok && !VOL_DRAG) {
+      paintVol(j.audio.vol, !!j.audio.mute);
+      $('muteBtn').classList.toggle('on', !!j.audio.mute);
+    }
+  } catch(e){}
+}
+
+// 音量写入必须串行：同时发好几个请求，服务端线程抢着写，
+// 后发的可能先执行，松手后音量就被一个中途的旧值顶回去了（实测 80 → 42）。
+let volPending = null, volBusy = false;
+async function volPush(v){
+  volPending = v;                 // 只保留最新值，中间的丢掉
+  if (volBusy) return;
+  volBusy = true;
+  while (volPending !== null) {
+    const vv = volPending;
+    volPending = null;
+    await media('vol', vv, true);
+  }
+  volBusy = false;
+}
+
+let isPlaying = false;
+
+document.querySelectorAll('.mbtn').forEach(el => {
+  if (el.dataset.act === 'play') {
+    el.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      $('playIco').innerHTML = isPlaying
+        ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
+        : '<path d="M8 5v14l11-7z"/>';
+      $('playTxt').textContent = isPlaying ? T('media_pause') : T('media_play');
+      media('play');
+    });
+  } else {
+    el.addEventListener('click', () => media(el.dataset.act));
+  }
+});
+$('muteBtn').addEventListener('click', () => media('mute'));
+
+// ---- 手机摄像头：推给电脑，OBS 媒体源读 /api/cam.mjpg ----
+const camImg = $('camImg');
+let camOn = false;
+// 用户按了「开」就一直记着，服务被系统回收掉的话自己再拉起来
+let camWanted = false, camMiss = 0, camRetry = 0;
+// 状态栏共享的状态（要在 camLoadHosts 之前声明，避免 TDZ）
+let railCam = null, railMic = null, railUsb = '', railWifi = '';
+// 候选主机顺序由电脑端决定：USB 网络共享排第一，WiFi 只当兜底
+// 电脑在返回这个页面时已经把表填进来了（server.py 会做占位符替换），
+// 所以正常情况下不用再发请求；万一没填上，再退回去问 /api/net。
+const INJECTED_HOSTS = '__AGENT_HOSTS__';
+let camHosts = (INJECTED_HOSTS.indexOf('.') > 0) ? INJECTED_HOSTS : '';
+function camApi(){ return (window.AgentDash && window.AgentDash.camState) ? window.AgentDash : null; }
+
+function camLoadHosts(){
+  return req('/api/net', {headers: HDR}, 6000).then(r => r.json()).then(d => {
+    camHosts = d.hosts || '';
+    railUsb = d.usb || railUsb;
+    railWifi = d.wifi || railWifi;
+    paintRail();
+    return camHosts;
+  }).catch(() => '');
+}
+camLoadHosts();
+setInterval(camLoadHosts, 30000);   // 30 秒刷一次，插拔 USB 后不用重开 App
+
+function camPaint(on, msg){
+  camOn = on;
+  $('camDot').classList.toggle('on', on);
+  $('camToggle').textContent = on ? T('btn_off') : T('btn_on');
+  $('camToggle').classList.toggle('on', on);
+  $('camPrev').classList.toggle('live', on);
+  if (!on) {
+    camImg.removeAttribute('src');
+    $('camStat').textContent = msg || T('cam_off');
+  }
+}
+
+$('camToggle').addEventListener('click', () => {
+  const api = camApi();
+  if (!api) { $('camStat').textContent = T('need_apk'); return; }
+  if (camOn) {
+    camWanted = false; camMiss = 0; camRetry = 0;
+    api.camStop(); camPaint(false, T('cam_closed'));
+  }
+  else {
+    camWanted = true; camMiss = 0; camRetry = 0;
+    $('camStat').textContent = T('launching');
+    const go = h => api.camStart(h || location.hostname);
+    if (camHosts) go(camHosts);
+    else camLoadHosts().then(h => go(h));
+  }
+});
+
+$('camFlip').addEventListener('click', () => {
+  const api = camApi();
+  if (api && camOn) api.camFlip();
+});
+
+function camTick(){
+  const api = camApi();
+  let st = {};
+  if (api) { try { st = JSON.parse(api.camState()); } catch(e){} }
+  const on = !!st.on;
+  if (api && on !== camOn) camPaint(on, st.msg);
+
+  // 前台服务偶尔会被系统悄悄回收（logcat 里没有 FATAL，就是干干净净没了），
+  // 页面这边当看门狗：用户本来开着、结果连续 10 秒没在跑，就再拉一次，最多 3 次。
+  if (api) {
+    if (on) { camMiss = 0; camRetry = 0; }
+    else if (camWanted && st.msg !== 'opening') {
+      if (++camMiss >= 10 && camRetry < 3) {
+        camRetry++; camMiss = 0;
+        api.camStart(camHosts || location.hostname);
+        $('camStat').textContent = T('cam_dropped');
+      }
+    }
+  }
+
+  // 状态栏和卡片文字都从电脑这边取（没装 APK 的浏览器也能看状态）
+  req('/api/cam/status', {headers: HDR, cache: 'no-store'}, 5000)
+    .then(r => r.json()).then(s => {
+      railCam = {on: !!s.on, link: s.link || '', fps: s.fps || 0,
+                 error: s.error || '', client: s.client || ''};
+      paintRail();
+      if (!api) return;
+      if (!on) {
+        const m = st.msg || '';
+        if (m.indexOf('error:') === 0) $('camStat').textContent = m.slice(6);
+        else if (m === 'opening') $('camStat').textContent = T('cam_opening');
+        else if (m.indexOf('连不上') === 0) $('camStat').textContent = m;
+        return;
+      }
+      if (!s.on) { $('camStat').textContent = T('cam_no_pc'); return; }
+      const tag = s.link === 'usb' ? 'USB · ' : (s.link === 'wifi' ? 'WiFi · ' : '');
+      $('camStat').textContent = tag + s.fps + ' fps · ' + Math.round(s.kbps) + ' KB/s · '
+        + s.w + '×' + s.h;
+    }).catch(()=>{});
+}
+
+function camFrameTick(){
+  if (!camOn) return;
+  const p = $('p-media');
+  if (!p || !p.classList.contains('on')) return;    // 不在多媒体页就别拉图
+  camImg.src = '/api/cam/frame.jpg?k=' + encodeURIComponent(TOKEN)
+             + '&t=' + Date.now();
+}
+
+setInterval(camTick, 1000);
+setInterval(camFrameTick, 400);
+
+// ---- 手机麦克风：推给电脑，落到虚拟声卡（VB-Cable 的 CABLE Input）----
+function micApi(){ return (window.AgentDash && window.AgentDash.micState) ? window.AgentDash : null; }
+let micOn = false, micWanted = false, micMiss = 0;
+
+function micPaint(on, msg){
+  micOn = on;
+  $('micBar').classList.toggle('on', on);
+  $('micToggle').textContent = on ? T('btn_off') : T('btn_on');
+  if (!on) {
+    $('micStat').textContent = msg || T('cam_off');
+    $('micLv').style.width = '0%';
+  }
+}
+
+$('micToggle').addEventListener('click', () => {
+  if (!micApi()) { $('micStat').textContent = T('need_apk'); return; }
+  // 走持久化的总开关：关掉后电脑端守护不再用 adb 把 MicService 拉回来
+  setMicAuto(!micOn);
+  toast(micOn ? T('mic_on_toast') : T('mic_off_toast'));
+});
+
+function micTick(){
+  const api = micApi();
+  let st = {};
+  if (api) { try { st = JSON.parse(api.micState()); } catch(e){} }
+  const on = !!st.on;
+  if (api && on !== micOn) micPaint(on, st.msg);
+
+  req('/api/mic/status', {headers: HDR, cache: 'no-store'}, 5000)
+    .then(r => r.json()).then(s => {
+      if (!api) return;
+      if (!on) {
+        // 服务被系统回收的话，10 秒后自己再拉一次
+        if (micWanted && ++micMiss >= 10) {
+          micMiss = 0;
+          api.micStart(camHosts || location.hostname);
+        }
+        const m = st.msg || '';
+        if (m.indexOf('error:') === 0) $('micStat').textContent = m.slice(6);
+        else if (m.indexOf('连不上') === 0) $('micStat').textContent = m;
+        return;
+      }
+      if (!s.on) { $('micStat').textContent = T('cam_no_pc'); return; }
+      const tag = s.link === 'usb' ? 'USB · ' : (s.link === 'wifi' ? 'WiFi · ' : '');
+      // level 是 RMS×4 的线性值，直接乘 100 平时说话也只有个位数，
+      // 这里压一条曲线（≈每 10dB 一段），小声也能看出在动
+      const lv = Math.round(Math.min(1, Math.pow(s.level || 0, 0.42)) * 100);
+      $('micLv').style.width = lv + '%';
+      const sink = s.sink_ok ? T('mic_sink_ok') : T('mic_sink_missing');
+      $('micStat').textContent = tag + lv + '%' + sink;
+    }).catch(()=>{});
+}
+setInterval(micTick, 350);
+
+// ---- 音量滑块：竖向，上下拖动 / 点轨道直接跳 ----
+const vslider = $('vslider');
+function volFromY(y){
+  const r = vslider.getBoundingClientRect();
+  const h = r.height - 34;          // 圆点半径 17 × 2，两端各留 17px
+  if (h <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((r.bottom - 17 - y) / h * 100)));
+}
+let volLastSend = 0;
+let volSent = -1;                   // 上次已经发出去的值，重复的就不再发
+// 音量震动：每 5% 一档给一下短震（12 → 原生桥 25ms 满幅），拖动时像有刻度；不做逐像素震，否则嗡成一片
+let volLastTick = -1;
+function volTick(v){
+  const step = Math.round(v / 5);
+  if (step === volLastTick) return;
+  volLastTick = step;
+  haptic(12);
+}
+
+function volSet(v){
+  paintVol(v, false);
+  if (v === volSent) return;        // 同一个值不重复发（点一下就跳，别发两次）
+  volSent = v;
+  volPush(v);
+}
+
+vslider.addEventListener('pointerdown', ev => {
+  VOL_DRAG = true;
+  vslider.classList.add('drag');
+  try { vslider.setPointerCapture(ev.pointerId); } catch(_) {}
+  const v0 = volFromY(ev.clientY);
+  volSet(v0);
+  volLastTick = -1;                 // 重新按下必给一下，确认按到了
+  volTick(v0);
+  volLastSend = Date.now();
+  ev.preventDefault();
+});
+
+vslider.addEventListener('pointermove', ev => {
+  if (!VOL_DRAG) return;
+  const v = volFromY(ev.clientY);
+  paintVol(v, false);
+  volTick(v);
+  const now = Date.now();
+  if (now - volLastSend > 130) {      // 拖动时最多每 130ms 发一次，别把服务打爆
+    volLastSend = now;
+    volSet(v);
+  }
+  ev.preventDefault();
+});
+
+function volEnd(ev){
+  if (!VOL_DRAG) return;
+  VOL_DRAG = false;
+  vslider.classList.remove('drag');
+  volSet(volFromY(ev.clientY));        // 松手补发最终值（跟上次相同就不发）
+}
+vslider.addEventListener('pointerup', volEnd);
+vslider.addEventListener('pointercancel', () => {
+  VOL_DRAG = false;
+  vslider.classList.remove('drag');
+});
+
+// ---- v0.06：AI 事件流（前台才拉、前台才播）--------------------------------
+function renderEvents(list){
+  const box = $('eventsMini');
+  if (!box) return;
+  const esc2 = s => String(s == null ? '' : s).replace(/[&<>"]/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  for (const e of list) {
+    const ts = esc2(((e && e.ts) || '').slice(11, 16));
+    const kind = esc2((e && e.kind) || 'info');
+    const src = esc2((e && e.source) || 'AGENT');
+    const txt = esc2((e && e.text) || '');
+    const speak = !!(e && e.speak);
+    const tag = kind + (speak ? ' · ' + T('tag_speak') : '');
+    const color = speak ? 'var(--grn)' : 'var(--dim)';
+    EVENT_LINES.unshift(
+      `<div class="logline"><span class="t">${ts}</span>` +
+      ` <span style="color:${color}">${tag}</span> ${src}：${txt}</div>`);
+    EVENT_RAW.unshift(e);
+  }
+  EVENT_LINES = EVENT_LINES.slice(0, 12);
+  EVENT_RAW = EVENT_RAW.slice(0, 12);
+  box.innerHTML = EVENT_LINES.join('') || ('<div class="logline">' + T('no_ai_events') + '</div>');
+  renderHomeVibe();
+}
+
+// v0.12：状态页第一页的日志卡显示 VIBE CODING 事件流，和「实时日志」页同一份数据。
+// 只是换个位置展示，播报逻辑不动（还是只在前台、只念固定短句）。
+// 卡片宽度/高度由网格给，所以不带「· speak」后缀，宽度全留给正文；
+// 显示几条按卡片实际高度算，避免最后一行被切一半（不同分辨率都适用）。
+function renderHomeVibe(){
+  const box = $('vibeMini');
+  if (!box) return;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  // v0.20：行高要量「日志行本身」，不能量容器。容器的 line-height 和
+  // .logline 的 1.75em 不是一回事，量错会少显示两行 —— 2×6 的日志卡
+  // 明明还有空档却只填 5 行。先用现有行量，首屏还没有行就塞一根隐形探针。
+  let probe = box.querySelector('.logline');
+  if (!probe){
+    probe = document.createElement('div');
+    probe.className = 'logline';
+    probe.textContent = '·';
+    probe.style.visibility = 'hidden';
+    box.appendChild(probe);             // 下面 innerHTML 会把它一起冲掉
+  }
+  const lh = parseFloat(getComputedStyle(probe).lineHeight)
+          || parseFloat(getComputedStyle(box).lineHeight) || 16;
+  const n = Math.max(3, Math.min(12, Math.floor(((box.clientHeight || 120) - 2) / lh)));
+  box.innerHTML = EVENT_RAW.slice(0, n).map(e => {
+    const ts = esc(((e && e.ts) || '').slice(11, 16));
+    const kind = esc((e && e.kind) || 'info');
+    const src = esc((e && e.source) || 'AGENT');
+    const txt = esc((e && e.text) || '');
+    const color = (e && e.speak) ? 'var(--grn)' : 'var(--dim)';
+    return `<div class="logline"><span class="t">${ts}</span> ` +
+      `<span style="color:${color}">${kind}</span> ${src} · ${txt}</div>`;
+  }).join('') || ('<div class="logline">' + T('no_ai_events') + '</div>');
+  updateTicker();
+}
+
+// v0.13：启动页底部那行「最新动态」改由最新一条 AI 事件驱动
+// （原来读的是恒空的旧日志，永远停在「等待数据…」）。
+function updateTicker(){
+  const e = EVENT_RAW[0];
+  const tT = $('tickT'), tL = $('tickLv'), tM = $('tickMsg');
+  if (!e || !tT || !tL || !tM) return;
+  const k = String(e.kind || 'info');
+  tT.textContent = ((e.ts || '').slice(11, 16)) || '--:--';
+  tL.textContent = k;
+  tL.style.color = k === 'error' ? 'var(--red)'
+    : (k === 'done' ? 'var(--grn)' : 'var(--amb)');
+  tM.textContent = e.text || '';
+}
+
+// 首屏补一次历史，纯展示：不写游标、不调 speakEvent（回前台依旧不补播）
+async function loadRecentEvents(){
+  try {
+    // v0.20：2×6 日志卡能放十几行，首屏历史按 EVENT_RAW 上限取满，别只补 8 条
+    const r = await req('/api/events?recent=12', {headers: HDR, cache: 'no-store'}, 6000);
+    if (!r.ok) return;
+    const j = await r.json();
+    const list = (j && j.events) || [];
+    if (list.length) renderEvents(list);
+  } catch(_){}
+}
+
+function eventsVisible(){ return document.visibilityState === 'visible'; }
+
+async function resetEventCursor(){
+  try {
+    const r = await req('/api/events', {headers: HDR, cache: 'no-store'}, 6000);
+    if (!r.ok) return;
+    const j = await r.json();
+    const cur = Number(j && j.cursor);
+    EVENT_CURSOR = isNaN(cur) ? 0 : cur;
+  } catch(_){}
+}
+
+function speakEvent(e){
+  if (!e || !e.speak || !eventsVisible()) return;
+  // v0.08：只念服务端给的固定短句（按 kind 映射），绝不念原始 text——
+  // 英文标题 / hex 串会被逐字母念。text 仍然只给上面的卡片显示。
+  const say = String((e && e.speak_text) || '').trim();
+  if (!say) return;
+  try {
+    if (window.AgentDash && AgentDash.speak) AgentDash.speak(say);
+  } catch(_){}
+}
+
+async function pollEvents(){
+  if (!eventsVisible() || EVENTS_BUSY) return;
+  EVENTS_BUSY = true;
+  try {
+    if (EVENT_CURSOR === null) { await resetEventCursor(); return; }
+    const r = await req('/api/events?after=' + EVENT_CURSOR,
+                        {headers: HDR, cache: 'no-store'}, 6000);
+    if (r.status === 403) return;
+    if (!r.ok) throw new Error('http');
+    const j = await r.json();
+    const cur = Number(j && j.cursor);
+    if (!isNaN(cur) && cur < EVENT_CURSOR) EVENT_CURSOR = cur;
+    const list = (j && j.events) || [];
+    if (!list.length) return;
+    renderEvents(list);
+    for (const e of list) {
+      const id = Number(e && e.id) || 0;
+      if (id > EVENT_CURSOR) EVENT_CURSOR = id;
+      speakEvent(e);
+    }
+  } catch(_){}
+  finally { EVENTS_BUSY = false; }
+}
+
+// ---- v0.07：HERMES L0 用量卡片（独立账本，不进事件流、不触发 TTS）-----------
+function fmtTok(n){
+  n = Number(n) || 0;
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k';
+  return String(Math.round(n));
+}
+function fmtUsd(n){ n = Number(n) || 0; return '$' + (n >= 1 ? n.toFixed(2) : n.toFixed(4)); }
+function usageLine(label, a){
+  if (!a) return '';
+  const un = a.unpriced_groups ?
+    ` · <span style="color:var(--amb)">${T('usage_unpriced', {n: a.unpriced_groups})}</span>` : '';
+  return `<div class="logline"><span style="color:var(--blu)">${label}</span> ` +
+    `<span style="color:var(--grn)">${fmtUsd(a.estimated_usd)} ${T('usage_est')}</span> · ` +
+    `${T('usage_calls', {n: Math.round(a.calls || 0)})} · ${T('usage_in')} ${fmtTok(a.input_tokens)} / ` +
+    `${T('usage_out')} ${fmtTok(a.output_tokens)} / ${T('usage_cache')} ${fmtTok(a.cache_read_tokens)}${un}</div>`;
+}
+function renderUsage(d){
+  const box = $('usageMini');
+  if (!box) return;
+  if (!d || !d.ok || !d.db_ok) {
+    box.innerHTML = '<div class="logline">' + T('usage_not_ready') + ': ' +
+      String((d && (d.error || T('usage_adapter_off'))) || '').replace(/[<>&]/g, '') + '</div>';
+    return;
+  }
+  const esc3 = s => String(s == null ? '' : s).replace(/[&<>"]/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  let html = usageLine(T('usage_today'), d.today) + usageLine(T('usage_month'), d.month) + usageLine(T('usage_all'), d.all);
+  const prov = (d.today && d.today.by_provider) || {};
+  const keys = Object.keys(prov).sort((a, b) =>
+    (prov[b].estimated_usd || 0) - (prov[a].estimated_usd || 0));
+  if (keys.length) {
+    html += '<div class="logline" style="color:var(--dim)">' + T('usage_breakdown') +
+      keys.slice(0, 4).map(p => esc3(p) + ' ' + fmtUsd(prov[p].estimated_usd)).join(' · ') +
+      '</div>';
+  }
+  html += `<div class="logline" style="color:var(--dim)">` +
+    T('usage_meta', {src: esc3(d.source), n: (d.rows || 0), t: esc3((d.last_poll || '').slice(11, 16))}) +
+    (d.ledger_trimmed ? ' · ' + T('usage_trimmed') : '') + '</div>';
+  box.innerHTML = html;
+}
+// v0.22：四合一复合卡第 4 格。只取 estimated_usd，按项目约定标「估算」；
+// actual_cost_usd 全 0 不采信，也不碰任何 KEY。格子窄，金额统一 2 位小数。
+// v0.24：金额仍是主值，副行补上 /api/usage 里一直都有的 TOKEN 与未计价条数。
+//   口径 = input_tokens + output_tokens，不含 cache_read（今天 13M 级，
+//   放进来会把格子撑爆，也不是实际生成量）。cost_status != estimated 的条目
+//   必须单列「未计价」，不能默默当成 0 元显示。
+//   TOKEN 缩位直接复用 v0.07 已有的 fmtTok()（上面那一个），不另写一份，
+//   免得日志页用量卡的显示口径被带偏。
+function renderQuadCost(d){
+  const qDay = $('qCostVal'), qMon = $('qCostMonth'),
+        qTok = $('qCostTok'), qUn = $('qCostUnpriced');
+  if (!qDay || !qMon || !qTok || !qUn) return;
+  const money = v => '$' + (Number(v) || 0).toFixed(2);
+  if (!d || !d.ok || !d.db_ok){
+    qDay.textContent = '--'; qMon.textContent = '--';
+    qTok.textContent = '--'; qUn.textContent = '--';
+    return;
+  }
+  const t = d.today || {}, m = d.month || {};
+  qDay.textContent = money(t.estimated_usd);
+  qMon.textContent = money(m.estimated_usd);
+  qTok.textContent = fmtTok((Number(t.input_tokens) || 0) + (Number(t.output_tokens) || 0)) + ' tok';
+  qUn.textContent = t.unpriced_groups
+    ? T('usage_unpriced', {n: t.unpriced_groups}) + ' · ' + T('quad_est')
+    : T('quad_est');
+}
+async function loadUsage(){
+  try {
+    const r = await req('/api/usage', {headers: HDR, cache: 'no-store'}, 8000);
+    if (!r.ok) return;
+    const u = await r.json();
+    renderUsage(u);
+    renderQuadCost(u);          // v0.22：同一份响应顺手喂给四合一卡，不新增轮询
+  } catch(_){}
+}
+
+let OFFLINE_HITS = 0;
+function setOnline(ok, label){
+  $('rConn').classList.toggle('off', !ok);
+  $('rConnTx').textContent = label || (ok ? T('conn_ok') : T('conn_off'));
+  if (ok) { OFFLINE_HITS = 0; return; }
+  // v0.26：连续 2 次拿不到数据就让 App 重新找电脑（原 3 次，开机后要等更久）。
+  // 可能换网卡了（WiFi 断了走 USB）；每次 req 有 5s 超时，不会因瞬时抖动误触发。
+  OFFLINE_HITS++;
+  if (OFFLINE_HITS === 2 && window.AgentDash && window.AgentDash.offline) {
+    try { AgentDash.offline(); } catch(e){}
+  }
+}
+
+// ---------------------------------------------------------------- 设置页
+const BLK_NAME = {
+  mem: T('blk_mem'), net: T('blk_net'), top: T('blk_top'), cpu: T('blk_cpu'), gpu: T('blk_gpu'),
+  temp: T('blk_temp'), phone: T('blk_phone'), disk: T('blk_disk'), procs: T('blk_procs'), log: T('blk_log'),
+  quad: T('blk_quad')       // v0.22：四合一 2×2 复合卡
+};
+let CFG = {blocks: [], apps: [], folder: '', all_blocks: []};
+let PICK_ENTRIES = [];
+let pickSel = new Set();
+
+// ---- 手机端偏好开关 ------------------------------------------------------
+// 存在电脑端 apps.json（/api/config），所以换手机、重装 APK、重开 App 都还在。
+// 旧配置文件没有这两个键时按「开」处理，不动原来的行为。
+function prefOn(k){ return CFG[k] !== false; }
+
+function renderPrefs(){
+  document.querySelectorAll('#prefGrid .blk').forEach(el => {
+    el.classList.toggle('on', prefOn(el.dataset.pref));
+  });
+}
+
+function applyPrefs(){
+  HAPTIC_ON = prefOn('haptic');
+  renderPrefs();
+}
+
+// 每次页面加载把电脑端的开关同步给 APK 原生层，
+// 让「下次打开 App 要不要自启麦克风」由同一份配置说了算（关时会顺手停服务）。
+function syncMicAutoNative(){
+  try {
+    if (window.AgentDash && AgentDash.setMicAutoStart)
+      AgentDash.setMicAutoStart(prefOn('mic_auto'));
+  } catch(_) {}
+}
+
+// 麦克风总开关：设置页和状态页共用，关掉后所有自动拉起路径都被掐断。
+function setMicAuto(on){
+  CFG.mic_auto = !!on;
+  renderPrefs();
+  saveCfg({mic_auto: CFG.mic_auto});
+  try {
+    if (window.AgentDash && AgentDash.setMicAutoStart)
+      AgentDash.setMicAutoStart(CFG.mic_auto);
+  } catch(_) {}
+  micWanted = false; micMiss = 0;
+  if (!CFG.mic_auto) {
+    micPaint(false, T('mic_closed_settings'));
+    return;
+  }
+  micWanted = true;
+  $('micStat').textContent = T('launching');
+  const api = micApi();
+  if (api) api.micStart(camHosts || location.hostname);
+}
+
+$('prefGrid').querySelectorAll('.blk').forEach(el => {
+  el.addEventListener('click', () => {
+    const k = el.dataset.pref;
+    if (k === 'mic_auto') { setMicAuto(!prefOn('mic_auto')); return; }
+    // 震动：开的时候给一下确认，关之前给最后一下
+    const on = !prefOn('haptic');
+    if (!on) haptic(25);
+    CFG.haptic = on;
+    HAPTIC_ON = on;
+    renderPrefs();
+    saveCfg({haptic: on});
+    if (on) haptic(25);
+  });
+});
+
+// 语言切换：写进 apps.json 的 lang，页面重载后整站切 zh / en（英文自用版）
+function renderLang(){
+  const cur = (CFG && CFG.lang) || 'zh';
+  document.querySelectorAll('#langGrid .lseg').forEach(el => {
+    el.classList.toggle('on', el.dataset.lang === cur);
+  });
+}
+async function setLang(lang){
+  const cur = (CFG && CFG.lang) || 'zh';
+  if (lang === cur) return;
+  CFG.lang = lang;
+  renderLang();
+  try { await saveCfg({lang}); } catch(_) {}
+  location.reload();
+}
+$('langGrid').querySelectorAll('.lseg').forEach(el => {
+  el.addEventListener('click', () => setLang(el.dataset.lang));
+});
+
+// ---- v0.25：黑 / 白主题 -----------------------------------------------------
+// 写进 apps.json 的 theme（跟 lang 一个路子）；首屏由 server 把 <html> 上的
+// __AGENT_THEME__ 替换掉，所以加载时不会先闪一下黑底。
+// 切换是即时的，不 location.reload()，不打断轮询、不重连摄像头/麦克风。
+function currentTheme(){ return (CFG && CFG.theme) === 'light' ? 'light' : 'dark'; }
+function applyTheme(t){
+  document.documentElement.setAttribute('data-theme', t);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', t === 'light' ? '#ffffff' : '#000000');
+}
+function renderTheme(){
+  const cur = currentTheme();
+  document.querySelectorAll('#themeGrid .lseg').forEach(el => {
+    el.classList.toggle('on', el.dataset.theme === cur);
+  });
+}
+async function setTheme(t){
+  if (t === currentTheme()) return;
+  CFG.theme = t;
+  applyTheme(t);
+  renderTheme();
+  try { await saveCfg({theme: t}); } catch(_){}
+}
+$('themeGrid').querySelectorAll('.lseg').forEach(el => {
+  el.addEventListener('click', () => setTheme(el.dataset.theme));
+});
+
+// ---- v0.26：状态页刷新频率 -------------------------------------------------
+// 只调主轮询 tick（默认 3000ms），事件流 1500 / 用量 30000 的节奏不动。
+// 值写进 apps.json 的 refresh_ms，服务端只收 1500 / 3000 / 5000。
+// 用 interval 变量而不是写死 setInterval，切换时才能立刻生效、不叠加定时器。
+const REFRESH_OPTIONS = [1500, 3000, 5000];
+let tickTimer = null;
+function currentRefresh(){
+  const v = Number(CFG && CFG.refresh_ms) || 3000;
+  return REFRESH_OPTIONS.indexOf(v) >= 0 ? v : 3000;
+}
+function renderRefresh(){
+  const cur = currentRefresh();
+  document.querySelectorAll('#refreshGrid .lseg').forEach(el => {
+    el.classList.toggle('on', Number(el.dataset.ms) === cur);
+  });
+}
+function armTick(){
+  if (tickTimer) clearInterval(tickTimer);
+  tickTimer = setInterval(tick, currentRefresh());
+}
+async function setRefresh(ms){
+  ms = Number(ms) || 3000;
+  if (ms === currentRefresh()) return;
+  CFG.refresh_ms = ms;
+  renderRefresh();
+  armTick();
+  try { await saveCfg({refresh_ms: ms}); } catch(_){}
+}
+$('refreshGrid').querySelectorAll('.lseg').forEach(el => {
+  el.addEventListener('click', () => setRefresh(el.dataset.ms));
+});
+
+// ---- v0.28：S3 Pro 授权面板逻辑（只在 DESKTOP 上接线）---------------------
+// 与手机 APK 完全解耦：APK 里 licPanel 已被 remove，下面这些函数一个都不跑。
+let LIC = null;
+function licMsg(text, cls){
+  const el = $('licMsg'); if (!el) return;
+  el.textContent = text || '';
+  el.className = 'licMsg' + (cls ? ' ' + cls : '');
+}
+function licErr(code, fallback){
+  // 服务端错误是 "bad token" / "already_bound" 这类，统一归一成下划线再映射
+  const norm = String(code || '').toLowerCase().replace(/\s+/g, '_');
+  const map = {empty:'lic_err_empty', bad_code:'lic_err_bad', bad_sig:'lic_err_bad',
+    bad_ver:'lic_err_bad', bad_iat:'lic_err_bad', bad_ent:'lic_err_bad',
+    bad_fp:'lic_err_bad', bad_cid:'lic_err_bad', bad_body:'lic_err_bad',
+    online_failed:'lic_err_online', offline:'lic_err_offline',
+    fp_mismatch:'lic_err_fp', quota:'lic_err_quota', quota_exceeded:'lic_err_quota',
+    already_bound:'lic_err_bound', bad_token:'lic_err_bad_token',
+    invalid_token:'lic_err_bad_token',
+    token_and_device_fingerprint_required:'lic_err_bad',
+    license_and_new_device_fingerprint_required:'lic_err_bad',
+    // v0.36：409「token already used」原来落进 lic_err_other，被说成「检查网络」
+    token_already_used:'lic_err_used', already_used:'lic_err_used',
+    http_409:'lic_err_used', no_license:'lic_err_no_license'};
+  return map[norm] ? T(map[norm]) : T('lic_err_other', {msg: fallback || code || ''});
+}
+// v0.30：购买 Pro。付款链接带设备码 → 服务端把码绑到本机；成功页再跳回
+// /license/redeem 完成一键激活。链接由 Morty 侧配置成功页跳转。
+const LIC_BUY_URL = 'https://buy.stripe.com/3cI9AU1KV1H22qB3zk2kw00';
+function licBuy(){
+  if (!DESKTOP || !LIC) return;
+  const fp = String(LIC.fp || '').trim();
+  const url = LIC_BUY_URL + (fp ? ('?client_reference_id=' + encodeURIComponent(fp)) : '');
+  try { window.open(url, '_blank'); } catch(_) { location.href = url; }
+  licMsg(T('lic_hint'), '');
+}
+async function licRefresh(){
+  await loadLicense();
+  if (LIC && LIC.state === 'activated') licMsg(T('lic_ok'), 'ok');
+  else licMsg('', '');
+}
+function renderLicense(){
+  if (!DESKTOP || !LIC) return;
+  const el = $('licState'), sub = $('licSub');
+  if (!el || !sub) return;
+  el.className = 'licState';
+  if (LIC.state === 'activated'){
+    el.classList.add('ok');
+    el.textContent = T('lic_state_active');
+    sub.textContent = T('lic_rebind_left', {n: LIC.rebind_left}) +
+      ' · ' + T('lic_fp') + ' ' + String(LIC.bound_fp || '').slice(0, 8) + '…';
+  } else if (LIC.state === 'trial'){
+    const s = Math.max(0, LIC.trial_left_s || 0);
+    el.textContent = T('lic_state_trial',
+      {d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600)});
+    sub.textContent = T('lic_rebind_left', {n: LIC.rebind_left});
+  } else {
+    el.classList.add('bad');
+    el.textContent = T('lic_state_expired');
+    sub.textContent = T('lic_gate_msg');
+  }
+  if ($('licFp')) $('licFp').textContent = LIC.fp || '--';
+  const note = $('licLocalNote');
+  if (note) note.style.display = (LIC.online_mode === 'local') ? '' : 'none';
+}
+async function loadLicense(){
+  if (!DESKTOP) return;
+  try {
+    const r = await req('/api/license/status', {headers: HDR, cache: 'no-store'}, 8000);
+    if (!r.ok) return;
+    LIC = await r.json();
+    renderLicense();
+  } catch(_){}
+}
+async function actLicense(rebind){
+  if (!DESKTOP) return;
+  const code = (($('licCode') || {}).value || '').trim();
+  if (!code) { licMsg(T('lic_err_empty'), 'bad'); return; }
+  licMsg('…');
+  try {
+    const r = await req('/api/license/activate', {
+      method: 'POST',
+      headers: Object.assign({'Content-Type': 'application/json'}, HDR),
+      body: JSON.stringify({code: code, rebind: !!rebind}),
+      cache: 'no-store'
+    }, 20000);
+    const j = await r.json();
+    if (!j.ok) { licMsg(licErr(j.code, j.msg), 'bad'); return; }
+    LIC = j.status; renderLicense();
+    licMsg(T('lic_ok'), 'ok');
+    $('licCode').value = '';
+  } catch(e){ licMsg(T('lic_err_online'), 'bad'); }
+}
+function copyDeviceFp(){
+  const t = (($('licFp') || {}).textContent || '').trim();
+  if (!t || t === '--') return;
+  const done = () => licMsg(T('lic_copied'), 'ok');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(done).catch(() => {});
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = t; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch(_){}
+    ta.remove();
+  }
+}
+// 手机端「已锁定」提示：纯状态文字，无链接、无按钮、无购买入口。
+function renderProGate(lic){
+  const el = $('proGate'); if (!el) return;
+  if (!lic || lic.pro) { el.classList.remove('on'); return; }
+  el.innerHTML = '<b>' + T('lic_gate') + '</b> · ' + T('lic_gate_msg');
+  el.classList.add('on');
+}
+if (DESKTOP) {
+  const p = $('licPanel'); if (p) p.classList.add('on');
+  if ($('licGo')) $('licGo').addEventListener('click', () => actLicense(false));
+  if ($('licRebind')) $('licRebind').addEventListener('click', () => actLicense(true));
+  if ($('licCopy')) $('licCopy').addEventListener('click', copyDeviceFp);
+  if ($('licBuy')) $('licBuy').addEventListener('click', licBuy);
+  if ($('licRefresh')) $('licRefresh').addEventListener('click', licRefresh);
+  loadLicense();
+  setInterval(loadLicense, 60000);     // 试用倒计时 / 换绑额度跟着走
+  // 付款成功页跳回本机 /license/redeem 完成激活后，切回看板窗口自动刷新一次
+  window.addEventListener('focus', () => { try { loadLicense(); } catch(_){} });
+}
+
+function appIconUrl(a){
+  if (a.icon) return '/icons/' + a.icon;
+  if (a.target && /\.(lnk|exe)$/i.test(a.target))
+    return '/api/icon?p=' + encodeURIComponent(a.target) + '&k=' + encodeURIComponent(TOKEN);
+  return '';
+}
+
+let toastEl = null;
+function toast(msg){
+  if (!toastEl){
+    toastEl = document.createElement('div');
+    toastEl.style.cssText = 'position:fixed;left:50%;bottom:12px;transform:translateX(-50%);' +
+      'background:#0f1216;border:1px solid #161a20;color:#e6edf3;font-size:10px;' +
+      'padding:7px 14px;border-radius:20px;z-index:99;opacity:0;transition:opacity .2s;' +
+      'pointer-events:none;white-space:nowrap';
+    document.body.appendChild(toastEl);
+  }
+  toastEl.textContent = msg;
+  toastEl.style.opacity = '1';
+  clearTimeout(toastEl._t);
+  toastEl._t = setTimeout(() => { toastEl.style.opacity = '0'; }, 1700);
+}
+
+// ---- v0.20：状态页形态口径 -------------------------------------------------
+// 用户按「行×列」说，代码里存的是 [占几列, 占几行]。只有四种形态：
+//   1×1 = [1,1]  单格        1×2 = [2,1]  横条（内存/网络/CPU/GPU）
+//   2×2 = [2,2]  方块＝4 格  2×6 = [6,2]  整行宽双高（VIBE 日志）
+// 不要 1×6 / 1×4 这类整行扁条：太扁，信息装不下。
+// 2×6 保留，因为它够高，能把完整事件行展示出来。
+const SIZE_PRESETS = {
+  mem:   [[1,1],[2,1],[2,2]],
+  net:   [[1,1],[2,1],[2,2]],
+  // v0.21：CPU/GPU 就一个百分比，放大到 2×2 只会变空，不给第三档。
+  cpu:   [[1,1],[2,1]],
+  gpu:   [[1,1],[2,1]],
+  temp:  [[1,1],[2,1],[2,2]],
+  phone: [[1,1],[2,1],[2,2]],
+  disk:  [[1,1],[2,1],[2,2]],
+  // v0.22：四合一复合卡，只有 2×2 一种形态（四个小指标刚好一格一个）
+  quad:  [[2,2]],
+  procs: [[2,2]],   // 进程表信息量大：固定方块，不给切
+  top:   [[2,2]],   // 内存前 5：同上
+  // v0.22：默认 2×2（配合四合一刚好把 6×4 拼满），2×6 档位保留、点徽标能切回去
+  log:   [[2,2],[6,2]],
+};
+const SIZE_DEFAULT = {mem:[2,1], net:[2,1], cpu:[2,1], gpu:[2,1], temp:[1,1],
+  phone:[1,1], disk:[1,1], quad:[2,2], procs:[2,2], top:[2,2], log:[2,2]};
+// [列,行] → 用户口径的「行×列」形态名：2×6 = [6,2]、2×2 = [2,2]
+function shapeName(sz){ return sz[1] + '×' + sz[0]; }
+
+function boardCols(w){
+  if (w >= 690) return 6;
+  if (w >= 460) return 4;
+  return 2;
+}
+
+function sizeOf(b){
+  const s = (CFG.block_sizes || {})[b];
+  if (Array.isArray(s) && s.length === 2){
+    const c = Math.max(1, Math.min(6, +s[0] || 1));
+    const r = Math.max(1, Math.min(3, +s[1] || 1));
+    // v0.20：老配置里可能残留 1×6 / 1×4 这类已禁用的扁条。
+    // 不在档位表里就回退默认，免得换了口径还冒出被禁的形态。
+    const list = SIZE_PRESETS[b] || [];
+    if (list.length && list.some(x => x[0] === c && x[1] === r)) return [c, r];
+  }
+  return (SIZE_DEFAULT[b] || [2,1]).slice();
+}
+
+function applyBoard(){
+  const board = $('board');
+  if (!board) return;
+  const w = board.clientWidth || 0;
+  // v0.19：停留在设置页时状态页是 display:none，clientWidth 量出来是 0。
+  // 这时候算列数会退化成 2 列、行数也会算错，切回状态页就整版乱掉。
+  // 隐藏时一律不算，等 showPage('status') 把它显示出来再补算。
+  if (!w) return;
+  const cols = boardCols(w);
+  // 字号缩放：700px 宽 = 1.0，夹在 0.78~1.15，小屏不挤、大屏不显小
+  const k = Math.max(0.78, Math.min(1.15, w / 700));
+  board.style.setProperty('--cols', cols);
+  board.style.setProperty('--k', k.toFixed(3));
+  const set = new Set(CFG.blocks || []);
+  const vis = [];
+  board.querySelectorAll('[data-blk]').forEach(el => {
+    const b = el.dataset.blk;
+    const on = set.has(b);
+    el.style.display = on ? '' : 'none';
+    if (!on) return;
+    const sz = sizeOf(b);
+    // v0.21：按「用户选的形态」打标记，不是按夹完列数后的宽度 ——
+    // 小屏 2 列时 1×2 会被夹成 1 列宽，但那不是 1×1，不该套 1×1 的紧凑版式。
+    const one = (sz[0] === 1 && sz[1] === 1);
+    vis.push({el: el, b: b, c: Math.min(sz[0], cols), r: sz[1], one: one});
+  });
+  // v0.20：不再为了「一屏装得下」把占 2 行的卡偷偷降回 1 行。
+  // 那会把 2×6 的 VIBE 日志压成被禁用的 1×6 扁条，把 2×2 的进程 / 内存 TOP
+  // 压成 1×2，信息反而更看不全（v0.17 就是这么把内容挤烂的）。
+  // 行数不够就让 .board 自己纵向滚 —— v0.16 本来就能滚，形态一律按 SIZE_PRESETS 来。
+  const rowsOf = () => Math.max(2, Math.ceil(vis.reduce((n, x) => n + x.c * x.r, 0) / cols));
+  // 行数 = 总格数 / 列数，显式等分，避免隐式行被内容顶得忽高忽低
+  const rows = rowsOf();
+  board.style.setProperty('--rows', rows);
+  for (const it of vis){
+    it.el.style.setProperty('--s', it.c);
+    it.el.style.setProperty('--r', it.r);
+    // v0.21：只有 CPU/GPU 需要专门的 1×1 版式，别的卡保持原样
+    if (it.b === 'cpu' || it.b === 'gpu') it.el.classList.toggle('s1x1', it.one);
+  }
+  // 布局落定后量一遍：矮卡片进紧凑档（不同分辨率/不同行数都靠它兜底）
+  requestAnimationFrame(() => {
+    board.querySelectorAll('[data-blk]').forEach(el => {
+      if (el.style.display === 'none') return;
+      el.classList.toggle('tight', el.clientHeight < 86);
+    });
+    renderHomeVibe();          // 尺寸定了才知道日志卡能放几行
+  });
+}
+
+function applyBlocks(){ applyBoard(); }
+
+let boardTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(boardTimer);
+  boardTimer = setTimeout(applyBoard, 120);
+});
+
+let saveTimer = null, saveQ = {};
+function saveCfg(patch){
+  Object.assign(saveQ, patch);
+  clearTimeout(saveTimer);
+  return new Promise(res => {
+    saveTimer = setTimeout(async () => {
+      const body = Object.assign({}, saveQ);
+      saveQ = {};
+      try {
+        const r = await fetch('/api/config', {
+          method: 'POST',
+          headers: Object.assign({'Content-Type': 'application/json'}, HDR),
+          body: JSON.stringify(body)
+        });
+        const j = await r.json();
+        if (j.ok){
+          CFG.blocks = j.blocks; CFG.apps = j.apps; CFG.folder = j.folder;
+          if (j.haptic !== undefined) CFG.haptic = j.haptic;
+          if (j.mic_auto !== undefined) CFG.mic_auto = j.mic_auto;
+          applyBlocks();
+        } else {
+          toast(j.msg || T('save_fail'));
+        }
+        res(j);
+      } catch(e){ toast(T('save_fail_conn')); res({ok: false}); }
+    }, 320);
+  });
+}
+
+function renderAppList(){
+  const apps = CFG.apps || [];
+  $('appCount').textContent = T('app_count', {n: apps.length});
+  $('appList').innerHTML = apps.length ? apps.map((a, i) => `
+    <div class="arow">${icoHTML(a.name, appIconUrl(a))}
+      <span class="an">${a.name}</span>
+      <span class="at">${a.type === 'url' ? T('app_type_url') : a.type === 'lnk' ? T('app_type_lnk') : T('app_type_exe')}</span>
+      <span class="ax" data-i="${i}">×</span>
+    </div>`).join('')
+    : ('<div style="color:var(--dim);font-size:10px;padding:8px">' + T('no_buttons') + '</div>');
+  $('appList').querySelectorAll('.ax').forEach(el => {
+    el.addEventListener('click', async () => {
+      const i = +el.dataset.i;
+      CFG.apps.splice(i, 1);
+      await saveCfg({apps: CFG.apps});
+      renderAppList();
+      appsBuilt = '';          // 让启动页重建
+    });
+  });
+}
+
+function renderSettings(){
+  const set = new Set(CFG.blocks || []);
+  // v0.20：徽标直接写「行×列」形态名（以前只显示占几列，1×2 和 2×2 都显示 2，分不清）；
+  // 只有一种形态的模块（进程 / 内存 TOP / VIBE 日志）置灰、不给点。点 chip 本身仍是开关。
+  $('blkGrid').innerHTML = (CFG.all_blocks || []).map(b => {
+    const sz = sizeOf(b);
+    const fixed = (SIZE_PRESETS[b] || []).length <= 1;
+    return `<div class="blk ${set.has(b) ? 'on' : ''}" data-b="${b}"><i></i>` +
+      `<span class="bn">${BLK_NAME[b] || b}</span>` +
+      `<span class="bsz${fixed ? ' fixed' : ''}" data-sz="${b}"` +
+      (fixed ? ' data-i18n-title="shape_fixed"' : '') +
+      `>${shapeName(sz)}</span></div>`;
+  }).join('');
+  applyI18n($('blkGrid'));                // 固定形态徽标的 title 跟着语言走
+  $('blkGrid').querySelectorAll('.bsz:not(.fixed)').forEach(el => {
+    el.addEventListener('click', async (ev) => {
+      ev.stopPropagation();               // 别冒泡到 chip 的开关逻辑
+      const b = el.dataset.sz;
+      const list = SIZE_PRESETS[b] || [];
+      if (list.length < 2) return;         // 固定形态：不响应
+      const cur = sizeOf(b);
+      let i = list.findIndex(x => x[0] === cur[0] && x[1] === cur[1]);
+      i = (i + 1) % list.length;
+      CFG.block_sizes = Object.assign({}, CFG.block_sizes, {[b]: list[i]});
+      el.textContent = shapeName(list[i]);
+      applyBoard();
+      await saveCfg({block_sizes: CFG.block_sizes});
+    });
+  });
+  $('blkGrid').querySelectorAll('.blk').forEach(el => {
+    el.addEventListener('click', async () => {
+      const b = el.dataset.b;
+      const cur = new Set(CFG.blocks || []);
+      if (cur.has(b)){
+        if (cur.size === 1) return toast(T('keep_one'));
+        cur.delete(b);
+      } else {
+        cur.add(b);
+      }
+      // 固定顺序，避免开关一次就跳位置
+      CFG.blocks = (CFG.all_blocks || []).filter(x => cur.has(x));
+      el.classList.toggle('on', cur.has(b));
+      applyBlocks();
+      await saveCfg({blocks: CFG.blocks});
+    });
+  });
+  $('folderIpt').value = CFG.folder || '';
+  applyPrefs();
+  renderLang();
+  renderRefresh();           // v0.26：刷新频率高亮跟着 apps.json 走
+  renderAppList();
+}
+
+async function loadConfig(){
+  try {
+    const r = await req('/api/config', {headers: HDR, cache: 'no-store'}, 8000);
+    if (!r.ok) return;
+    CFG = await r.json();
+    applyTheme(currentTheme());  // v0.25：以 apps.json 为准校正首屏主题
+    renderTheme();
+    armTick();                   // v0.26：配置回来后按 refresh_ms 重设主轮询
+    applyBlocks();
+    renderSettings();
+    syncMicAutoNative();     // 把「是否自启麦克风」同步给 APK 原生层
+  } catch(e){}
+}
+
+async function openPicker(){
+  const f = ($('folderIpt').value || '').trim();
+  if (f && f !== CFG.folder){
+    const j = await saveCfg({folder: f});
+    if (!j.ok) return;
+  }
+  try {
+    const r = await fetch('/api/folder', {headers: HDR});
+    const j = await r.json();
+    if (!j.entries){ toast(j.error || T('folder_unreadable')); return; }
+    PICK_ENTRIES = j.entries;
+    pickSel = new Set();
+    $('pickTtl').textContent = j.path;
+    $('pickFind').value = '';
+    $('pickList').innerHTML = j.entries.length ? j.entries.map(e =>
+      `<div class="pitem" data-p="${e.path}">${icoHTML(e.name, e.icon)}<span>${e.name}</span></div>`
+    ).join('') : ('<div style="color:var(--dim);font-size:10px">' + T('no_lnk') + '</div>');
+    $('pickList').querySelectorAll('.pitem').forEach(el => {
+      el.addEventListener('click', () => {
+        const p = el.dataset.p;
+        if (pickSel.has(p)) pickSel.delete(p); else pickSel.add(p);
+        el.classList.toggle('sel');
+      });
+    });
+    $('pick').classList.add('on');
+  } catch(e){ toast(T('read_fail')); }
+}
+
+$('folderScan').addEventListener('click', openPicker);
+// 选择弹层搜索：只做显示过滤，不动 pickSel（先勾后搜，勾中的仍然会被添加）
+$('pickFind').addEventListener('input', () => {
+  const q = ($('pickFind').value || '').trim().toLowerCase();
+  $('pickList').querySelectorAll('.pitem').forEach(el => {
+    el.classList.toggle('hide', !!q && !el.textContent.toLowerCase().includes(q));
+  });
+});
+$('pickCancel').addEventListener('click', () => $('pick').classList.remove('on'));
+$('pickOk').addEventListener('click', async () => {
+  $('pick').classList.remove('on');
+  if (!pickSel.size) return;
+  const have = new Set((CFG.apps || []).map(a => (a.target || '').toLowerCase()));
+  const add = [...pickSel].map(p => {
+    const e = PICK_ENTRIES.find(x => x.path === p);
+    return {
+      name: e.name, target: p,
+      type: e.ext === '.lnk' ? 'lnk' : 'exe',
+      proc: e.ext === '.exe' ? e.file : ''
+    };
+  }).filter(a => !have.has(a.target.toLowerCase()));
+  if (!add.length) return toast(T('already_there'));
+  CFG.apps = (CFG.apps || []).concat(add);
+  await saveCfg({apps: CFG.apps});
+  renderAppList();
+  appsBuilt = '';
+  toast(T('added_n', {n: add.length}));
+});
+
+// ---- 左侧栏状态：摄像头 / 麦克风 / 链路 ----
+// 数据有两个来源：/api/cam/status（1 秒一次，最实时）和 /api/stats 的 health（3 秒一次）。
+// 两个都用上，这样老版本后端也能点亮，改前端不用重启服务。
+function rset(id, state, val){
+  const el = $(id);
+  if (!el) return;
+  el.className = 'ri' + (state ? ' ' + state : '');
+  const v = el.querySelector('b');
+  if (v) v.textContent = val;
+}
+
+// 链路图标跟着实际链路换形状：USB 三叉 / WiFi 扇形
+function rico(which){
+  const el = $('riNet');
+  if (!el) return;
+  el.querySelectorAll('svg').forEach(s => { s.hidden = !s.classList.contains(which); });
+}
+
+function paintRail(){
+  const c = railCam || {}, m = railMic || {};
+
+  // 摄像头：正常 / 无信号 / 关闭 / 异常
+  const fps = Number(c.fps || 0);
+  if (c.error)                    rset('riCam', 'bad',  T('st_error'));
+  else if (c.on && fps > 0.5)     rset('riCam', 'ok',   T('st_normal'));
+  else if (c.on)                  rset('riCam', 'warn', T('st_nosignal'));
+  else                            rset('riCam', 'warn', T('st_closed'));
+
+  // 麦克风（还没接，先占位；mic2text 跑起来会自动亮）
+  if (m.on) rset('riMic', 'ok', T('st_enabled'));
+  else      rset('riMic', '',   T('st_disabled'));
+
+  // 链路：绿=USB（首选），黄=WiFi（能用但绕），红=两条都不通
+  const link = (c.on && c.link) || (railUsb ? 'usb' : (railWifi ? 'wifi' : ''));
+  if (link === 'usb')       { rset('riNet', 'ok',   'USB');  rico('usb');  }
+  else if (link === 'wifi') { rset('riNet', 'warn', 'WiFi'); rico('wifi'); }
+  else                      { rset('riNet', 'bad',  T('st_offline')); rico('wifi'); }
+}
+
+function renderHealth(h){
+  if (!h) return;
+  if (h.cam) railCam = h.cam;
+  if (h.mic) railMic = h.mic;
+  if (h.net) { railUsb = h.net.usb || railUsb; railWifi = h.net.wifi || railWifi; }
+  paintRail();
+}
+
+async function tick(){
+  try {
+    const r = await req('/api/stats', {headers: HDR, cache: 'no-store'}, 5000);
+    if (r.status === 403) { setOnline(false, T('conn_denied')); return; }
+    if (!r.ok) throw new Error('http');
+    const d = await r.json();
+    lastData = d;
+    renderStatus(d); renderStrip(d); renderApps(d); renderSystem(d);
+    renderAudio(d.audio);
+    renderHealth(d.health);
+    renderProGate(d.license);   // v0.28：试用过期只显示一行状态文字
+    setOnline(true);
+  } catch(e){ setOnline(false); }
+}
+tick();
+loadConfig();
+armTick();                     // v0.26：先用默认 3000，配置回来后 loadConfig() 再重设
+resetEventCursor().then(pollEvents);
+setInterval(pollEvents, 1500);
+loadRecentEvents();                // v0.12：首屏把最近几条 VIBE 日志补上（不播报）
+loadUsage();                       // v0.07
+setInterval(loadUsage, 30000);
+</script>
+</body>
+</html>

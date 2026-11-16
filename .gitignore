@@ -9,3 +9,22 @@ venv/
 *.tmp
 .DS_Store
 Thumbs.db
+
+# v0.46F：运行态 / 授权态（与自用版同一份边界）
+dashboard/license_state.json*
+dashboard/device_id.json*
+*.key
+*.pem
+*.bak
+*_code.txt
+*.pid
+*.npy
+
+# 构建产物（可重建，不进仓库）
+/dist/
+/runtime/
+/platform-tools/
+apk/build/
+apk/dist/
+*.apk
+VBCABLE_Driver_Pack45.zip

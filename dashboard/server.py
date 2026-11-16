@@ -1,0 +1,2033 @@
+"""AGENT 控制台 - 电脑信息采集、网页服务与应用启动
+
+手机浏览器访问 http://<电脑IP>:8865/?k=<token>
+"""
+import ctypes
+import ctypes.wintypes as wintypes
+import gzip
+import ipaddress                # v0.44：/api/pair 的局域网来源判定
+import json
+import os
+import platform
+import re
+import secrets                 # v0.44：首次启动生成每机唯一 token
+import socket
+import subprocess
+import sys
+import threading
+import time
+import winreg
+import faulthandler
+faulthandler.enable()  # 崩溃/挂死时把栈打到 stderr，便于系统看门狗事后诊断
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs, quote
+from html import escape                     # v0.36：交接页回显的错误码要转义
+
+import psutil
+
+# 无论用什么方式启动（任务计划 / 双击 / 后台），都先把脚本所在目录
+# 放进 import 路径，避免因为"当前工作目录不对"而找不到同目录的 icons_dyn
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+# 这个进程有 20 多个线程、CPU 60%+，默认 5ms 的 GIL 切换间隔会让麦克风的
+# 收包线程和声卡回调排队等 GIL —— 表现出来就是"数据成串到达 + 输出断断续续"。
+# 调短到 1ms，音频线程能更快拿到 GIL。默认 5ms 对音频来说太长了。
+sys.setswitchinterval(0.001)
+
+import adb_port               # v0.39：统一 adb 控制端口（import 时写 os.environ）
+import icons_dyn
+import cam_bridge
+import mic_bridge
+import netinfo
+import hermes_l0           # v0.07：HERMES 只读适配器（事件 + 用量账本）
+import claude_l0           # v0.15：Claude Code 只读适配器（事件）
+import i18n                # v0.08：单一语言包（UI 文案 + TTS 固定短语）
+import license_core        # v0.28：S3 授权（Ed25519 验签 / 试用 / 换绑 / Pro 门控）
+import homescreen_page     # v0.43：iPhone 主屏幕专用引导页（模块顶部导入，别写成局部 import）
+
+try:
+    from pycaw.pycaw import AudioUtilities
+    import comtypes
+    HAS_AUDIO = True
+except Exception:
+    HAS_AUDIO = False
+
+try:
+    sys.stdout.reconfigure(encoding="gbk", errors="replace", line_buffering=True)
+except Exception:
+    pass
+
+PORT = 8865
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+# pythonw.exe 下 sys.stdout 是 None，print 会直接抛异常；这里兜底写到 run.log
+if sys.stdout is None:
+    sys.stdout = open(os.path.join(ROOT, "run.log"), "a", encoding="utf-8", buffering=1)
+    sys.stderr = sys.stdout
+
+# 所有路径都相对项目根推导，别写死盘符 —— 否则打包/换电脑/挪目录全散架
+PROJ = os.path.dirname(ROOT)
+ADB = os.path.join(PROJ, "platform-tools", "adb.exe")
+LOG_DIR = os.path.join(PROJ, "logs")
+CONFIG_PATH = os.path.join(ROOT, "apps.json")
+
+with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+    CONFIG = json.load(f)
+TOKEN = CONFIG.get("token", "")
+APPS = CONFIG.get("apps", [])
+
+# 状态页可选的模块（顺序即默认显示顺序）
+# v0.22：新增 quad（四合一 2×2 复合卡），放在 disk 之后、procs 之前，
+# 设置页 chip 顺序按这张表走；原来三张独立小卡 temp/phone/disk 仍在，可各自开关。
+ALL_BLOCKS = ["mem", "net", "top", "cpu", "gpu", "temp", "phone", "disk", "quad", "procs", "log"]
+# v0.20：状态页形态口径，存的是 [占几列, 占几行]，用户按「行×列」说。
+# 只允许四种：1×1=[1,1]、1×2=[2,1]、2×2=[2,2]、2×6=[6,2]。
+# 1×6 / 1×4 这类整行扁条一律不要：太扁，信息装不下。
+# v0.22：VIBE 日志默认 2×2（配合四合一拼满 6×4），2×6 档位保留、可切回看完整事件行。
+# 前端按屏幕宽度把列数降到 4 / 2 时会把跨度夹到列数以内，老手机也不会溢出。
+_COMMON_SHAPES = [(1, 1), (2, 1), (2, 2)]
+# v0.21：CPU/GPU 只有一个百分比，2×2 会变成大块空白，只给 1×1 / 1×2 两档。
+_SIMPLE_SHAPES = [(1, 1), (2, 1)]
+ALLOWED_BLOCK_SIZES = {
+    "mem": _COMMON_SHAPES, "net": _COMMON_SHAPES,
+    "cpu": _SIMPLE_SHAPES, "gpu": _SIMPLE_SHAPES,
+    "temp": _COMMON_SHAPES, "phone": _COMMON_SHAPES,
+    "disk": _COMMON_SHAPES,
+    "quad": [(2, 2)],        # v0.22：四合一复合卡，四个小指标一格一个，只有 2×2
+    "procs": [(2, 2)],       # 进程表 / 内存 TOP 信息量大：只有 2×2 方块一种形态
+    "top": [(2, 2)],
+    # v0.22：默认 2×2（配合四合一刚好把 6×4 拼满）；2×6 档位保留，用户可切回去
+    "log": [(2, 2), (6, 2)],
+}
+DEFAULT_BLOCK_SIZES = {
+    "mem": [2, 1], "net": [2, 1], "cpu": [2, 1], "gpu": [2, 1],
+    "temp": [1, 1], "phone": [1, 1], "disk": [1, 1], "quad": [2, 2],
+    "procs": [2, 2], "top": [2, 2], "log": [2, 2],
+}
+
+
+def _valid_size(k, v):
+    """只认形态表里的 [列,行]；老配置残留的 1×6 / 1×4 之类直接判无效。"""
+    if k not in ALL_BLOCKS or not isinstance(v, (list, tuple)) or len(v) != 2:
+        return None
+    try:
+        pair = (max(1, min(6, int(v[0]))), max(1, min(3, int(v[1]))))
+    except Exception:
+        return None
+    return pair if pair in ALLOWED_BLOCK_SIZES.get(k, ()) else None
+
+
+def _block_sizes():
+    """默认形态 + apps.json 里用户改过的合法形态，缺项/非法项自动补默认（老配置不用迁移）。"""
+    out = {k: list(v) for k, v in DEFAULT_BLOCK_SIZES.items()}
+    saved = CONFIG.get("block_sizes")
+    if isinstance(saved, dict):
+        for k, v in saved.items():
+            pair = _valid_size(k, v)
+            if pair:
+                out[k] = list(pair)
+    return out
+DEFAULT_FOLDER = r"D:\Desktop\杂\A"
+
+FOLDER = CONFIG.get("folder") or DEFAULT_FOLDER
+BLOCKS = [b for b in (CONFIG.get("blocks") or ALL_BLOCKS) if b in ALL_BLOCKS]
+
+
+def current_locale():
+    """当前语言：apps.json 的 lang，缺省 zh。改成 en 即英文自用版。"""
+    return i18n.normalize_locale(CONFIG.get("lang") or i18n.LOCALE)
+
+
+def current_theme():
+    """v0.25 当前主题：apps.json 的 theme，缺省 dark（已验收的 OLED 深色）。
+    只认 dark / light 两个值，别的值一律回落深色，免得页面出现半套样式。"""
+    return "light" if str(CONFIG.get("theme") or "dark").lower() == "light" else "dark"
+
+
+def current_refresh():
+    """v0.26 状态页主轮询间隔：apps.json 的 refresh_ms，缺省 3000。
+    只认 1500 / 3000 / 5000，别的值一律回落 3000（跟前端 REFRESH_OPTIONS 一致）。"""
+    try:
+        v = int(CONFIG.get("refresh_ms", 3000))
+    except (TypeError, ValueError):
+        return 3000
+    return v if v in (1500, 3000, 5000) else 3000
+
+
+def _L(zh, en):
+    """服务端返回给前端看的短消息：按当前语言选。"""
+    return en if current_locale() == "en" else zh
+
+
+def save_config():
+    """原子写入 apps.json，改坏了也不会留下半个文件"""
+    tmp = CONFIG_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(CONFIG, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, CONFIG_PATH)
+
+
+# ---- v0.44：每机唯一 token + 局域网配对 ---------------------------------
+# v0.34~v0.43 把同一枚固定 token 写进每个分发包的 apps.json，APK 也内置
+# 同一枚，等于所有用户共用一把公开可查的钥匙。现在出厂配置 token 留空，
+# PC 首次启动自己生成随机值写回 apps.json；自用版已有 token，原样不动。
+# UDP 8866 发现协议保持原样（只回地址），旧 APK 的「广播找电脑」不会坏。
+LEGACY_FACTORY_TOKEN = "1f8bd8429991598a"
+
+
+def stable_token_path():
+    """客户把包装到只读目录（Program Files / 公司管控盘）时的落脚点。"""
+    base = (os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA")
+            or os.path.expanduser("~"))
+    return os.path.join(base, "AgentDash", "token.json")
+
+
+def _write_token(cfg, path, stable):
+    """两处都尽力写：apps.json 写不进去时，至少用户目录里有一份稳定的。"""
+    for p, payload in ((path, cfg), (stable, {"token": cfg.get("token", "")})):
+        try:
+            d = os.path.dirname(p)
+            if d and not os.path.isdir(d):
+                os.makedirs(d, exist_ok=True)
+            tmp = p + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, p)
+        except Exception:
+            pass
+
+
+def ensure_token(cfg, path, is_dist=False, stable=None):
+    """返回这台电脑最终使用的 token。可单测：传临时 path/stable 即可。
+
+    三条客户场景都要照顾到：
+      * 全新安装：apps.json 的 token 是空的 → 生成随机值；
+      * 老客户升级：覆盖新版文件时保留了旧 apps.json，里面还是
+        v0.34~v0.43 的出厂固定 token → 必须换掉，否则「升了等于没升」。
+        用包根 VERSION 标记区分分发包；自用版没有这个标记，绝不动它；
+      * 装到只读目录：apps.json 写不进去 → 落 %LOCALAPPDATA%，重启仍稳定。
+    """
+    stable = stable or stable_token_path()
+    tok = (cfg.get("token") or "").strip()
+    legacy = is_dist and tok == LEGACY_FACTORY_TOKEN
+    if tok and not legacy:
+        return tok
+
+    def _valid(t):
+        return bool(t) and t != LEGACY_FACTORY_TOKEN
+
+    # 并发首启：别人可能已经写好了；只读目录：用户目录里可能已有稳定副本
+    if not legacy:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                t = (json.load(f).get("token") or "").strip()
+            if _valid(t):
+                cfg["token"] = t
+                return t
+        except Exception:
+            pass
+    try:
+        with open(stable, "r", encoding="utf-8") as f:
+            t = (json.load(f).get("token") or "").strip()
+        if _valid(t):
+            cfg["token"] = t
+            _write_token(cfg, path, stable)
+            return t
+    except Exception:
+        pass
+
+    cfg["token"] = secrets.token_hex(8)     # 16 位十六进制
+    _write_token(cfg, path, stable)
+    return cfg["token"]
+
+
+# 分发包根目录有 VERSION，自用版没有 —— 用它区分「要不要迁移旧 token」，
+# 零新增标记文件，也不会误动自用版现有的固定 token。
+TOKEN = ensure_token(CONFIG, CONFIG_PATH,
+                     is_dist=os.path.isfile(os.path.join(PROJ, "VERSION")))
+
+
+def is_lan_ip(s):
+    """v0.44：/api/pair 与 /setup 的连接卡片，只拒绝「明确是公网」的来源。
+
+    客户网络千奇百怪：公司网段、VPN、Tailscale(100.64/10)、link-local、
+    虚拟网卡、IPv6 ULA……列白名单一定漏。实测这些地址的 is_global 全是
+    False，只有 8.8.8.8 / 公网 IPv6 是 True，所以反过来判更兼容；
+    8865 本来就是只该在局域网暴露的端口，不新增任何端口。
+    """
+    try:
+        return not ipaddress.ip_address(s or "").is_global
+    except Exception:
+        return False
+
+
+STATE = {}
+PHONE = {"online": False}
+LOCK = threading.Lock()
+PREV_NET = {}
+PREV_NET_TS = [time.time()]
+# v0.27：collect_net 降频缓存。这台机器有 25 个网卡（Hyper-V/WSL 虚拟网卡），
+# psutil.net_io_counters(pernic=True) 一次要 1.5~2.5s，不能每轮都付这个代价。
+_NET_NEXT_TS = [0.0]
+_NET_CACHE = []
+
+# ---- v0.27：CPU 独立采样 ----------------------------------------------------
+# 原来 CPU 跟一堆慢采集挤在同一个 loop_collect 里：整轮 3~5s + sleep(1.5)，
+# 非阻塞采样拿到的是「跨整个周期的平均值」，STATE 又要整轮结束才更新，
+# 手机上那个数最坏滞后 10s+，跟任务管理器对不上。
+# 现在单独一个线程每 1 秒取一次准窗口，/api/stats 返回前现读。
+# 关键：loop_collect 里不再调用非阻塞版 —— 它共用模块级时间戳，
+# 两个线程同时调会互相把 delta 偷走，数值会乱跳。
+CPU_LIVE = {"pct": 0.0, "cores": [], "freq": 0}
+CPU_LOCK = threading.Lock()
+
+
+def _split_pdh_csv(line):
+    s = line.strip()
+    if s.startswith('"'):
+        s = s[1:]
+    if s.endswith('"'):
+        s = s[:-1]
+    return s.split('","')
+
+
+def _cpu_pdh_one(proc):
+    """从常驻 typeperf 子进程读一行，解析成 (overall, cores)。失败抛异常。"""
+    line = proc.stdout.readline()
+    if not line:
+        raise RuntimeError("typeperf stdout closed")
+    line = line.strip()
+    if line.startswith('"(PDH-CSV'):
+        return None  # 表头
+    if '"' not in line:
+        return None
+    parts = _split_pdh_csv(line)
+    if len(parts) < 3:
+        return None
+    vals = []
+    for p in parts[1:]:  # 跳过时间戳
+        try:
+            vals.append(float(p))
+        except Exception:
+            return None
+    # 末列 = (_Total) 整体；倒数第二列 = NUMA 节点合计 (0,_Total)；其余为每核
+    return vals[-1], [round(v) for v in vals[:-2]]
+
+
+def _loop_cpu_pdh():
+    """Windows：直接读 PDH 的「% Processor Utility」计数器。
+    这个数 = 任务管理器「CPU 利用率」用的口径（按当前频率相对最高频率归一化），
+    psutil 的 cpu_percent 报的是「忙时占比 % Processor Time」，跟任务管理器对不上。
+    用 typeperf 起一个常驻子进程，每秒一行：整体 + 每核 Utility。"""
+    # typeperf 优先走 System32 绝对路径（用户机器 PATH 可能不全），找不到再用裸名
+    tp = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                      "System32", "typeperf.exe")
+    if not os.path.exists(tp):
+        tp = "typeperf"
+    cmd = [tp, "-si", "1",
+           r"\Processor Information(*)\% Processor Utility"]
+    flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, bufsize=1, creationflags=flags)
+    seen_hdr = False
+    while True:
+        try:
+            r = _cpu_pdh_one(proc)
+        except Exception:
+            # 子进程挂了 / 计数器本地化名取不到，交给外层退回到 psutil
+            try:
+                proc.wait(timeout=1)
+            except Exception:
+                pass
+            raise
+        if r is None:
+            seen_hdr = True
+            continue
+        if not seen_hdr:
+            continue
+        overall, cores = r
+        f = psutil.cpu_freq()
+        with CPU_LOCK:
+            CPU_LIVE["pct"] = round(overall, 1)
+            CPU_LIVE["cores"] = cores
+            CPU_LIVE["freq"] = round(f.current) if f else 0
+            CPU_LIVE["src"] = "pdh"
+
+
+def _loop_cpu_psutil():
+    psutil.cpu_percent(percpu=True, interval=None)   # 预热基准
+    while True:
+        try:
+            # 一次调用同时拿每核和整体：整体利用率 = 各逻辑核百分比的平均
+            cs = psutil.cpu_percent(percpu=True, interval=1) or []
+            pct = sum(cs) / len(cs) if cs else 0.0
+            f = psutil.cpu_freq()
+            with CPU_LOCK:
+                CPU_LIVE["pct"] = round(pct, 1)
+                CPU_LIVE["cores"] = [round(c) for c in cs]
+                CPU_LIVE["freq"] = round(f.current) if f else 0
+                CPU_LIVE["src"] = "psutil"
+        except Exception:
+            time.sleep(1)
+
+
+def loop_cpu():
+    # Windows 优先用 PDH Utility（对齐任务管理器）；失败再退回 psutil 忙时占比
+    if os.name == "nt":
+        try:
+            _loop_cpu_pdh()
+        except Exception:
+            pass
+    _loop_cpu_psutil()
+
+
+def cpu_snapshot():
+    # v0.39：PDH 的 % Processor Utility 按标称频率归一化，睿频时能超过 100%
+    # （微软 KB3200459，任务管理器同口径）——采集没错，是显示不该印 121%。
+    # 看板数字夹到 0~100，原始值另给 pct_raw 供诊断；采集口径与 CPU_LIVE 不动。
+    with CPU_LOCK:
+        d = dict(CPU_LIVE)
+    raw = d.get("pct", 0.0) or 0.0
+    d["pct_raw"] = round(raw, 1)
+    d["pct"] = round(max(0.0, min(100.0, raw)), 1)
+    return d
+SYSINFO = {}
+LOG_RE = re.compile(r"^\[?(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]?\s*(.*)$")
+
+# ---- v0.06：AI Agent 事件流（自用版最小验证）--------------------------------
+# 以后外部 N 个 Agent 适配器都写这一份 jsonl；手机端只认这里的统一结构。
+# 不把对话正文写进来，只存「来源 / 类型 / 一句话摘要」。
+EVENTS_PATH = os.path.join(LOG_DIR, "events.jsonl")
+os.makedirs(LOG_DIR, exist_ok=True)
+EVENTS_LOCK = threading.Lock()
+SPEAKABLE_KINDS = {"done", "error", "fallback", "approval", "need_input"}
+
+
+def _events_last_id():
+    """用毫秒时间戳做单调 id：事件文件被清掉、服务重启也不会让客户端游标倒退。"""
+    last = 0
+    try:
+        with open(EVENTS_PATH, "r", encoding="utf-8") as f:
+            for ln in f:
+                try:
+                    last = max(last, int(json.loads(ln).get("id", 0)))
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return max(last, int(time.time() * 1000))
+
+
+EVENTS_LAST_ID = _events_last_id()
+
+
+def append_event(body):
+    global EVENTS_LAST_ID
+    source = str(body.get("source") or "AGENT").strip()[:24]
+    kind = str(body.get("kind") or "info").strip().lower()[:24]
+    text = str(body.get("text") or "").strip()[:160]
+    if not text:
+        return None
+    speakable = kind in SPEAKABLE_KINDS
+    ev = {"id": 0, "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+          "source": source, "kind": kind, "text": text,
+          "speak": speakable,
+          # v0.08：播报文本与显示文本解耦——只念按 kind 映射的固定短句，
+          # 绝不念 text（英文标题 / hex 串会被逐字母念，很难受）。text 仍给卡片显示。
+          "speak_text": i18n.speak_for(kind, current_locale()) if speakable else ""}
+    with EVENTS_LOCK:
+        EVENTS_LAST_ID = max(EVENTS_LAST_ID + 1, int(time.time() * 1000))
+        ev["id"] = EVENTS_LAST_ID
+        with open(EVENTS_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        # 只留最近 500 行，避免长期跑把文件撑大
+        try:
+            if os.path.getsize(EVENTS_PATH) > 512 * 1024:
+                with open(EVENTS_PATH, "r", encoding="utf-8") as f:
+                    keep = f.readlines()[-500:]
+                with open(EVENTS_PATH, "w", encoding="utf-8") as f:
+                    f.writelines(keep)
+        except Exception:
+            pass
+    return ev
+
+
+def read_events(after, limit=50):
+    with EVENTS_LOCK:
+        if not os.path.exists(EVENTS_PATH):
+            return []
+        try:
+            size = os.path.getsize(EVENTS_PATH)
+            with open(EVENTS_PATH, "rb") as f:
+                if size > 65536:
+                    f.seek(size - 65536)
+                    f.readline()
+                lines = f.readlines()[-limit:]
+        except Exception:
+            return []
+    out = []
+    for raw in lines:
+        try:
+            e = json.loads(raw.decode("utf-8", "ignore"))
+            if int(e.get("id", 0)) > after:
+                out.append(e)
+        except Exception:
+            continue
+    return out
+
+# 进程 CPU / 磁盘IO 采样缓存（跨周期算占用率、读写速率）
+_PROC_CPU = {}
+_PROC_IO = {}
+_NCPU = psutil.cpu_count(logical=True) or 1
+_SKIP_PROCS = {"system idle process", "idle"}
+
+
+# ---------------------------------------------------------------- 基础工具
+def sh(args, timeout=6):
+    try:
+        p = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                           creationflags=0x08000000, errors="replace")
+        return (p.stdout or "").strip()
+    except Exception:
+        return ""
+
+
+def reg(path, name):
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as k:
+            v = winreg.QueryValueEx(k, name)[0]
+            return str(v).strip() if v is not None else None
+    except Exception:
+        return None
+
+
+def fmt_uptime(sec):
+    sec = int(sec)
+    d, sec = divmod(sec, 86400)
+    h, sec = divmod(sec, 3600)
+    m, _ = divmod(sec, 60)
+    if current_locale() == "en":
+        if d:
+            return f"{d}d {h}h"
+        if h:
+            return f"{h}h {m}m"
+        return f"{m}m"
+    if d:
+        return f"{d}天{h}小时"
+    if h:
+        return f"{h}小时{m}分"
+    return f"{m}分"
+
+
+# ---------------------------------------------------------------- 静态信息
+def collect_sysinfo():
+    cpu_name = reg(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString") or ""
+    board_path = r"HARDWARE\DESCRIPTION\System\BIOS"
+    mem_total = round(psutil.virtual_memory().total / 1073741824, 1)
+    disks = []
+    for part in psutil.disk_partitions(all=False):
+        if "cdrom" in part.opts or not part.fstype:
+            continue
+        try:
+            u = psutil.disk_usage(part.mountpoint)
+        except Exception:
+            continue
+        disks.append({"mnt": part.device.rstrip("\\"), "total": round(u.total / 1073741824, 1)})
+    disks = disks[:4]
+
+    gpu = {"name": "", "driver": ""}
+    out = sh(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"])
+    if out:
+        p = [x.strip() for x in out.split(",")]
+        gpu["name"] = p[0]
+        gpu["driver"] = p[1] if len(p) > 1 else ""
+
+    try:
+        u32 = ctypes.windll.user32
+        u32.SetProcessDPIAware()
+        screen = f"{u32.GetSystemMetrics(0)}x{u32.GetSystemMetrics(1)}"
+    except Exception:
+        screen = ""
+
+    res = {
+        "cpu": cpu_name.replace("(R)", "").replace("(TM)", "").replace("CPU", "").replace("  ", " ").strip(),
+        "cores": psutil.cpu_count(logical=False),
+        "threads": psutil.cpu_count(logical=True),
+        "freq_max": round((psutil.cpu_freq().max or 0) / 1000, 2) if psutil.cpu_freq() else 0,
+        "board": f"{reg(board_path,'BaseBoardManufacturer') or ''} {reg(board_path,'BaseBoardProduct') or ''}".strip(),
+        "model": f"{reg(board_path,'SystemManufacturer') or ''} {reg(board_path,'SystemProductName') or ''}".strip(),
+        "bios": f"{reg(board_path,'BIOSVendor') or ''} {reg(board_path,'BIOSVersion') or ''}".strip(),
+        "bios_date": (reg(board_path, "BIOSReleaseDate") or "")[:10],
+        "mem_total": mem_total,
+        "disks": disks,
+        "gpu": gpu,
+        "os": f"{platform.system()} {platform.release()}",
+        "os_ver": platform.version(),
+        "host": socket.gethostname(),
+        "screen": screen,
+        "arch": platform.machine(),
+    }
+    return res
+
+
+# ---------------------------------------------------------------- 动态采集
+def collect_gpu():
+    out = sh(["nvidia-smi",
+              "--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw",
+              "--format=csv,noheader,nounits"])
+    if not out:
+        return None
+    p = [x.strip() for x in out.split(",")]
+
+    def num(v):
+        try:
+            return round(float(v), 1)
+        except Exception:
+            return None
+
+    return {"temp": num(p[0]), "util": num(p[1]), "mem_used": num(p[2]),
+            "mem_total": num(p[3]), "power": num(p[4]) if len(p) > 4 else None}
+
+
+def collect_net(force=False):
+    """v0.27：每 6 秒才真正查一次网卡计数器。
+    psutil.net_io_counters(pernic=True) 在这台机器上要 1.5~2.5s（25 个网卡），
+    原来它把整个 loop_collect 拖成 4.6~6.5s 一轮。跳过的轮次直接复用上次结果；
+    PREV_NET / PREV_NET_TS 只在真采集时更新，dt 会自动变长，速率口径不变。"""
+    now = time.time()
+    if not force and now < _NET_NEXT_TS[0]:
+        return list(_NET_CACHE)
+    cur = psutil.net_io_counters(pernic=True)
+    dt = max(now - PREV_NET_TS[0], 0.1)
+    ifaces = []
+    for name, c in cur.items():
+        low = name.lower()
+        if low.startswith("loopback"):
+            continue
+        if c.bytes_sent + c.bytes_recv < 1048576:
+            continue
+        prev = PREV_NET.get(name)
+        PREV_NET[name] = c
+        if prev is None:
+            continue
+        up = max((c.bytes_sent - prev.bytes_sent) / dt / 1048576, 0)
+        down = max((c.bytes_recv - prev.bytes_recv) / dt / 1048576, 0)
+        ifaces.append({"name": name, "up": round(up, 2), "down": round(down, 2)})
+    PREV_NET_TS[0] = now
+    ifaces.sort(key=lambda x: x["up"] + x["down"], reverse=True)
+    _NET_CACHE[:] = ifaces[:3]
+    _NET_NEXT_TS[0] = now + 6.0
+    return list(_NET_CACHE)
+
+
+def collect_top_procs(n=5, plist=None):
+    """按内存占用聚合同名进程，取前 n 名"""
+    agg = {}
+    disp = {}
+    for p in (plist if plist is not None else psutil.process_iter(["name", "memory_info"])):
+        try:
+            nm = (p.info.get("name") or "").strip()
+            if not nm:
+                continue
+            rss = p.info["memory_info"].rss
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+        key = nm.lower()
+        agg[key] = agg.get(key, 0) + rss
+        disp.setdefault(key, nm)
+    items = sorted(agg.items(), key=lambda kv: kv[1], reverse=True)[:n]
+    top = items[0][1] if items else 1
+    out = []
+    for key, rss in items:
+        name = disp[key]
+        if name.lower().endswith(".exe"):
+            name = name[:-4]
+        out.append({"name": name, "mem": round(rss / 1048576, 1),
+                    "share": round(rss / top * 100, 1) if top else 0})
+    return out
+
+
+def collect_procs(plist=None):
+    """白名单里本地程序的运行状态（网页类不参与）"""
+    running = {}
+    for p in (plist if plist is not None else psutil.process_iter(["name", "memory_info"])):
+        try:
+            nm = (p.info.get("name") or "").lower()
+            if nm in running:
+                continue
+            mem = 0.0
+            try:
+                mem = round(p.info["memory_info"].rss / 1048576, 1)
+            except Exception:
+                pass
+            running[nm] = mem
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+
+    out = []
+    for a in APPS:
+        if a["type"] != "exe":
+            continue
+        key = (a.get("proc") or "").lower()
+        mem = running.get(key)
+        out.append({"name": a["name"], "running": mem is not None,
+                    "mem": mem or 0})
+    return out[:5]
+
+
+def collect_proc_top5(n=5, plist=None):
+    """按 CPU 占用取前 n 个进程，附带 CPU% / 内存 / 磁盘读写速率。
+    网络按进程无法可靠获取，省略。CPU 占用率需要跨周期算 delta，
+    所以这里自己缓存上次采样，而不是依赖 process_iter 的瞬时值。"""
+    now = time.time()
+    rows = []
+    for p in (plist if plist is not None else psutil.process_iter(["pid", "name", "memory_info"])):
+        try:
+            pid = p.info["pid"]
+            nm = (p.info.get("name") or "").strip()
+            if not nm or pid == 0 or nm.lower() in _SKIP_PROCS:
+                continue
+            rss = p.info["memory_info"].rss if p.info["memory_info"] else 0
+            # CPU：取累计 user+system 时间，与上一次采样算 delta
+            try:
+                ct = p.cpu_times()
+                cur = ct.user + ct.system
+            except Exception:
+                cur = 0
+            prev = _PROC_CPU.get(pid)
+            _PROC_CPU[pid] = (cur, now)
+            cpu = 0.0
+            if prev:
+                dt = now - prev[1]
+                if dt > 0:
+                    # 除以逻辑核心数，得到"占整机 CPU 的百分比"（和任务管理器一致）
+                    cpu = (cur - prev[0]) / dt * 100.0 / _NCPU
+            # 磁盘 IO：累计读写字节，算速率（对所有进程都记一次，保证预热）
+            try:
+                io = p.io_counters()
+                rb, wb = io.read_bytes, io.write_bytes
+            except Exception:
+                rb, wb = 0, 0
+            pio = _PROC_IO.get(pid)
+            dr = dw = 0.0
+            if pio:
+                dt = max(now - pio[2], 0.1)
+                dr = max((rb - pio[0]) / dt / 1024, 0)   # KB/s
+                dw = max((wb - pio[1]) / dt / 1024, 0)
+            _PROC_IO[pid] = (rb, wb, now)
+            rows.append((nm, cpu, rss, dr, dw))
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+
+    rows.sort(key=lambda r: r[1], reverse=True)
+    out = []
+    for nm, cpu, rss, dr, dw in rows[:n]:
+        name = nm[:-4] if nm.lower().endswith(".exe") else nm
+        out.append({"name": name, "cpu": round(cpu, 1),
+                    "mem": round(rss / 1048576, 1),
+                    "disk_r": round(dr, 1), "disk_w": round(dw, 1)})
+    # 缓存别无限涨
+    if len(_PROC_CPU) > 600:
+        _PROC_CPU.clear()
+    if len(_PROC_IO) > 600:
+        _PROC_IO.clear()
+    return out
+
+
+def collect_phone():
+    out = sh([ADB, "shell", "dumpsys battery"], timeout=12)
+    if not out or "level" not in out:
+        return {"online": False}
+    d = {}
+    for line in out.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            d[k.strip().lower()] = v.strip()
+    if current_locale() == "en":
+        status_map = {"1": "Unknown", "2": "Charging", "3": "Discharging",
+                      "4": "Not charging", "5": "Full"}
+        unknown = "Unknown"
+    else:
+        status_map = {"1": "未知", "2": "充电中", "3": "放电中", "4": "未充电", "5": "已充满"}
+        unknown = "未知"
+    try:
+        temp = round(int(d.get("temperature", "")) / 10, 1)
+    except Exception:
+        temp = None
+    return {"online": True, "level": int(d.get("level", 0) or 0),
+            "status": status_map.get(d.get("status", ""), unknown), "temp": temp}
+
+
+# v0.13：collect_logs() 已删除。它读的 net_daemon.log / net_watchdog.log 从不存在，
+# 日志页恒空；状态页日志卡与「实时日志」页都改成 VIBE CODING 事件流。
+
+
+def app_target_exists(a):
+    """按钮指向的目标还在不在。url 由浏览器负责解析，恒为真；
+    文件类目标（.lnk / .exe）被卸载、搬走、换盘后，手机端按钮就能常驻
+    置灰写明原因，而不是等用户点一下才报「快捷方式不存在」。"""
+    if a.get("type") == "url":
+        return True
+    t = (a.get("target") or "").replace("/", "\\")
+    return bool(t) and os.path.exists(t)
+
+
+def apps_state():
+    running = set()
+    for p in psutil.process_iter(["name"]):
+        try:
+            running.add((p.info.get("name") or "").lower())
+        except Exception:
+            continue
+    res = []
+    for a in APPS:
+        item = {"id": a["id"], "name": a["name"], "type": a["type"],
+                "icon": a.get("icon", ""), "host": "", "icon_url": "",
+                "exists": app_target_exists(a)}
+        if a["type"] == "exe":
+            item["running"] = (a.get("proc", "").lower() in running)
+        else:
+            item["running"] = False
+            if a["type"] == "url":
+                item["host"] = urlparse(a["target"]).netloc.replace("www.", "")
+        # 静态图标优先，没有就让服务端现场抠
+        if a.get("icon"):
+            item["icon_url"] = "/icons/" + a["icon"]
+        elif os.path.isfile(a.get("target", "")):
+            item["icon_url"] = "/api/icon?p=" + quote(a["target"]) + "&k=" + TOKEN
+        res.append(item)
+    return res
+
+
+# ---------------------------------------------------------------- 音频
+VK_MEDIA = {"play": 0xB3, "next": 0xB0, "prev": 0xB1}
+AUDIO_LOCK = threading.Lock()   # 写音量串行化，避免多个 HTTP 线程抢着写同一个端点
+
+
+def audio_endpoint():
+    """现取默认播放设备的音量接口（**不能缓存**）。
+
+    pycaw 返回的 COM 接口是线程绑定的：在一个线程里建、拿到 HTTP 线程里用，
+    会出现"返回成功但其实没写进去"，或者读到另一个设备的假值。
+    症状就是手机上拖音量条、电脑毫无反应，过一会儿又跳回旧值。
+    每次现取只要几毫秒，1.5 秒采一次完全够。
+    """
+    if not HAS_AUDIO:
+        return None
+    try:
+        comtypes.CoInitialize()      # 每个线程第一次用 COM 都要初始化
+    except Exception:
+        pass                         # 已经初始化过会报错，忽略
+    try:
+        return AudioUtilities.GetSpeakers().EndpointVolume
+    except Exception:
+        return None
+
+
+def collect_audio():
+    ep = audio_endpoint()
+    if ep is None:
+        return {"ok": False, "vol": 0, "mute": False}
+    try:
+        return {"ok": True,
+                "vol": round(ep.GetMasterVolumeLevelScalar() * 100),
+                "mute": bool(ep.GetMute())}
+    except Exception:
+        return {"ok": False, "vol": 0, "mute": False}
+
+
+def media_key(vk):
+    u = ctypes.windll.user32
+    u.keybd_event(vk, 0, 0, 0)
+    u.keybd_event(vk, 0, 2, 0)   # KEYEVENTF_KEYUP
+
+
+def do_media(action, value):
+    if action in VK_MEDIA:
+        media_key(VK_MEDIA[action])
+        return True, "ok"
+    with AUDIO_LOCK:
+        ep = audio_endpoint()
+        if ep is None:
+            return False, "音频设备不可用"
+        if action == "mute":
+            ep.SetMute(0 if ep.GetMute() else 1, None)
+            return True, "ok"
+        if action == "vol":
+            v = max(0, min(100, int(value or 0)))
+            ep.SetMasterVolumeLevelScalar(v / 100.0, None)
+            return True, "ok"
+    return False, "unknown action"
+
+
+def phone_loop():
+    while True:
+        try:
+            PHONE.clear()
+            PHONE.update(collect_phone())
+        except Exception:
+            PHONE.clear()
+            PHONE.update({"online": False})
+        time.sleep(5)
+
+
+def loop_collect():
+    if HAS_AUDIO:
+        try:
+            comtypes.CoInitialize()   # 后台线程用 COM 必须先初始化
+        except Exception:
+            pass
+    # v0.27：CPU 采样整体搬到 loop_cpu，这里一次非阻塞采样都不调，
+    # 避免和独立线程抢同一个模块级时间戳。
+    collect_net(force=True)
+    while True:
+        try:
+            # v0.27：三个进程模块共用一次进程枚举，原来各遍历一遍全部进程
+            plist = list(psutil.process_iter(["pid", "name", "memory_info"]))
+            mem = psutil.virtual_memory()
+            disks = []
+            for part in psutil.disk_partitions(all=False):
+                if "cdrom" in part.opts or not part.fstype:
+                    continue
+                try:
+                    u = psutil.disk_usage(part.mountpoint)
+                except Exception:
+                    continue
+                disks.append({"mnt": part.device.rstrip("\\"), "pct": round(u.percent, 1),
+                              "free": round(u.free / 1073741824, 1),
+                              "total": round(u.total / 1073741824, 1)})
+            data = {
+                "ts": int(time.time()),
+                "uptime": fmt_uptime(time.time() - psutil.boot_time()),
+                "cpu": cpu_snapshot(),
+                "mem": {"used": round(mem.used / 1073741824, 1),
+                        "total": round(mem.total / 1073741824, 1),
+                        "pct": round(mem.percent, 1)},
+                "gpu": collect_gpu(),
+                "disk": disks[:3],
+                "net": collect_net(),
+                "procs": collect_procs(plist),
+                "top": collect_top_procs(5, plist),
+                "proc_top5": collect_proc_top5(5, plist),
+                "audio": collect_audio(),
+                "phone": dict(PHONE),
+                "apps": apps_state(),
+            }
+            with LOCK:
+                STATE.clear()
+                STATE.update(data)
+        except Exception as e:
+            with LOCK:
+                STATE["error"] = str(e)
+        time.sleep(1.5)
+
+
+# ---------------------------------------------------------------- 启动应用
+def activate_window(pid):
+    user32 = ctypes.windll.user32
+    found = []
+    CB = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def cb(hwnd, _):
+        p = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(p))
+        if p.value == pid and user32.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(CB(cb), 0)
+    if not found:
+        return False
+    hwnd = found[0]
+    user32.ShowWindow(hwnd, 9)
+    user32.SetForegroundWindow(hwnd)
+    return True
+
+
+def launch(app):
+    target = app["target"]
+    if app["type"] == "url":
+        os.startfile(target)
+        return True, "已在浏览器打开"
+
+    if app["type"] == "lnk":
+        if not os.path.exists(target):
+            return False, "快捷方式不存在"
+        os.startfile(target)   # 由系统解析，Brave PWA / steam:// 都能处理
+        return True, "已启动"
+
+    proc_name = app.get("proc", "").lower()
+    if proc_name:
+        for p in psutil.process_iter(["pid", "name"]):
+            try:
+                if (p.info.get("name") or "").lower() == proc_name:
+                    if activate_window(p.info["pid"]):
+                        return True, "已切换到前台"
+                    return True, "已在运行"
+            except Exception:
+                continue
+
+    if not os.path.exists(target):
+        return False, "文件不存在"
+    os.startfile(target)
+    return True, "已启动"
+
+
+# ---------------------------------------------------------------- 配置读写
+def _inside(path, root):
+    """path 必须在 root 里，防止拿文件夹接口到处翻盘"""
+    try:
+        p = os.path.abspath(path).lower().rstrip("\\")
+        r = os.path.abspath(root).lower().rstrip("\\")
+        return p == r or p.startswith(r + "\\")
+    except Exception:
+        return False
+
+
+def _norm_app(a, idx):
+    typ = (a.get("type") or "").strip()
+    target = (a.get("target") or "").replace("\\", "/").strip()
+    if typ not in ("exe", "lnk", "url"):
+        raise ValueError("类型不对")
+    if typ in ("exe", "lnk") and not os.path.isfile(target.replace("/", "\\")):
+        raise ValueError("文件不存在：" + target)
+    base = os.path.splitext(os.path.basename(target))[0]
+    if base.lower().endswith(".exe"):
+        base = base[:-4]
+    name = (a.get("name") or base or "应用").strip()[:20]
+    aid = (a.get("id") or "").strip()
+    if not aid:
+        aid = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or f"app{idx}"
+    item = {"id": aid, "name": name, "type": typ, "target": target}
+    if a.get("icon"):
+        item["icon"] = a["icon"]
+    if typ == "exe" and a.get("proc"):
+        item["proc"] = a["proc"]
+    return item
+
+
+def apply_config(body):
+    global FOLDER, BLOCKS, APPS
+    try:
+        if "blocks" in body:
+            bl = [b for b in body["blocks"] if b in ALL_BLOCKS]
+            if not bl:
+                return False, "至少要留一个模块"
+            CONFIG["blocks"] = bl
+            BLOCKS = bl
+        if "folder" in body:
+            f = (body["folder"] or "").replace("/", "\\").strip()
+            if f and not os.path.isdir(f):
+                return False, "文件夹不存在"
+            if f:
+                CONFIG["folder"] = f
+                FOLDER = f
+        if "apps" in body:
+            apps = []
+            seen = set()
+            for i, a in enumerate(body["apps"]):
+                item = _norm_app(a, i)
+                while item["id"] in seen:
+                    item["id"] += "-2"
+                seen.add(item["id"])
+                apps.append(item)
+            CONFIG["apps"] = apps
+            APPS = apps
+        # 手机端偏好：设置页的两个开关。写进 apps.json，
+        # mic_bridge 的独立进程每 5 秒读一次，关掉后不再用 adb 拉起 MicService。
+        if "haptic" in body:
+            CONFIG["haptic"] = bool(body["haptic"])
+        if "mic_auto" in body:
+            CONFIG["mic_auto"] = bool(body["mic_auto"])
+        # 语言：zh / en，切英文自用版只改这一项，页面重载即生效
+        if "lang" in body:
+            CONFIG["lang"] = i18n.normalize_locale(body["lang"])
+        # v0.25：黑 / 白主题，只收 dark / light，缺省深色（原 OLED 版）
+        if "theme" in body:
+            CONFIG["theme"] = "light" if str(body["theme"]).lower() == "light" else "dark"
+        # v0.26：状态页刷新频率，只收 1500 / 3000 / 5000，别的值回落 3000
+        if "refresh_ms" in body:
+            try:
+                rv = int(body["refresh_ms"])
+            except (TypeError, ValueError):
+                rv = 3000
+            CONFIG["refresh_ms"] = rv if rv in (1500, 3000, 5000) else 3000
+        # v0.20：状态页每块占几列几行（[列, 行]），只收形态表里的合法值。
+        # 前端会回传整份 block_sizes，顺手把老配置里被禁用的扁条清掉。
+        if "block_sizes" in body and isinstance(body["block_sizes"], dict):
+            sizes = {}
+            for k, v in body["block_sizes"].items():
+                pair = _valid_size(k, v)
+                if pair:
+                    sizes[k] = list(pair)
+            if sizes:
+                CONFIG["block_sizes"] = sizes
+        save_config()
+        return True, _L("已保存", "Saved")
+    except ValueError as e:
+        return False, str(e)
+    except Exception as e:
+        return False, f"保存失败: {e}"
+
+
+# ---------------------------------------------------------------- HTTP
+def safe_path(url_path):
+    p = url_path.split("?")[0]
+    if p in ("/", "/index.html"):
+        return os.path.join(ROOT, "index.html")
+    if p.startswith("/icons/"):
+        name = os.path.basename(p)
+        if name.endswith(".png"):
+            return os.path.join(ROOT, "icons", name)
+    if p == "/manifest.json":
+        return os.path.join(ROOT, "manifest.json")
+    if p == "/cam.html":
+        return os.path.join(ROOT, "cam.html")
+    return None
+
+
+MIME = {".html": "text/html; charset=utf-8", ".png": "image/png",
+        ".json": "application/json; charset=utf-8"}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+        if isinstance(body, str):
+            body = body.encode("utf-8")
+        # 文本类响应（JSON / HTML / JS）在客户端支持时用 gzip 压一遍，
+        # 2 秒一轮的轮询能省 ~75% 流量；图片本来就是压缩格式，不碰。
+        gz = False
+        if (len(body) >= 512
+                and not ctype.startswith("image/")
+                and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()):
+            try:
+                body = gzip.compress(body, 6)
+                gz = True
+            except Exception:
+                pass
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Vary", "Accept-Encoding")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authed(self):
+        return self.headers.get("X-Token", "") == TOKEN
+
+    def _authed_any(self, query):
+        """<img> 带不了请求头，所以图标接口额外允许 ?k= 传 token"""
+        if self._authed():
+            return True
+        return parse_qs(query).get("k", [""])[0] == TOKEN
+
+    def _license_blocked(self, kind):
+        """v0.28：Pro 媒体接口门控。返回 True 时响应已发出，调用方直接 return。
+
+        只拦真正输出媒体内容的接口；/api/cam/status、/api/mic/status、/api/stats
+        属于免费看板，照样返回，否则手机连状态都看不见、会误以为电脑挂了。
+        """
+        if license_core.allowed(kind):
+            return False
+        self._send(403, json.dumps(
+            {"error": "license_locked", "need": kind,
+             "license": license_core.public_status()}, ensure_ascii=False))
+        return True
+
+    def _stream_mjpeg(self):
+        """一直往客户端推 JPEG 帧，OBS 的媒体源 / <img> 都能直接吃"""
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        try:
+            for chunk in cam_bridge.mjpeg_iter():
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except Exception:
+            pass            # 客户端关了 / OBS 重连，正常现象
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        # 系统看门狗用的极简健康检查：无需 token、不碰代理、不依赖任何子系统
+        if u.path == "/api/ping":
+            return self._send(200, '{"ok":true,"ts":%d}' % int(time.time()))
+        # ---- v0.44：局域网自动配对 -----------------------------------------
+        # 出厂 token 为空、PC 首启随机生成；手机/浏览器连上 8865 后先来这里
+        # 取一次，之后照旧用 X-Token / ?k=。只对局域网来源开放，token 不出网。
+        # 旧版 PC 没有这个路由（404），新 APK 会退回 legacy token 兜底。
+        if u.path == "/api/pair":
+            src = self.client_address[0] if self.client_address else ""
+            if not is_lan_ip(src):
+                return self._send(403, '{"error":"lan_only"}')
+            return self._send(200, json.dumps({"token": TOKEN}, ensure_ascii=False))
+        # ---- v0.41：轻量新版本提示（只提示，绝不自动更新）------------------
+        # 免 token：只回一个公开版本号 + 官网链接。清单 URL 是代码常量，
+        # 不读任何请求参数，所以没有 SSRF 面；断网/404 由模块内部静默吞掉。
+        if u.path == "/api/update/check":
+            import update_check
+            import desktop_page
+            return self._send(200, json.dumps(
+                update_check.check(desktop_page.package_version()),
+                ensure_ascii=False))
+        # ---- v0.27：PC 端安装引导页 + 本机 APK 分发 ------------------------
+        # 只下载了电脑端的用户，托盘会把他带到 /setup；这个页面不需要 token。
+        if u.path == "/setup":
+            import setup_page
+            # v0.44：本机连接卡片要带这台机器随机生成的 token，
+            # 只给局域网来源看；非局域网来源仍是无 token 的普通安装引导页。
+            src = self.client_address[0] if self.client_address else ""
+            pair_token = TOKEN if is_lan_ip(src) else ""
+            return self._send(200, setup_page.render(
+                current_locale(), local_ips(), token=pair_token, port=PORT),
+                "text/html; charset=utf-8")
+        # ---- v0.40：PC 端主界面 -------------------------------------------
+        # 和 /setup 一样免 token；只有 URL 带**正确** ?k= 时，页面才用 X-Token
+        # 拉实时状态。绝不把 TOKEN 注入到不带 token 的 HTML（局域网会泄 token）。
+        if u.path == "/desktop":
+            import desktop_page
+            q = parse_qs(u.query)
+            lg = (q.get("lang", [""])[0] or "").strip().lower()
+            if not lg.startswith(("zh", "en")):
+                lg = current_locale()
+            tk = q.get("k", [""])[0]
+            tk = tk if tk == TOKEN else ""
+            host = self.headers.get("Host") or ("127.0.0.1:%d" % PORT)
+            addr = ""
+            try:
+                # v0.42：这里原本有一句 `import netinfo`。它让 netinfo 在整个
+                # do_GET 作用域里变成局部变量，导致 /api/cam/status、
+                # /api/mic/status、/api/net 等分支在没走到本分支时访问全局
+                # netinfo 直接 UnboundLocalError（连接被断开，客户端 Empty reply）。
+                # 模块顶部已 import netinfo，此处直接用即可。
+                order = (netinfo.info() or {}).get("order") or []
+                if order:
+                    addr = ("http://%s:%d/?k=%s" % (order[0], PORT, TOKEN) if tk
+                            else "http://%s:%d/" % (order[0], PORT))
+            except Exception:
+                addr = ""
+            return self._send(200, desktop_page.render(lg, tk, host, addr),
+                              "text/html; charset=utf-8")
+        # ---- v0.43：iPhone「添加到主屏幕」专用引导页 -----------------------
+        # 和 /setup /desktop 一样免 token 就能看到说明；只有 ?k= 与 TOKEN
+        # 相等时才是「有效页」。页面 HTML 里绝不注入 TOKEN —— token 只存在
+        # 于 URL，由页面 JS 自己从 location.search 读。这样匿名请求拿不到
+        # 任何凭证，也避免把 token 写进缓存/Referer。
+        if u.path == "/homescreen":
+            q = parse_qs(u.query)
+            lg = (q.get("lang", [""])[0] or "").strip().lower()
+            if not lg.startswith(("zh", "en")):
+                lg = current_locale()
+            ok = q.get("k", [""])[0] == TOKEN
+            body = homescreen_page.render(lg, ok).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        # ---- v0.30：付款成功页一键激活交接（仅本机回环）---------------------
+        # 成功页跳 http://127.0.0.1:8865/license/redeem?code=AD3-... → 这里验签+在线绑定。
+        # 只允许 127.0.0.1/::1，避免局域网其它设备触发；码本身绑定本机 fp，换机也用不了。
+        if u.path == "/license/redeem":
+            peer = self.client_address[0] if self.client_address else ""
+            if peer not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return self._send(403, '{"error":"loopback only"}')
+            q = parse_qs(u.query)
+            res = _activate_code((q.get("code", [""])[0] or "").strip(), False)
+            ok = bool(res.get("ok"))
+            zh = current_locale() != "en"
+            if ok:
+                title = "已激活 Pro" if zh else "Pro activated"
+                body = ("激活成功，请回到 AgentDash 看板。" if zh
+                        else "Activated. Return to your AgentDash dashboard.")
+            else:
+                ct = res.get("code", "")
+                title = "激活未完成" if zh else "Activation failed"
+                body = ("%s。可以在 AgentDash 设置页重试，或联系客服领人工码。" % _redeem_reason(ct, zh)) if zh \
+                    else ("%s. Retry in AgentDash settings, or contact support for a manual code."
+                          % _redeem_reason(ct, zh))
+                # v0.36：ct 是远端发码服务回的 error，原样拼进 HTML 有注入风险
+                body += ("<br><span style='font-size:11px;opacity:.45'>%s</span>"
+                         % escape(str(ct))) if ct else ""
+            html = ("<!doctype html><meta charset='utf-8'><title>%s</title>"
+                    "<body style='font-family:system-ui;background:#0b0f14;color:#e6edf3;"
+                    "display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>"
+                    "<div style='text-align:center;max-width:440px'>"
+                    "<h2 style='color:%s'>%s</h2><p style='color:#9fb0c0'>%s</p></div></body>"
+                    ) % (title, ("#3fb950" if ok else "#f85149"), title, body)
+            return self._send(200, html, "text/html; charset=utf-8")
+        if u.path == "/download/AgentDash.apk":
+            import autoinstall
+            apk = autoinstall.apk_path()
+            if not apk:
+                return self._send(404, '{"error":"apk not found"}')
+            try:
+                with open(apk, "rb") as f:
+                    data = f.read()
+                # 直接写响应、不走 _send：避免文本 gzip 逻辑碰二进制 APK
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.android.package-archive")
+                self.send_header("Content-Disposition",
+                                 'attachment; filename="AgentDash.apk"')
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            except Exception as e:
+                return self._send(500, '{"error":"%s"}' % e)
+        if u.path == "/api/stats":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            with LOCK:
+                payload = dict(STATE)
+            # v0.27：CPU 现读独立 1 秒线程的快照，不吃 STATE 的陈旧值
+            payload["cpu"] = cpu_snapshot()
+            payload["sys"] = SYSINFO
+            # 音量必须现读：STATE 是 1.5 秒前的快照，拖完音量条再拿旧值
+            # 回填，界面就会"跳回去"，看起来像调不动。
+            payload["audio"] = collect_audio()
+            payload["health"] = health_snapshot()
+            # v0.28：免费看板也带一份精简授权状态，手机端只用来显示「已锁定」提示，
+            # 不含设备码 / 公钥 / 激活码编号，也不在 APK 里放任何购买入口。
+            payload["license"] = license_core.public_status()
+            return self._send(200, json.dumps(payload, ensure_ascii=False))
+
+        # ---- 手机摄像头 ----
+        if u.path == "/api/cam/status":
+            if not self._authed_any(u.query):
+                return self._send(403, '{"error":"forbidden"}')
+            st = cam_bridge.status()
+            # 补两个字段：当前推流走的是哪条链路（usb/wifi），以及给手机的候选主机顺序
+            st["link"] = netinfo.link_of(st.get("client", ""))
+            st["hosts"] = netinfo.info()["order"]
+            return self._send(200, json.dumps(st, ensure_ascii=False))
+
+        # ---- 手机麦克风 ----
+        if u.path == "/api/mic/status":
+            if not self._authed_any(u.query):
+                return self._send(403, '{"error":"forbidden"}')
+            st = mic_bridge.status()
+            st["link"] = netinfo.link_of(st.get("client", ""))
+            return self._send(200, json.dumps(st, ensure_ascii=False))
+
+        # 导出最近 10 秒的录音，用来验证"手机麦克风到底有没有声音进来"
+        if u.path == "/api/mic/sample.wav":
+            if not self._authed_any(u.query):
+                return self._send(403, '{"error":"forbidden"}')
+            if self._license_blocked("mic"):     # v0.28 Pro 门控
+                return
+            try:
+                path, samples, rate = mic_bridge.save_sample()
+                with open(path, "rb") as f:
+                    data = f.read()
+                return self._send(200, data, "audio/wav")
+            except Exception as e:
+                return self._send(500, json.dumps(
+                    {"error": str(e)}, ensure_ascii=False))
+
+        # ---- 网络：USB 优先，WiFi 兜底 ----
+        if u.path == "/api/net":
+            if not self._authed_any(u.query):
+                return self._send(403, '{"error":"forbidden"}')
+            d = netinfo.info()
+            return self._send(200, json.dumps(
+                {"usb": d["usb"], "wifi": d["wifi"], "order": d["order"],
+                 "hosts": ",".join(d["order"])}, ensure_ascii=False))
+
+        if u.path == "/api/cam/frame.jpg":
+            # <img> 带不了请求头，和图标接口一样允许 ?k=
+            if not self._authed_any(u.query):
+                return self._send(403, '{"error":"forbidden"}')
+            if self._license_blocked("camera"):   # v0.28 Pro 门控
+                return
+            data = cam_bridge.frame()
+            if not data:
+                return self._send(204, b"", "image/jpeg")
+            return self._send(200, data, "image/jpeg")
+
+        if u.path == "/api/cam.mjpg":
+            if not self._authed_any(u.query):
+                return self._send(403, '{"error":"forbidden"}')
+            if self._license_blocked("camera"):   # v0.28 Pro 门控
+                return
+            return self._stream_mjpeg()
+
+        # ---- v0.08：单一语言包（UI 文案 + TTS 短语；切 LOCALE 即切语言）----
+        if u.path == "/api/i18n":
+            q = parse_qs(u.query)
+            loc = q.get("lang", [None])[0] or current_locale()
+            return self._send(200, json.dumps(
+                {"locale": i18n.normalize_locale(loc), "strings": i18n.ui_strings(loc)},
+                ensure_ascii=False))
+
+        # ---- v0.06：AI Agent 事件流（手机端只在前台拉）----
+        if u.path == "/api/events":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            q = parse_qs(u.query)
+            raw_after = q.get("after", [None])[0]
+            raw_recent = q.get("recent", [None])[0]
+            with EVENTS_LOCK:
+                cursor = EVENTS_LAST_ID
+            # v0.12：recent=N 只给状态页首屏补一次历史用——纯展示，
+            # 不参与游标、不进播报队列（回前台仍然不补播）。
+            if raw_recent is not None:
+                try:
+                    n = max(1, min(30, int(raw_recent)))
+                except Exception:
+                    n = 8
+                return self._send(200, json.dumps(
+                    {"cursor": cursor, "events": read_events(0, n)},
+                    ensure_ascii=False))
+            if raw_after is None:
+                # 不带 after = 只对齐「此刻」的游标，绝不回放历史；回前台靠这个跳过离开期间事件
+                return self._send(200, json.dumps(
+                    {"cursor": cursor, "events": []}, ensure_ascii=False))
+            try:
+                after = int(raw_after)
+            except Exception:
+                after = cursor
+            return self._send(200, json.dumps(
+                {"cursor": cursor, "events": read_events(after)}, ensure_ascii=False))
+
+        # ---- v0.07：HERMES L0 用量账本（只读本机库，永不接触 API KEY）----
+        if u.path == "/api/usage":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            return self._send(200, json.dumps(
+                hermes_l0.usage_snapshot(), ensure_ascii=False))
+
+        # ---- v0.28：S3 授权状态（电脑端设置页用；APK 不渲染这块）----------
+        if u.path == "/api/license/status":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            return self._send(200, json.dumps(
+                license_core.status(), ensure_ascii=False))
+
+        if u.path == "/api/config":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            return self._send(200, json.dumps(
+                {"folder": FOLDER, "blocks": BLOCKS, "all_blocks": ALL_BLOCKS,
+                 "block_sizes": _block_sizes(),
+                 "default_folder": DEFAULT_FOLDER, "apps": APPS,
+                 "haptic": CONFIG.get("haptic", True),
+                 "mic_auto": CONFIG.get("mic_auto", True),
+                 "lang": current_locale(), "theme": current_theme(),
+                 "refresh_ms": current_refresh()}, ensure_ascii=False))
+
+        if u.path == "/api/folder":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            q = parse_qs(u.query)
+            path = (q.get("path", [""])[0] or FOLDER).replace("/", "\\")
+            if not _inside(path, FOLDER):
+                return self._send(403, '{"error":"out of folder"}')
+            if not os.path.isdir(path):
+                return self._send(404, '{"error":"no such folder"}')
+            entries = []
+            try:
+                names = sorted(os.listdir(path), key=str.lower)
+            except Exception as e:
+                return self._send(500, json.dumps({"error": str(e)}))
+            for name in names:
+                full = os.path.join(path, name)
+                if not os.path.isfile(full):
+                    continue
+                ext = os.path.splitext(name)[1].lower()
+                if ext not in (".lnk", ".exe", ".url"):
+                    continue
+                disp = os.path.splitext(name)[0]
+                if disp.lower().endswith(".exe"):
+                    disp = disp[:-4]
+                entries.append({
+                    "name": disp, "file": name, "ext": ext,
+                    "path": full.replace("\\", "/"),
+                    "icon": "/api/icon?p=" + quote(full) + "&k=" + TOKEN,
+                })
+            # 先把图标抠好，否则弹层里一堆字母占位
+            if entries:
+                try:
+                    from concurrent.futures import ThreadPoolExecutor
+                    paths = [e["path"].replace("/", "\\") for e in entries]
+                    with ThreadPoolExecutor(max_workers=6) as ex:
+                        list(ex.map(icons_dyn.icon_png, paths))
+                except Exception:
+                    pass
+            return self._send(200, json.dumps({"path": path, "entries": entries},
+                                              ensure_ascii=False))
+
+        if u.path == "/api/icon":
+            if not self._authed_any(u.query):
+                return self._send(403, '{"error":"forbidden"}')
+            p = parse_qs(u.query).get("p", [""])[0].replace("/", "\\")
+            if not p or not os.path.isfile(p) or \
+                    os.path.splitext(p)[1].lower() not in (".lnk", ".exe", ".ico"):
+                return self._send(404, '{"error":"not found"}')
+            try:
+                data = icons_dyn.icon_png(p)
+            except Exception:
+                data = None
+            if not data:
+                return self._send(404, '{"error":"no icon"}')
+            return self._send(200, data, "image/png")
+
+        path = safe_path(u.path)
+        if path and os.path.exists(path):
+            ext = os.path.splitext(path)[1].lower()
+            with open(path, "rb") as f:
+                data = f.read()
+            if ext == ".html":
+                # 把候选主机表直接写进页面，手机一打开就知道该先连哪个地址。
+                # 这样就不用再发一次 /api/net 请求，少一个可能失败的环节。
+                try:
+                    data = data.replace(b"__AGENT_HOSTS__", netinfo.hosts_csv().encode("utf-8"))
+                except Exception:
+                    pass
+                # v0.25：首屏就把主题写进 <html data-theme="...">，
+                # 白底模式不会先闪一帧黑底；跟 __I18N__ 一样是服务端注入。
+                try:
+                    data = data.replace(b"__AGENT_THEME__", current_theme().encode("ascii"))
+                except Exception:
+                    pass
+                # v0.28：授权面板只在电脑浏览器出现。手机 APK 的 WebView UA 一定带
+                # Android，这里注入 false，前端会把整块面板 remove 掉（不是只隐藏），
+                # 所以 APK 里既没有激活码输入框，也没有任何「去官网购买」按钮。
+                ua = (self.headers.get("User-Agent") or "").lower()
+                desktop = not any(x in ua for x in
+                                  ("android", "iphone", "ipad", "windows phone", "mobile"))
+                if not desktop:
+                    # 手机 APK 收到的 HTML 里连授权面板的 DOM 都不存在：不是 display:none，
+                    # 也不是靠 JS 隐藏，是从源头摘掉。APK 里因此没有激活码输入框、
+                    # 没有「去官网购买」提示、没有任何购买入口。
+                    a, z = data.find(b"<!--LIC_BEGIN-->"), data.find(b"<!--LIC_END-->")
+                    if a >= 0 and z > a:
+                        data = data[:a] + data[z + len(b"<!--LIC_END-->"):]
+                try:
+                    data = data.replace(b"__AGENT_DESKTOP__",
+                                        b"true" if desktop else b"false")
+                except Exception:
+                    pass
+                # v0.08：把当前语言的文案表直接写进页面，省一次请求、也不会闪烁
+                try:
+                    q = parse_qs(u.query)
+                    loc = q.get("lang", [None])[0] or current_locale()
+                    strings = i18n.ui_strings(loc)
+                    if not desktop:
+                        # 手机 APK 只保留「已锁定」那行状态提示要用的两个键；
+                        # 购买 / 激活 / 设备码这类文案连字符串表都不下发。
+                        strings = {k: v for k, v in strings.items()
+                                   if not k.startswith("lic_")
+                                   or k in ("lic_gate", "lic_gate_msg")}
+                    data = data.replace(
+                        b"__I18N__",
+                        json.dumps(strings, ensure_ascii=False).encode("utf-8"))
+                except Exception:
+                    pass
+            return self._send(200, data, MIME.get(ext, "application/octet-stream"))
+        return self._send(404, '{"error":"not found"}')
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        if path not in ("/api/launch", "/api/media", "/api/config",
+                        "/api/events", "/api/hermes/selftest",
+                        "/api/claude/selftest", "/api/license/activate"):
+            return self._send(404, '{"error":"not found"}')
+        if not self._authed():
+            return self._send(403, '{"error":"forbidden"}')
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return self._send(400, '{"error":"bad request"}')
+
+        # v0.06：最小验证入口。以后 HERMES 等 Agent 适配器也往这里写，
+        # 由服务端统一算 speak 门控与单调 id，前端不信任客户端自报可播。
+        if path == "/api/events":
+            ev = append_event(body)
+            if not ev:
+                return self._send(400, '{"error":"empty event"}')
+            return self._send(200, json.dumps(
+                {"ok": True, "event": ev}, ensure_ascii=False))
+
+        # v0.07：L0 自检。从真实 state.db 取最近一条已结束会话，走适配器派生逻辑，
+        # 让「库 -> 适配器 -> 事件流 -> 手机 TTS」能亲耳验证；不是手写假文本。
+        if path == "/api/hermes/selftest":
+            try:
+                body_ev = hermes_l0.selftest_event()
+            except Exception as e:
+                return self._send(500, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
+            if not body_ev:
+                return self._send(404, '{"error":"no ended session"}')
+            ev = append_event(body_ev)
+            return self._send(200, json.dumps(
+                {"ok": True, "from": "HERMES state.db", "event": ev},
+                ensure_ascii=False))
+
+        # v0.15：Claude Code 自检。读最新会话文件里最后一条「回答结束」，
+        # 走同一套派生逻辑；只取项目名，不碰对话内容。
+        if path == "/api/claude/selftest":
+            try:
+                body_ev = claude_l0.selftest_event()
+            except Exception as e:
+                return self._send(500, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
+            if not body_ev:
+                return self._send(404, '{"error":"no session file"}')
+            ev = append_event(body_ev)
+            return self._send(200, json.dumps(
+                {"ok": True, "from": claude_l0.status().get("root"), "event": ev},
+                ensure_ascii=False))
+
+        # ---- v0.28：S3 一次性在线激活 / 换绑 -------------------------------
+        # 形状按未来官网发码服务定好：先本地验签（废码不浪费一次网络请求），
+        # 再走 online_redeem 一次在线校验，最后把签名码写进本机授权档。
+        # 之后所有校验都在本机完成，永久离线可用。
+        if path == "/api/license/activate":
+            res = _activate_code(body.get("code"), bool(body.get("rebind")))
+            return self._send(200 if res.get("ok") else 400,
+                              json.dumps(res, ensure_ascii=False))
+
+        if path == "/api/config":
+            ok, msg = apply_config(body)
+            return self._send(200 if ok else 400,
+                              json.dumps({"ok": ok, "msg": msg,
+                                          "folder": FOLDER, "blocks": BLOCKS,
+                                          "apps": APPS,
+                                          "haptic": CONFIG.get("haptic", True),
+                                          "mic_auto": CONFIG.get("mic_auto", True),
+                                          "lang": current_locale(),
+                                          "theme": current_theme(),
+                                          "refresh_ms": current_refresh()}, ensure_ascii=False))
+
+        if path == "/api/media":
+            try:
+                ok, msg = do_media(body.get("action", ""), body.get("value"))
+            except Exception as e:
+                ok, msg = False, str(e)
+            # 审计：谁在什么时候写了多少（排查"音量自己乱跳"）
+            try:
+                lp = os.path.join(ROOT, "media.log")
+                if os.path.exists(lp) and os.path.getsize(lp) > 64 * 1024:
+                    os.remove(lp)          # 超过 64KB 就清一次，不会无限长大
+                with open(lp, "a", encoding="utf-8") as f:
+                    f.write("%s  %s %s  -> %s  from %s\n" % (
+                        time.strftime("%H:%M:%S"), body.get("action"),
+                        body.get("value"), collect_audio().get("vol"),
+                        self.client_address[0]))
+            except Exception:
+                pass
+            return self._send(200 if ok else 500,
+                              json.dumps({"ok": ok, "msg": msg,
+                                          "audio": collect_audio()}, ensure_ascii=False))
+
+        app_id = body.get("id", "")
+        app = next((a for a in APPS if a["id"] == app_id), None)
+        if not app:
+            return self._send(404, '{"error":"unknown app"}')
+        try:
+            ok, msg = launch(app)
+        except Exception as e:
+            ok, msg = False, str(e)
+        return self._send(200 if ok else 500,
+                          json.dumps({"ok": ok, "msg": msg}, ensure_ascii=False))
+
+
+def local_ips():
+    """返回可用的局域网地址，USB 共享排最前，WiFi 次之，虚拟网卡垫底"""
+    good, other = [], []
+    # 先按 netinfo 的判定把 USB/WiFi 挑出来，剩下的交给 psutil 兜底
+    kind_of = {}
+    try:
+        for it in netinfo.info()["items"]:
+            kind_of[it["ip"]] = it["kind"]
+    except Exception:
+        pass
+    try:
+        for name, addrs in psutil.net_if_addrs().items():
+            stats = psutil.net_if_stats().get(name)
+            if stats and not stats.isup:
+                continue
+            for a in addrs:
+                if a.family != socket.AF_INET:
+                    continue
+                ip = a.address
+                if ip.startswith("127.") or ip.startswith("169.254."):
+                    continue
+                kind = kind_of.get(ip)
+                if kind == "usb":
+                    good.insert(0, ("USB共享", ip))
+                elif kind == "wifi":
+                    good.append(("WiFi", ip))
+                elif ip.startswith("10.194.") or "以太网" in name or "Ethernet" in name:
+                    good.append((name, ip))
+                elif ip.startswith("192.168.") or "WLAN" in name or "Wi-Fi" in name:
+                    good.append((name, ip))
+                else:
+                    other.append((name, ip))
+    except Exception:
+        pass
+    seen, out = set(), []
+    for name, ip in good + other:
+        if ip in seen:
+            continue
+        seen.add(ip)
+        out.append((name, ip))
+    return out
+
+
+# ------------------------------------------------------- 局域网自动发现
+# 手机 App 记不住 IP 的时候就广播一句 "AGENTDASH?"，这里回一句
+# "AGENTDASH!<ip>:<port>"。v0.44 起这里仍然只回地址、不回 token：
+# 新 APK 拿到地址后自己走 GET /api/pair 取本机的随机 token；
+# 只有遇到没有 /api/pair 的老版 PC（404）才会退回旧版内置的那枚值。
+# 协议本身没变，老 APK 的「广播找电脑」照常可用。
+DISCOVER_PORT = 8866
+DISCOVER_REQ = b"AGENTDASH?"
+DISCOVER_RSP = b"AGENTDASH!"
+
+
+def local_ip_for(target):
+    """问系统：要跟 target 通信，会走本机哪个地址"""
+    s = None
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect((target, 1))          # UDP connect 不发包，只让系统选路由
+        return s.getsockname()[0]
+    except Exception:
+        return None
+    finally:
+        if s:
+            try:
+                s.close()
+            except Exception:
+                pass
+
+
+def discover_loop():
+    s = None
+    while True:
+        try:
+            if s is None:
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind(("0.0.0.0", DISCOVER_PORT))
+            data, addr = s.recvfrom(512)
+            if not data.strip().upper().startswith(DISCOVER_REQ):
+                continue
+            # USB 网络共享优先：手机自己就是 10.194.163.0/24 的网关，
+            # 只要共享开着就一定连得上，比 WiFi 稳得多。共享没开才退回按路由选。
+            ip = netinfo.info()["usb"] or local_ip_for(addr[0])
+            if not ip:
+                continue
+            s.sendto(DISCOVER_RSP + f"{ip}:{PORT}".encode(), addr)
+        except Exception:
+            # 端口被占 / 网卡换IP 之类，等一会重建
+            if s:
+                try:
+                    s.close()
+                except Exception:
+                    pass
+            s = None
+            time.sleep(2)
+
+
+def _maybe_daemonize():
+    """默认不 fork。双击 / Run 注册表 / 开机自启 本身就已经是独立进程，
+    再 fork 只会多出一个 pythonw。仅当显式设 AGENTDASH_DAEMONIZE=1 时才 fork
+    （保留给特殊场景用）。"""
+    if os.environ.get("AGENTDASH_DAEMONIZE") != "1":
+        return
+    if os.environ.get("AGENTDASH_DAEMON") == "1":
+        return
+    try:
+        env = dict(os.environ)
+        env["AGENTDASH_DAEMON"] = "1"
+        # CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB(0x01000000)
+        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | 0x01000000
+        subprocess.Popen([sys.executable, os.path.abspath(__file__)],
+                         env=env, creationflags=flags)
+    except Exception:
+        return
+    sys.exit(0)
+
+
+# --------------------------------------------------- ZoomCam 随看板一起启动
+# OBS Virtual Camera 本身是个"空壳"设备：没有程序往里喂帧，Zoom / 微信 / Teams
+# 选中它就是黑屏或者干脆打不开。ZoomCam 就是那个喂帧的进程。
+# 看板一起来就顺手把它拉起来，省得每次还要单独点一次。
+# 只在这里拉一次（+15 秒补一次），这样用户手动「停止Zoom摄像头」不会被偷偷拉回去。
+ZOOMCAM_PY = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "zoomcam", "zoomcam.py")
+ZOOMCAM_LOCK = 38999
+
+
+def _port_alive(port):
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.settimeout(0.4)
+        s.connect(("127.0.0.1", port))
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
+def zoomcam_boot():
+    """看板起来后把 ZoomCam 拉起（它自带单实例锁，重复启动会自己退出）"""
+    if not os.path.exists(ZOOMCAM_PY):
+        return
+    for delay in (4, 15):
+        time.sleep(delay)
+        if _port_alive(ZOOMCAM_LOCK):
+            return
+        try:
+            # 0x08000000 CREATE_NO_WINDOW | 0x00000008 DETACHED_PROCESS
+            subprocess.Popen([sys.executable, ZOOMCAM_PY],
+                             creationflags=0x08000000 | 0x00000008,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             close_fds=True)
+            print("  ZoomCam 已随看板启动（虚拟摄像头数据源）")
+        except Exception as e:
+            print("  ZoomCam 启动失败:", e)
+
+
+# ------------------------------------------------ 健康状态（给状态页最右栏用）
+MIC_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mic")
+MIC_STATUS = os.path.join(MIC_DIR, "mic.status.json")
+
+
+def health_snapshot():
+    """摄像头 / 麦克风 / 链路 三个状态，一次给全。
+
+    麦克风优先读进程内 mic_bridge 的实时状态（手机 MicService 推过来的），
+    它不在跑的时候再退回去看 mic/mic.status.json —— 这样以后哪怕换成外部脚本
+    写这个文件（比如接别的音源），看板也能亮。
+    """
+    st = cam_bridge.status()
+    link = netinfo.link_of(st.get("client", ""))
+    n = netinfo.info()
+
+    mic = {"on": False, "device": "", "level": 0.0, "sink": ""}
+    try:
+        ms = mic_bridge.status()
+        if ms.get("on"):
+            mic["on"] = True
+            mic["device"] = ms.get("device") or "手机麦克风"
+            mic["level"] = float(ms.get("level") or 0)
+            mic["sink"] = ms.get("sink") or ""
+    except Exception:
+        pass
+
+    if not mic["on"]:
+        try:
+            if os.path.exists(MIC_STATUS):
+                with open(MIC_STATUS, "r", encoding="utf-8") as f:
+                    m = json.load(f)
+                if isinstance(m, dict):
+                    mic["device"] = str(m.get("device", "") or "")
+                    mic["level"] = float(m.get("level", 0) or 0)
+                    mic["sink"] = str(m.get("sink", "") or "")
+                    fresh = time.time() - float(m.get("ts", 0) or 0) < 8
+                    mic["on"] = bool(m.get("on")) and fresh
+        except Exception:
+            pass
+
+    return {
+        "cam": {"on": bool(st.get("on")), "link": link,
+                "fps": st.get("fps", 0), "client": st.get("client", ""),
+                "error": st.get("error", "")},
+        "mic": mic,
+        "net": {"usb": n["usb"], "wifi": n["wifi"]},
+    }
+
+
+# ---- v0.28：Pro 桥启动门控 -------------------------------------------------
+# 门控点在「拉起桥之前」，不是拉起之后再补一道判断：
+# cam_bridge / mic_bridge 一旦 start() 就会 bind 8868/8869 并拉起独立音频进程，
+# 之后再来拦就晚了。未授权（试用过期且没激活码）时这两个桥根本不启动。
+# 激活成功后 ensure_bridges() 会立刻补启动，用户不用重启电脑端。
+_BRIDGE_STARTED = {"camera": False, "mic": False}
+_BRIDGE_LOCK = threading.Lock()
+
+
+def ensure_bridges():
+    with _BRIDGE_LOCK:
+        if license_core.allowed("camera") and not _BRIDGE_STARTED["camera"]:
+            cam_bridge.start()
+            _BRIDGE_STARTED["camera"] = True
+        if license_core.allowed("mic") and not _BRIDGE_STARTED["mic"]:
+            mic_bridge.start()
+            _BRIDGE_STARTED["mic"] = True
+
+
+def license_guard():
+    """20 秒巡检：激活后自动补起桥；授权中途失效时由桥内部自己的检查收口。"""
+    while True:
+        time.sleep(20)
+        try:
+            ensure_bridges()
+        except Exception:
+            pass
+
+
+def _activate_code(code, rebind=False):
+    """统一激活入口（POST /api/license/activate 与 GET /license/redeem 共用）。
+
+    v0.32 三种串分流（对齐发码服务真实契约）：
+      voucher  付款成功页带来的兑换凭证（随机串）→ 在线换回 license → 再验签
+      license  服务器签发的 `b64u(payload).b64u(sig)` → 本地验签 + 比对设备指纹
+      ad3      本地签名码（v0.28 自用/测试）→ 本地验签，不联网
+    换绑一律走服务器（一码一机的账在服务端）。
+    """
+    code = str(code or "").strip()
+    if not code:
+        return {"ok": False, "code": "empty"}
+    kind = license_core.detect_kind(code)
+    if kind == "voucher":
+        got = license_core.redeem_voucher(code)
+        if not got.get("ok"):
+            err = got.get("error") or "online_failed"
+            # v0.36：以前不管什么失败都说「检查网络」，凭证已用过会被误导。
+            # 跟交接页共用同一张人话表，中文/英文一起走。
+            return {"ok": False, "code": err,
+                    "msg": _redeem_reason(err, current_locale() != "en")}
+        code = got["license"]
+        kind = "license"
+    try:
+        claims = license_core.verify_any(code)
+    except license_core.LicenseError as e:
+        return {"ok": False, "code": e.code, "msg": e.msg}
+    if rebind and kind == "license":
+        r = license_core.online_redeem(code, license_core.fingerprint(), rebind=True)
+        if not r.get("ok"):
+            return {"ok": False, "code": r.get("error") or "online_failed",
+                    "msg": "换绑失败，请检查网络或联系客服"}
+        newer = (r.get("raw") or {}).get("license")
+        if newer:                      # 服务器可能回一张新指纹的 license
+            code = str(newer).strip()
+            try:
+                claims = license_core.verify_any(code)
+            except license_core.LicenseError as e:
+                return {"ok": False, "code": e.code, "msg": e.msg}
+    try:
+        st = license_core.activate(code, rebind=rebind, online_ok=True, claims=claims)
+    except license_core.LicenseError as e:
+        return {"ok": False, "code": e.code, "msg": e.msg}
+    ensure_bridges()        # 激活成功立刻补起桥，不用重启电脑端
+    return {"ok": True, "status": st, "kind": kind,
+            "online_mode": "online" if license_core.ACTIVATION_URL else "local"}
+
+
+# v0.31：交接页是付完钱才看到的页面，不能把 `bad_code` 这种内部错误码直接甩给客户。
+# 这里把码归成人话，原始码留在下一行小字里，客服排查时还能用。
+_REDEEM_REASONS = {
+    "empty":         ("没有拿到激活码", "No activation code"),
+    "bad_code":      ("激活码无效，请核对是否复制完整", "Invalid code, check it was copied fully"),
+    "bad_ver":       ("激活码版本不支持，请更新电脑端", "Unsupported code version, update the PC app"),
+    "bad_sig":       ("激活码无效或被篡改", "Invalid or tampered code"),
+    "bad_body":      ("激活码无效", "Invalid code"),
+    "bad_iat":       ("激活码签发时间异常，请检查电脑时间", "Code timestamp invalid, check your clock"),
+    "bad_fp":        ("设备码异常，请重启电脑端后重试", "Device id error, restart the PC app"),
+    "fp_mismatch":   ("这个码已绑定另一台电脑", "This code is bound to another PC"),
+    "already_bound": ("这个码已绑定另一台电脑", "This code is bound to another PC"),
+    "quota_exceeded":("本月换绑次数已用完", "Monthly rebind limit reached"),
+    "bad token":     ("兑换凭证无效或已过期，请联系客服", "Voucher invalid or expired, contact support"),
+    "invalid_token": ("兑换凭证无效或已过期，请联系客服", "Voucher invalid or expired, contact support"),
+    "no_license":    ("服务器没有返回激活码，请联系客服", "Server returned no license, contact support"),
+    "offline":       ("激活需要联网校验一次，请检查网络", "Activation needs one online check, check network"),
+    "online_failed": ("联网校验失败，请稍后重试或联系客服", "Online check failed, retry or contact support"),
+    # v0.36：发码服务 409 的原文是 "token already used"（客户刷新成功页必遇）。
+    # 精确键 + 归一化键都留一份，服务端换成下划线/大写也不会掉回「激活未完成」。
+    "token already used": ("这枚兑换凭证已经用过了，换电脑请联系客服重新发码",
+                           "This voucher was already used. Contact support for a new code"),
+    "token_already_used": ("这枚兑换凭证已经用过了，换电脑请联系客服重新发码",
+                           "This voucher was already used. Contact support for a new code"),
+    "already_used":       ("这枚兑换凭证已经用过了，换电脑请联系客服重新发码",
+                           "This voucher was already used. Contact support for a new code"),
+    "http_409":           ("这枚兑换凭证已经用过了，换电脑请联系客服重新发码",
+                           "This voucher was already used. Contact support for a new code"),
+    "bad_token":          ("兑换凭证无效或已过期，请联系客服", "Voucher invalid or expired, contact support"),
+}
+
+
+def _redeem_reason(code, zh=True):
+    raw = str(code or "")
+    pair = _REDEEM_REASONS.get(raw)
+    if not pair:
+        # v0.36：错误码大小写 / 空格 / 下划线不统一时再查一次归一化形式
+        pair = _REDEEM_REASONS.get(raw.strip().lower().replace(" ", "_"))
+    if pair:
+        return pair[0] if zh else pair[1]
+    return ("激活未完成" if zh else "Activation failed")
+
+
+def main():
+    _maybe_daemonize()
+    global SYSINFO
+    SYSINFO = collect_sysinfo()
+    threading.Thread(target=loop_cpu, daemon=True).start()   # v0.27：CPU 独立 1s 采样
+    import autoinstall       # v0.27：只用包内 adb 自动装手机端，不要求用户预装环境
+    threading.Thread(target=autoinstall.loop, daemon=True).start()
+    threading.Thread(target=loop_collect, daemon=True).start()
+    threading.Thread(target=phone_loop, daemon=True).start()
+    threading.Thread(target=discover_loop, daemon=True).start()
+    # v0.28：改成授权门控后的启动；未激活且试用过期时两个桥都不拉起。
+    ensure_bridges()
+    threading.Thread(target=license_guard, daemon=True).start()
+    threading.Thread(target=zoomcam_boot, daemon=True).start()
+    hermes_l0.start(append_event, LOG_DIR)   # v0.07：HERMES 只读轮询（事件 + 用量）
+    claude_l0.start(append_event, LOG_DIR)   # v0.15：Claude Code 只读轮询（事件）
+
+    srv = None
+    for _ in range(20):          # 最多等 10 秒（开机自启和手动双击撞一起时）
+        try:
+            srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+            srv.daemon_threads = True  # 客户端断开不阻塞关停
+            break
+        except OSError:
+            srv = None
+            time.sleep(0.5)
+    if srv is None:
+        # 开机自启和手动启动撞一起时，后启动的这个安静退出
+        print(f"端口 {PORT} 已被占用，看板应该已经在运行了")
+        return
+
+    print("=" * 62)
+    print("  AGENT 控制台已启动")
+    print("=" * 62)
+    ips = local_ips()
+    print("  手机浏览器打开这个地址（带 token，只需打开一次）:")
+    for name, ip in ips:
+        print(f"    http://{ip}:{PORT}/?k={TOKEN}     [{name}]")
+    if not ips:
+        print("    (没找到局域网地址，检查一下网络连接)")
+    print()
+    print(f"  白名单应用: {', '.join(a['name'] for a in APPS)}")
+    print("  按 Ctrl+C 停止")
+    print("=" * 62)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止")
+
+
+if __name__ == "__main__":
+    main()
