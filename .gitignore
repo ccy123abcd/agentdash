@@ -29,3 +29,7 @@ apk/build/
 apk/dist/
 *.apk
 VBCABLE_Driver_Pack45.zip
+
+# v1.00：运行态产物（更不该进仓库 —— mic-last.wav 是麦克风录音本体）
+/mic/
+dashboard/icons/cache/

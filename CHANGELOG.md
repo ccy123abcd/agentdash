@@ -1,6 +1,7 @@
 # 版本记录
 
 > 规则：每完成一次确认过的改动，版本号 **+0.01**；从 **v0.01** 起算。
+> **v1.00（2026-11-19）起为单线正式版**，不再有 F 后缀，之后按 v1.01 / v1.02 递增。
 > 原则：只做增量新增，原有内容保持不动；每次改动提交后打同名 tag，并推送到本地备份仓库。
 
 ## v0.01 · 2026-11-06
@@ -62,3 +63,44 @@
 ## v0.49F → v0.52 · 2026-11-19
 
 - feat(single-line): 自用版退役，唯一源码 agentdash；版本取消 F 后缀，release.py 支持 --version
+
+## v0.52 → v1.00 · 2026-11-19
+
+**v1.00 = 第一个正式版。** 自用版退役，全项目单线；此后所有维护与改动都只在 v1.x 上进行。
+
+### 单线合并
+- 唯一源码仓库 `E:/Projects/agentdash`；老仓库 `E:/Projects/agent-dashboard` **冻结归档、不删**，
+  仅作回退参考（旧桌面快捷方式与坏掉的 `.lnk` 备份在它的 `backup/` 里）。
+- 版本线统一，**取消 F 后缀**，从 v1.00 起连续递增；`tools/release.py --version vX.YZ` 可显式指定。
+- 本机自启三项（`HKCU\...\Run` 的 AgentDash / ZoomCam / AgentDashWatchdog）与桌面入口全部改指本仓库。
+- 授权随机器走：设备码 `E965173FFED4C3561256F059640AEE04`，迁入本仓库后
+  `state=activated / pro=true / 四项全开`，无需重新发码。
+
+### 稳定性修复（同机双版本踩出来的）
+- 看门狗 `find_server_pids()` 只认本项目 `server.py`，不再把另一份安装算成「劈裂」后互杀
+  —— 这是产品版每 ~20 秒重启一轮的根因。
+- `mic_worker` 互斥量改为 `Global\AgentMicWorker-<PORT>`，两份安装不再抢同一把锁
+  （旧症状：8869 在监听、麦克风进程却起不来）。
+- 托盘 `_spawn()` 把 server 输出落盘 `logs/server.err`；`tray_v2.py` 未捕获异常写 `logs/tray-crash.log`
+  —— pythonw 会把 traceback 全吃掉，以前完全无从查起。
+
+### 打包
+- `sweep_staging()` 打包前**整目录清空** `dist/AgentDash-PC/logs/`。v0.48F 因为只按
+  `.log/.pid/.tmp/.bak` 后缀扫，把 `usage.jsonl` / `usage.state.json` / `server.err` /
+  `autoinstall*.json` 原样打进了交付包（含启动记录与请求路径）——该 zip 已作废，不再外发。
+- `logs/` 加入 `.gitignore`。
+
+### 文档
+- `README.md` 按 v1.00 现状重写：单线策略、启动方式、端口与单实例锁表、授权模型、
+  以及实际踩过的六个坑（快捷方式、重启循环、互斥量、待机、授权锁、Win11 托盘）。
+- `RELEASE.md` 顶部加「2026-11-19 起单线」段，第一节第 2 条「两库互不覆盖」标注废止。
+- 新增 `tools/mklnk.py`：不依赖 COM 生成快捷方式（本机 COM 被安全策略拦）。
+
+### 验收（本机真机：Pixel 3 XL / 8AEY0JPP7）
+- 服务：8865 / 8869 / 8868 全部监听，`/api/ping` 返回 200。
+- 授权：`activated`、`pro=true`、`mic/camera/tts/spirit-pet` 全开、`bound_this_device=true`、换绑余量 2。
+- 手机麦克风：`755 kbps`、`sink_ok=true`、`link=usb`、设备「手机麦克风 48000Hz/16bit」。
+- 手机摄像头：`640×360`、`10.0 fps`、`181 kbps`；PC 端 `/api/cam/frame.jpg` 取帧 **17,876 B**，
+  画面为真实室内场景（吊灯 / 百叶窗 / 人物），非占位图。
+- 分发包：`AgentDash-PC-v1.00.zip`（47.9 MB），包内 APK 53,734 B、logs 残留 0、
+  无授权态与私钥、token 为空、端口 8865、中英说明书齐全。
