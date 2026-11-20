@@ -145,8 +145,19 @@ def ensure_usb_tether(force=False):
     try:
         devs = _run(["devices"], 10)
     except Exception:
-        return
+        devs = ""
     if "\tdevice" not in devs:
+        # v1.02：adb 通道不通（开机后 USB 调试授权掉了、daemon 没起、或
+        # 手机只开 RNDIS 没给 adb）。这时不能用 adb 下发命令，但也不能当成
+        # "USB 共享没开" 去瞎折腾。看 Windows 侧 RNDIS 网卡：已经拿到 IP
+        # 就说明共享是开的，直接返回；手机端有自发现，会自己找到新网段。
+        try:
+            import netinfo
+            if netinfo.info(force=True).get("usb"):
+                log.info("adb offline but Windows RNDIS has IP -> tether already ON, skip")
+                return
+        except Exception:
+            pass
         return                      # 没有 USB 设备，别动
     try:
         ip = _run(["shell", "ip -4 addr show rndis0 2>/dev/null | grep inet"], 10)

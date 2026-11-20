@@ -265,6 +265,10 @@ A: "Restart Service" ONLY restarts the PC dashboard service on port
     retry every 20 s. Practically no drain.
   * PC comes back (USB tether, WiFi reconnect, or the PC poking the
     phone) -> back to streaming within seconds.
+  * v1.02: Android renumbers the USB tether subnet on every connect.
+    The phone now re-discovers the PC by broadcast when it wakes up,
+    returns to the foreground, or fails to connect a few times in
+    standby - so a changed IP heals itself with no action from you.
   * The notification reads either "streaming to PC" or "standby -
     not recording", so you always know which state it is in.
   * To stop it completely: tap "Stop microphone" in the notification,
@@ -548,6 +552,9 @@ AgentDash 是「电脑端 + 手机端」一套两件，只装任意一件都用�
   * 电脑不在线（关机 / 休眠 / 关掉看板）→ 自动进待机：
     停止录音、放掉唤醒锁，只保留每 20 秒一次「试连」，基本不耗电。
   * 电脑回来（插 USB 共享 / WiFi 重连 / 电脑端主动唤起）→ 几秒内自动恢复。
+  * v1.02：Android 每次开 USB 共享都会换一个网段。现在手机在点亮屏幕、
+    回到前台、或待机连续几次连不上时，会自己广播重新找电脑，
+    IP 变了也能自动接上，不用你去设置里开共享或重装 APP。
   * 通知栏分两态：「手机麦克风正在推给电脑」/「手机麦克风待机中 ·
     不录音不耗电」，一眼看出现在到底在不在录。
   * 想彻底停掉：点通知栏「停止麦克风」，或在看板设置页关掉「麦克风自动开启」。

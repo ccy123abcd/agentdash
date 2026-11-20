@@ -1063,6 +1063,15 @@ public class MainActivity extends Activity {
                     retrying = false;
                     offlineShown = false;
                     load();
+                    // v1.02：discover 拿到新 IP 后同步给正在跑（含省电待机）的麦克风。
+                    // 以前只有开机那次 preferUsbAsync() 会推，网络恢复走 discover()
+                    // 时 mic 仍拿旧 IP 撞墙；RNDIS 每次开共享都换网段，就一直连不回来。
+                    // 地址没变则不重启，避免每次广播都把推流掐断重连。
+                    if (!ip.equals(micHost)) {
+                        micHost = ip;
+                        if ((MicService.running || MicService.standby)
+                                && micAutoStartEnabled()) startMicService();
+                    }
                 }
             });
         } else {
@@ -1181,6 +1190,10 @@ public class MainActivity extends Activity {
         hideSystemUi();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         pumpQueue();
+        // v1.02：回到前台就主动重发现一次。开机后 RNDIS 网段漂移、电脑晚开机
+        // 等场景，用户点亮手机即触发，不必等页面轮询失败或 20 秒待机兜底。
+        // 走后台线程，不阻塞 UI；discovering 标志会挡住重复发现。
+        if (!discovering) reconnectAsync();
     }
 
     @Override

@@ -23,10 +23,16 @@ import android.os.Process;
 import android.util.Log;
 
 import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -52,6 +58,12 @@ public class MicService extends Service {
     public static final String EXTRA_HOST = "host";
     /** 可选：指定采集源，0=自动（默认走下面的优先级） */
     public static final String EXTRA_SRC = "src";
+
+    /** v1.02：待机连不上时自己广播找电脑（不依赖 Activity / adb）。
+     *  RNDIS 每次共享都换网段，旧 IP 会失效；发现新地址就并进 hosts。 */
+    private static final int DISCOVER_PORT = 8866;
+    private static final byte[] DISCOVER_REQ = "AGENTDASH?".getBytes();
+    private static final int STANDBY_FAIL_BEFORE_DISCOVER = 2;   // 连续 2 次失败(约40s)就重发现
 
     public static final int PORT = 8869;
 
@@ -105,6 +117,8 @@ public class MicService extends Service {
     private volatile boolean linked = false;
     /** 网络变化 / 被电脑端 adb 唤起时置 true，让待机循环立刻重连，不等 20 秒 */
     private volatile boolean retryNow = false;
+    /** v1.02：待机连续失败计数，攒够就触发一次自身 UDP 发现 */
+    private int standbyFails = 0;
     /** 前台通知是否已经起过（重复 onStartCommand 时不要反复 startForeground） */
     private boolean fgStarted = false;
     private ConnectivityManager.NetworkCallback netCb;
@@ -597,8 +611,16 @@ public class MicService extends Service {
                         markLinked(true);
                         backoffMs = 0;
                         nextRetryAt = 0;
+                        standbyFails = 0;
                     } else {
                         nextRetryAt = System.currentTimeMillis() + STANDBY_RETRY_MS;
+                        // v1.02：连续几次连不上 → 电脑 IP 可能变了（RNDIS 网段漂移 /
+                        // 电脑换 WiFi）。自己 UDP 广播找一次，找到就把新 IP 并进 hosts，
+                        // 下一轮就能连上。不依赖 Activity 在前台，锁屏后台也能自愈。
+                        if (++standbyFails >= STANDBY_FAIL_BEFORE_DISCOVER) {
+                            standbyFails = 0;
+                            discoverAndAddHost();
+                        }
                     }
                     continue;
                 }
@@ -671,6 +693,78 @@ public class MicService extends Service {
         b[off + 1] = (byte) (v >>> 16);
         b[off + 2] = (byte) (v >>> 8);
         b[off + 3] = (byte) v;
+    }
+
+    /** v1.02：待机自愈——UDP 广播问电脑在哪，拿到新地址就并进 hosts 最前面。
+     *  电脑端 server.py 的 discover_loop() 收到 "AGENTDASH?" 会回 "AGENTDASH!ip:8865"。
+     *  全程只读一次网络，不持锁、不碰常亮；广播 2 秒超时就放弃，开销可忽略。 */
+    private void discoverAndAddHost() {
+        DatagramSocket sock = null;
+        try {
+            sock = new DatagramSocket();
+            sock.setBroadcast(true);
+            sock.setSoTimeout(600);
+            byte[] buf = new byte[256];
+            long deadline = System.currentTimeMillis() + 2000;
+            String found = null;
+            while (System.currentTimeMillis() < deadline && found == null) {
+                sendProbe(sock, DISCOVER_REQ, "255.255.255.255");
+                // 每个网卡所在子网也广播一遍：WiFi 断了只剩 USB、或反之，都能覆盖
+                Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+                while (ifs != null && ifs.hasMoreElements()) {
+                    NetworkInterface ni = ifs.nextElement();
+                    if (!ni.isUp() || ni.isLoopback()) continue;
+                    Enumeration<InetAddress> as = ni.getInetAddresses();
+                    while (as.hasMoreElements()) {
+                        InetAddress a = as.nextElement();
+                        if (a instanceof Inet4Address) {
+                            String ip = a.getHostAddress();
+                            int d = ip.lastIndexOf('.');
+                            if (d > 0) sendProbe(sock, DISCOVER_REQ, ip.substring(0, d) + ".255");
+                        }
+                    }
+                }
+                long roundEnd = Math.min(deadline, System.currentTimeMillis() + 600);
+                while (System.currentTimeMillis() < roundEnd) {
+                    DatagramPacket r = new DatagramPacket(buf, buf.length);
+                    try {
+                        sock.receive(r);
+                    } catch (Exception te) {
+                        break;
+                    }
+                    String resp = new String(r.getData(), 0, r.getLength()).trim();
+                    if (resp.startsWith("AGENTDASH!")) {
+                        found = resp.substring(10).trim();
+                        break;
+                    }
+                }
+            }
+            if (found != null) {
+                int colon = found.indexOf(':');
+                String ip = colon > 0 ? found.substring(0, colon) : found;
+                if (ip.length() > 0 && !ip.equals("127.0.0.1")) addHost(ip);
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (sock != null) sock.close();
+        }
+    }
+
+    private void sendProbe(DatagramSocket sock, byte[] msg, String host) {
+        try {
+            sock.send(new DatagramPacket(msg, msg.length, InetAddress.getByName(host), DISCOVER_PORT));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 把新发现的地址插到 hosts 最前，下次重试优先用它；已有的不重复加 */
+    private void addHost(String ip) {
+        for (String h : hosts) if (h.equals(ip)) return;
+        String[] nh = new String[hosts.length + 1];
+        nh[0] = ip;
+        System.arraycopy(hosts, 0, nh, 1, hosts.length);
+        hosts = nh;
+        hostIdx = 0;
     }
 
     private boolean ensureSocket() {
