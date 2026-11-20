@@ -582,4 +582,20 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # v0.47F：pythonw 没有控制台，托盘一旦崩在 main() 里就什么都看不到
+    # （双击后"什么都没发生"就是这个）。任何未捕获异常都落盘 logs/tray-crash.log。
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        try:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            with open(os.path.join(LOG_DIR, "tray-crash.log"), "a",
+                      encoding="utf-8") as _f:
+                _f.write("\n===== %s =====\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+                _f.write(traceback.format_exc())
+        except Exception:
+            pass
+        raise

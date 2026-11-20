@@ -5,6 +5,7 @@ __pycache__/
 venv/
 
 # Logs & temp
+logs/
 *.log
 *.tmp
 .DS_Store

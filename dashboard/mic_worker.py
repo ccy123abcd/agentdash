@@ -17,18 +17,21 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 # ---- 单实例保证 ----
-# Windows 的 SO_REUSEADDR 允许两个进程同时 bind 8869，光靠端口判断挡不住重复实例。
+# Windows 的 SO_REUSEADDR 允许两个进程同时 bind 端口，光靠端口判断挡不住重复实例。
 # 两个实例会同时打开虚拟声卡，声音变成双份、缓冲互相打架。用命名互斥量最可靠。
-if os.name == "nt":
-    import ctypes
-    _k32 = ctypes.windll.kernel32
-    _h = _k32.CreateMutexW(None, False, "Global\\AgentMicWorker")
-    if _k32.GetLastError() == 183:        # ERROR_ALREADY_EXISTS
-        sys.exit(0)
-
+# v0.48F：互斥量名带上端口。以前叫死的 "Global\AgentMicWorker"，同机装两个版本
+# （自用版 8769 / 产品版 8869）时，先起的那个会把另一个永久挡在门外 ——
+# 后起的 worker 一启动就 sys.exit(0)，表现成「桥在监听、麦克风进程就是不起来」。
 os.environ["AGENTMIC_STANDALONE"] = "1"
 
 import mic_bridge      # noqa: E402  （必须先设好环境变量再导入）
+
+if os.name == "nt":
+    import ctypes
+    _k32 = ctypes.windll.kernel32
+    _h = _k32.CreateMutexW(None, False, "Global\\AgentMicWorker-%d" % mic_bridge.PORT)
+    if _k32.GetLastError() == 183:        # ERROR_ALREADY_EXISTS
+        sys.exit(0)
 
 if __name__ == "__main__":
     # ---- v0.28：Pro 门控在「独立音频进程启动之前」--------------------------

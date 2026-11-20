@@ -253,10 +253,18 @@ class Server(object):
         self.breakaway = True      # 父进程在受限作业里时 BREAKAWAY 会被拒，失败一次就记住
 
     def _spawn(self, flags):
+        # v0.47F：pythonw + DEVNULL 会把 server 的 traceback 全吃掉，
+        # 服务反复重启时完全无从查起。改成落盘 logs/server.err（追加）。
+        errf = subprocess.DEVNULL
+        try:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            errf = open(os.path.join(LOG_DIR, "server.err"), "ab", buffering=0)
+        except Exception:
+            errf = subprocess.DEVNULL
         return subprocess.Popen(
             [PYW, SERVER], cwd=DASH,
             creationflags=flags,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=errf, stderr=errf,
             close_fds=True)
 
     def start(self):

@@ -67,12 +67,19 @@ def find_server_pids():
         import psutil
     except Exception:
         return pids
+    # v0.48F：只认本项目的 server.py。以前只匹配 "server.py" 字样，同一台机器上
+    # 装了第二个版本（自用版 8765 / 产品版 8865）时，会把另一版的服务也算进来，
+    # is_split() 判定「劈裂」后 kill_server() 把两边一起杀掉 —— 20 秒一轮无限重启。
+    here = os.path.normcase(os.path.dirname(os.path.abspath(SERVER)))
     for p in psutil.process_iter(["pid", "cmdline", "name"]):
         try:
             cl = " ".join(p.info.get("cmdline") or [])
             name = (p.info.get("name") or "").lower()
-            if ("server.py" in cl) and ("python" in name):
-                pids.append(p.info["pid"])
+            if ("server.py" not in cl) or ("python" not in name):
+                continue
+            if here not in os.path.normcase(cl):
+                continue
+            pids.append(p.info["pid"])
         except Exception:
             pass
     return pids
