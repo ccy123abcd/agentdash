@@ -56,11 +56,13 @@ def latest_tag():
 
 
 def next_version(tag):
-    # 产品版 v0.46 起用 vX.YZF（FORMAL）后缀区分正式线；兼容无后缀的旧 tag。
+    # v0.46 起曾用 vX.YZF（FORMAL）后缀区分正式线；v0.52 起取消后缀 ——
+    # 自用版已退役，全项目只剩这一条版本线，不再需要 F 标记。
+    # 兼容旧 tag（带不带后缀都能推下一版）。
     m = re.match(r"v(\d+)\.(\d+)([A-Z]?)$", tag or "")
     if not m:
         sys.exit("最新 tag 不是 vX.YZ 或 vX.YZF 形式（当前 %r），先手工确认版本号" % tag)
-    return "v%s.%02d%s" % (m.group(1), int(m.group(2)) + 1, m.group(3))
+    return "v%s.%02d" % (m.group(1), int(m.group(2)) + 1)
 
 
 def dirty_files():
@@ -78,10 +80,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--msg", help="这次改动的描述（会拼成 [vX.YZ] <msg>）")
     ap.add_argument("--no-push", action="store_true", help="只提交打 tag，不推裸仓库")
+    # v0.52：合并成单线时要从 v0.49F 直接跳到 v0.52（避开自用线已用过的 v0.50/v0.51），
+    # 自动 +0.01 推不出来，所以给一个显式覆盖；平时不用传。
+    ap.add_argument("--version", help="显式指定版本号（如 v0.52），不给则按上一 tag +0.01")
     a = ap.parse_args()
 
     tag = latest_tag()
-    ver = next_version(tag)
+    ver = a.version or next_version(tag)
+    if a.version:
+        if not re.match(r"^v\d+\.\d+$", ver):
+            sys.exit("--version 要写成 vX.YZ（不带后缀），收到 %r" % ver)
+        if tag and ver == tag:
+            sys.exit("--version 与上一 tag 相同（%s），不能原地重发" % tag)
     files = dirty_files()
     real = [f for f in files if f not in RUNTIME]
     print("仓库     :", ROOT)

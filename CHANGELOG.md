@@ -58,3 +58,7 @@
 ## v0.48F → v0.49F · 2026-11-19
 
 - fix(package): 打包前整目录清空 logs/，v0.48F 包内混入 usage.jsonl/server.err 等运行态日志
+
+## v0.49F → v0.52 · 2026-11-19
+
+- feat(single-line): 自用版退役，唯一源码 agentdash；版本取消 F 后缀，release.py 支持 --version
