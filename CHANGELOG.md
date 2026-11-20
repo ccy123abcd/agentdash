@@ -54,3 +54,7 @@
 ## v0.47F → v0.48F · 2026-11-19
 
 - fix(coexist): 看门狗只认本项目 server.py，mic_worker 互斥量带端口，两版可同机并存；托盘错误日志落盘；logs/ 忽略
+
+## v0.48F → v0.49F · 2026-11-19
+
+- fix(package): 打包前整目录清空 logs/，v0.48F 包内混入 usage.jsonl/server.err 等运行态日志

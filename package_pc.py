@@ -747,6 +747,17 @@ def sweep_staging():
     也不用 rmtree（保留「只覆盖不删除」的增量构建方式）。
     """
     removed = []
+    # v0.49F：logs/ 是纯运行态，整目录清空（不再只按后缀扫）。v0.48F 打包时
+    # dist 里的服务真跑过，usage.jsonl / usage.state.json / server.err /
+    # autoinstall*.json / setup_hint.json 全都不匹配 .log/.pid 后缀，被原样
+    # 带进了交付包 —— usage.jsonl 里含启动记录与请求路径，绝不能外发。
+    logs_dir = os.path.join(OUT, "logs")
+    if os.path.isdir(logs_dir):
+        for fn in sorted(os.listdir(logs_dir)):
+            p = os.path.join(logs_dir, fn)
+            if os.path.isfile(p):
+                os.remove(p)
+                removed.append("logs/" + fn)
     for base, _dirs, files in os.walk(OUT):
         for fn in files:
             low = fn.lower()
