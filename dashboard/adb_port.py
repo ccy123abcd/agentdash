@@ -22,11 +22,53 @@ os.environ，subprocess.run 默认继承，所以现有 adb 调用一行都不�
 看门狗 / 服务（最省事是重启电脑），只点「重启服务」只覆盖 8865。
 """
 import os
+import subprocess
 
 PORT = "15037"
 
 # 强制覆盖：外部若残留 5037 也以这里为准，保证各进程连的是同一个 daemon。
 os.environ["ANDROID_ADB_SERVER_PORT"] = PORT
+
+
+def _detect_serial():
+    """v0.47：挑出唯一的物理机序列号，排除 emulator-*。
+
+    本机曾同时挂着 Hermes 的 emulator-5582，导致所有 adb 命令报
+    `more than one device/emulator`：托盘跳 USB 设置页失败、看门狗下
+    RNDIS 失败。这里在 import 时探测一次，选中物理机写进 ANDROID_SERIAL，
+    之后所有 `[ADB, ...]` 调用自动锁定它，不用改每个调用点。
+    真机离线时返回 None（不写环境变量），保持原样不猜测。
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    adb = os.path.join(os.path.dirname(here), "platform-tools", "adb.exe")
+    if not os.path.exists(adb):
+        return None
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        out = subprocess.run([adb, "devices"], capture_output=True, timeout=8,
+                             creationflags=flags).stdout.decode("utf-8", "ignore")
+    except Exception:
+        return None
+    serials = []
+    for line in out.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device" and not parts[0].startswith("emulator-"):
+            serials.append(parts[0])
+    # 只有唯一一台物理机才锁定；多于一台时不敢猜，交给用户
+    return serials[0] if len(serials) == 1 else None
+
+
+_serial = _detect_serial()
+if _serial:
+    os.environ["ANDROID_SERIAL"] = _serial
+
+# 显式调用时也可带上，给需要精确指定设备的调用点备用。
+def adb_cmd(adb_path, *args):
+    """返回完整 adb 命令；有物理机时插入 -s，避免模拟器抢命令。"""
+    cmd = [adb_path]
+    if _serial:
+        cmd += ["-s", _serial]
+    return cmd + list(args)
 
 
 def adb_env():

@@ -33,7 +33,6 @@ def detect_version():
         tag = subprocess.check_output(
             ["git", "describe", "--tags", "--abbrev=0"], cwd=ROOT,
             stderr=subprocess.DEVNULL).decode("utf-8", "ignore").strip()
-        # 产品版 v0.46F 起带 FORMAL 后缀；兼容自用版的 vX.YZ。
         if re.match(r"^v\d+\.\d+[A-Z]?$", tag):
             return tag
     except Exception:
@@ -254,6 +253,27 @@ A: "Restart Service" ONLY restarts the PC dashboard service on port
    USB network, restarting the service will not help.
 
 ------------------------------------------------------------
+4b. POWER SAVING (phone battery) - since v0.49
+------------------------------------------------------------
+  The mic is by far the biggest drain (audio capture measured at 97%
+  of the phone's power use). The phone app now records only when the
+  PC actually wants audio:
+
+  * PC online  -> records and holds a wake lock; screen off is fine.
+  * PC offline (shut down / asleep / dashboard closed) -> automatic
+    standby: recording stops, wake lock released, only one connection
+    retry every 20 s. Practically no drain.
+  * PC comes back (USB tether, WiFi reconnect, or the PC poking the
+    phone) -> back to streaming within seconds.
+  * The notification reads either "streaming to PC" or "standby -
+    not recording", so you always know which state it is in.
+  * To stop it completely: tap "Stop microphone" in the notification,
+    or turn off "mic auto start" in the dashboard settings.
+
+  Overnight, with the laptop unplugged and the phone not charging,
+  the phone now barely loses any battery.
+
+------------------------------------------------------------
 5. TROUBLESHOOTING
 ------------------------------------------------------------
   Phone app says "One more step: install the PC app": only the phone
@@ -468,6 +488,18 @@ AgentDash 是「电脑端 + 手机端」一套两件，只装任意一件都用�
      不重启 adb、不重新配对手机**。服务卡住 / 改完 apps.json 时点它有用，
      约 2 秒回来，手机 APP 会自动重连。如果断在 USB 网络这一层，
      重启服务不会有任何帮助。
+
+【省电：电脑不在线时自动待机（v0.49 起）】
+  麦克风是最耗电的一块（实测音频采集占手机耗电 97%）。现在按「电脑要才录」跑：
+  * 电脑在线 → 才开录音，同时持唤醒锁，锁屏 / 熄屏照样推流。
+  * 电脑不在线（关机 / 休眠 / 关掉看板）→ 自动进待机：
+    停止录音、放掉唤醒锁，只保留每 20 秒一次「试连」，基本不耗电。
+  * 电脑回来（插 USB 共享 / WiFi 重连 / 电脑端主动唤起）→ 几秒内自动恢复。
+  * 通知栏分两态：「手机麦克风正在推给电脑」/「手机麦克风待机中 ·
+    不录音不耗电」，一眼看出现在到底在不在录。
+  * 想彻底停掉：点通知栏「停止麦克风」，或在看板设置页关掉「麦克风自动开启」。
+
+  夜里笔记本断电休眠、手机不充电的场景，手机基本不掉电了。
 
 【配置与隐私】
   所有设置在手机看板的「设置」页里改，保存后写入 dashboard/apps.json。

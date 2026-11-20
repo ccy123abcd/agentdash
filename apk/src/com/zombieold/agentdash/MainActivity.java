@@ -2,8 +2,13 @@ package com.zombieold.agentdash;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -48,7 +53,7 @@ import java.util.Set;
  * 做五件事：
  *   1. 全屏沉浸（系统栏彻底隐藏，不留手势条区域）
  *   2. 锁横屏（清单里 screenOrientation=landscape）
- *   3. 插电常亮（FLAG_KEEP_SCREEN_ON）
+ *   3. 前台常亮（FLAG_KEEP_SCREEN_ON，退后台即清）
  *   4. 自动找电脑（UDP 广播，电脑换 IP 也不用重新打包）
  *   5. 连不上时显示提示页，不白屏
  */
@@ -60,7 +65,7 @@ public class MainActivity extends Activity {
     // 每机唯一的随机 token，手机连上 8865 后走 /api/pair 取一次，按电脑地址缓存。
     // 下面这枚只在「旧版电脑端（没有 /api/pair，返回 404）」时兜底；
     // v0.44+ 电脑端永远不用它鉴权，从 APK 里抠出来也连不上任何新机器。
-    private static final String LEGACY_TOKEN = "1f8bd8429991598a";
+    private static final String LEGACY_TOKEN = "91d22a6dd0c3bb22";
     private static final String KEY_TOKEN = "token_";
 
     private static final String PREF = "agentdash";
@@ -80,7 +85,7 @@ public class MainActivity extends Activity {
     private static final String KEY_MIC_AUTO = "mic_auto_start";
 
     /** 第一次装、还没记过地址时用这个。连不上会自动广播搜，所以写错也没关系 */
-    private static final String FALLBACK_IP = "192.168.1.1";
+    private static final String FALLBACK_IP = "192.168.1.103";
 
     /** USB 网络共享兜底：广播不通时直接 TCP 试这些地址（手机自己当网关，
      *  电脑一般从 Android 的 DHCP 拿到 10.194.163.168） */
@@ -200,6 +205,52 @@ public class MainActivity extends Activity {
                 autoStartMic();
             }
         }, 1200);
+
+        registerNetworkCallback();
+    }
+
+    // ---- v0.47：网络恢复立即重连 --------------------------------------------
+    // 电脑休眠 / 手机重启 / WiFi 重连后，网络接口要几十秒才起来。
+    // 原来只能等页面轮询失败（2s+）再 find，慢且偶尔卡死在旧地址。
+    // 这里在网络重新可用时直接强制重新发现，做到「两头开着就自动连」。
+    private ConnectivityManager.NetworkCallback netCb = null;
+
+    private void registerNetworkCallback() {
+        if (netCb != null) return;
+        try {
+            final ConnectivityManager cm =
+                    (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build();
+            netCb = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network n) {
+                    handler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            // 网络刚起来时 IP 未必立刻可 ping，稍等再重新发现
+                            discover();
+                        }
+                    }, 800);
+                }
+            };
+            cm.registerNetworkCallback(req, netCb);
+        } catch (Exception e) {
+            netCb = null;   // 老机型不支持就算了，页面轮询仍兜底
+        }
+    }
+
+    private void unregisterNetworkCallback() {
+        if (netCb == null) return;
+        try {
+            ConnectivityManager cm =
+                    (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm != null) cm.unregisterNetworkCallback(netCb);
+        } catch (Exception ignored) {
+        }
+        netCb = null;
     }
 
     // ---- v0.06：AI 事件 TTS 播报 --------------------------------------------
@@ -933,9 +984,10 @@ public class MainActivity extends Activity {
                         getSharedPreferences(PREF, MODE_PRIVATE)
                                 .edit().putString(KEY_IP, ip).apply();
                         load();
-                        // 麦克风已经在跑的话，让它改用新的（USB）地址
+                        // 麦克风在跑（含省电待机）的话，让它改用新的（USB）地址
                         micHost = ip;
-                        if (MicService.running && micAutoStartEnabled()) startMicService();
+                        if ((MicService.running || MicService.standby) && micAutoStartEnabled())
+                            startMicService();
                     }
                 });
             }
@@ -1137,6 +1189,10 @@ public class MainActivity extends Activity {
         // APP 退到后台 / 锁屏 / 划掉：立刻停播、清队列、放开麦克风，不补播。
         ttsForeground = false;
         clearSpeech();
+        // v0.47：常亮只属于「APP 显示期间」。退后台立即还清屏标志，
+        // 让手机回到系统默认的 30 秒自动变暗；麦克风 PARTIAL_WAKE_LOCK
+        // 仍持有，推流不受影响（这是设计特性，别一起关掉）。
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     /** 返回键不退出，改成刷新页面；想退出按 Home 或最近任务划掉 */
@@ -1154,6 +1210,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         ttsForeground = false;
         clearSpeech();
+        unregisterNetworkCallback();   // v0.47：注销网络监听，避免泄漏
         if (tts != null) {
             try {
                 tts.shutdown();

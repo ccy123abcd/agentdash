@@ -1979,8 +1979,36 @@ def _redeem_reason(code, zh=True):
     return ("激活未完成" if zh else "Activation failed")
 
 
+# v0.47：单实例独占锁端口。Windows 上 HTTPServer.allow_reuse_address=True
+# 与 UDP 的 SO_REUSEADDR 会让第二个 server.py 也绑上 8865/8866，
+# 实测休眠恢复后两个进程并存：TCP 落这个、UDP 落那个，看板时通时断。
+# 在启动任何线程之前抢独占端口，抢不到就静默退出，保证只有一个完整实例。
+INSTANCE_LOCK_PORT = 39002
+_INSTANCE_LOCK = None
+
+
+def acquire_instance_lock():
+    """抢进程独占锁；成功返回必须长期持有的 socket，失败返回 None。"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        # Windows 专有：禁止别的进程重复绑定，SO_REUSEADDR 的对立面。
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        s.bind(("127.0.0.1", INSTANCE_LOCK_PORT))
+        s.listen(1)
+        return s
+    except OSError:
+        s.close()
+        return None
+
+
 def main():
     _maybe_daemonize()
+    global _INSTANCE_LOCK
+    _INSTANCE_LOCK = acquire_instance_lock()
+    if _INSTANCE_LOCK is None:
+        print(f"已有看板实例在运行（独占锁端口 {INSTANCE_LOCK_PORT}），本次退出")
+        return
     global SYSINFO
     SYSINFO = collect_sysinfo()
     threading.Thread(target=loop_cpu, daemon=True).start()   # v0.27：CPU 独立 1s 采样

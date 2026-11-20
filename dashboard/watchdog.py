@@ -78,6 +78,21 @@ def find_server_pids():
     return pids
 
 
+def is_split():
+    """v0.47：检测「服务被劈成两半」——多个 server.py 进程并存。
+
+    Windows 上 SO_REUSEADDR 允许重复绑定，休眠恢复 / 托盘+看门狗同时拉起时
+    会起出两个进程：TCP 8865 在一个、UDP 8866 在另一个，HTTP 探测仍然 ok，
+    但手机广播找到的 IP 落到没有 UDP 监听的进程 -> 时通时断。
+    新 server.py 已有独占锁不会再裂；本函数负责清理历史上遗留的分裂态。
+    """
+    pids = find_server_pids()
+    if len(pids) > 1:
+        log.warning("server split detected: %d pids %s", len(pids), pids)
+        return True
+    return False
+
+
 def kill_server():
     pids = find_server_pids()
     if not pids:
@@ -278,10 +293,12 @@ def _release_lock():
 
 def once():
     ensure_usb_tether()          # 每次巡检顺带确保 USB 共享开着（手机在线且未开时）
-    if is_healthy():
+    split = is_split()           # v0.47：多个 server.py 并存 = 分裂态，必须清理
+    if not split and is_healthy():
         log.debug("server healthy, nothing to do")
         return "ok"
-    log.warning("server UNHEALTHY (not responding / not running) -> restart")
+    log.warning("server UNHEALTHY (%s) -> restart",
+                "split instances" if split else "not responding / not running")
     if not _acquire_lock():
         log.info("another watchdog instance is handling restart, skip")
         return "locked"

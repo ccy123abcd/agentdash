@@ -3,6 +3,7 @@ package com.zombieold.agentdash;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -13,6 +14,8 @@ import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.media.audiofx.AutomaticGainControl;
 import android.media.audiofx.NoiseSuppressor;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -67,6 +70,8 @@ public class MicService extends Service {
     public static volatile float level = 0f;
     /** 实际用上的采集源（7=VOICE_COMMUNICATION 1=MIC 6=VOICE_RECOGNITION） */
     public static volatile int audioSource = 0;
+    /** v0.49：待机中（服务活着，但没连上电脑，所以不录音、不持唤醒锁） */
+    public static volatile boolean standby = false;
 
     /** v0.06：TTS 播报期间的半双工门控。
      *  true 时采集循环继续读 AudioRecord（排空缓冲），但把上行 PCM 换成静音帧；
@@ -82,6 +87,8 @@ public class MicService extends Service {
     private static final int CH_NOTE = 0x0CA2;
     private static final int CONNECT_TIMEOUT_MS = 1200;
     private static final long REPREFER_MS = 60000L;
+    /** v0.49：待机时每 20 秒试连一次电脑（一次 connect 约 1.2 秒超时，开销可忽略） */
+    private static final long STANDBY_RETRY_MS = 20000L;
 
     private volatile String[] hosts = new String[0];
     private volatile int hostIdx = 0;
@@ -94,6 +101,13 @@ public class MicService extends Service {
     private volatile boolean wantRun = false;
     /** 0=自动选择；>0 时强制用这个 AudioSource */
     private volatile int wantSrc = 0;
+    /** v0.49：TCP 已经连上电脑 = 有人要音频。只有 linked 时才开 AudioRecord、才持唤醒锁 */
+    private volatile boolean linked = false;
+    /** 网络变化 / 被电脑端 adb 唤起时置 true，让待机循环立刻重连，不等 20 秒 */
+    private volatile boolean retryNow = false;
+    /** 前台通知是否已经起过（重复 onStartCommand 时不要反复 startForeground） */
+    private boolean fgStarted = false;
+    private ConnectivityManager.NetworkCallback netCb;
     private Thread capThread, sendThread;
     private AudioRecord rec;
     private Socket sock;
@@ -112,6 +126,7 @@ public class MicService extends Service {
 
     public static String stateJson() {
         return "{\"on\":" + running
+                + ",\"standby\":" + standby
                 + ",\"host\":\"" + activeHost + "\""
                 + ",\"level\":" + String.format("%.3f", level)
                 + ",\"src\":" + audioSource
@@ -132,6 +147,29 @@ public class MicService extends Service {
         hostIdx = 0;
         repreferAt = 0;
         activeHost = "";
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        // v0.49：网络一变（插 USB 共享 / WiFi 重连）就立刻重连电脑，别等 20 秒周期。
+        // 夜间待机时这段回调本身不耗电，是系统在网卡状态变化时叫我们。
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            netCb = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network n) {
+                    retryNow = true;
+                }
+
+                @Override
+                public void onLost(Network n) {
+                    retryNow = true;
+                }
+            };
+            cm.registerDefaultNetworkCallback(netCb);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -157,13 +195,24 @@ public class MicService extends Service {
                 closeRec();      // 打断当前采集，循环会用新采集源重开
             }
         }
+        retryNow = true;            // 被电脑端 adb 唤起时，立刻试连，不等待机重试周期
         startForegroundNote();
-        acquireWakeLock();          // 屏幕熄灭也持续推流（"随时同步"）
+        if (linked) acquireWakeLock();   // v0.49：只有真在推流才持唤醒锁
         if (!running) startMic();
         return START_STICKY;
     }
 
     private void startForegroundNote() {
+        if (fgStarted) {
+            updateNote();
+            return;
+        }
+        fgStarted = true;
+        startForeground(CH_NOTE, buildNote());
+    }
+
+    /** v0.49：通知文案分两态 —— 真在推流 / 待机等电脑。省电靠的就是这个待机态。 */
+    private Notification buildNote() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(
@@ -174,11 +223,40 @@ public class MicService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CH_ID)
                 : new Notification.Builder(this);
-        b.setContentTitle("手机麦克风正在推给电脑")
-                .setContentText("关掉这个服务：回到看板点麦克风")
+        // v0.49：把「关界面」和「关麦克风」分开。锁屏/退桌面时推流继续，
+        // 真要停就点通知栏这个按钮，不用再回到看板里找。
+        Intent stop = new Intent(this, MicService.class).setAction(ACTION_STOP);
+        PendingIntent pi = PendingIntent.getService(this, 1, stop,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        b.setContentTitle(linked ? "手机麦克风正在推给电脑" : "手机麦克风待机中")
+                .setContentText(linked
+                        ? "锁屏/退桌面不影响 · 点「停止」才关"
+                        : "电脑不在线 · 不录音不耗电，连上自动开")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setOngoing(true);
-        startForeground(CH_NOTE, b.build());
+                .setOngoing(true)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "停止麦克风", pi);
+        return b.build();
+    }
+
+    private void updateNote() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.notify(CH_NOTE, buildNote());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 连上 / 断开电脑时统一切换：唤醒锁 + 通知文案 + 待机标志 */
+    private void markLinked(boolean on) {
+        if (linked == on) return;
+        linked = on;
+        if (on) {
+            acquireWakeLock();
+        } else {
+            releaseWakeLock();
+        }
+        updateNote();
+        Log.i("AgentDashMic", on ? "linked -> streaming" : "unlinked -> standby");
     }
 
     private void acquireWakeLock() {
@@ -209,7 +287,8 @@ public class MicService extends Service {
             return;
         }
         wantRun = true;
-        enterFarFieldMode();
+        // v0.49：免提通路（MODE_IN_COMMUNICATION + 扬声器）挪到真正开始录音那一刻，
+        // 待机期间不碰系统音频模式，免得影响手机上别的音频。
         if (sendThread == null) {
             sendThread = new Thread(senderLoop, "mic-send");
             sendThread.setDaemon(true);
@@ -306,6 +385,20 @@ public class MicService extends Service {
             int bufBytes = Math.max(minBuf * 2, frameSamples * 2 * 4);
 
             while (wantRun) {
+                // v0.49 省电待机：没连上电脑就不开 AudioRecord（实测音频占整机耗电 97%），
+                // 也不持唤醒锁。服务本身留着，否则 Android 14 之后不好再拉起来。
+                if (!linked) {
+                    closeRec();
+                    exitFarFieldMode();
+                    running = false;
+                    standby = true;
+                    level = 0f;
+                    msg = "standby";
+                    sleepQuiet(300);
+                    continue;
+                }
+                standby = false;
+                enterFarFieldMode();
                 try {
                     rec = openRec(bufBytes);
                     if (rec == null) {
@@ -319,7 +412,7 @@ public class MicService extends Service {
                     msg = "running";
                     long lastLog = 0;
 
-                    while (wantRun) {
+                    while (wantRun && linked) {
                         int n = rec.read(buf, 0, frameSamples);
                         if (n <= 0) {
                             if (n == AudioRecord.ERROR_INVALID_OPERATION
@@ -360,7 +453,7 @@ public class MicService extends Service {
                         }
                     }
                     closeRec();
-                    if (wantRun) {                        // 意外中断，重开一次
+                    if (wantRun && linked) {              // 意外中断，重开一次
                         msg = "restart";
                         sleepQuiet(300);
                     }
@@ -371,6 +464,7 @@ public class MicService extends Service {
                 }
             }
             running = false;
+            standby = false;
             level = 0f;
         }
     };
@@ -482,6 +576,32 @@ public class MicService extends Service {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
             boolean handshake = false;
             while (wantRun) {
+                // v0.49 待机：不攒帧、不持锁，最多每 20 秒试连一次电脑。
+                // 网络变化或被电脑端 adb 唤起时 retryNow=true，立刻试，不等周期。
+                if (!linked) {
+                    queue.clear();
+                    closeSocket();
+                    handshake = false;
+                    if (hosts.length == 0) {
+                        msg = "standby";
+                        sleepQuiet(1000);
+                        continue;
+                    }
+                    long nowIdle = System.currentTimeMillis();
+                    if (!retryNow && nowIdle < nextRetryAt) {
+                        sleepQuiet(1000);
+                        continue;
+                    }
+                    retryNow = false;
+                    if (ensureSocket()) {
+                        markLinked(true);
+                        backoffMs = 0;
+                        nextRetryAt = 0;
+                    } else {
+                        nextRetryAt = System.currentTimeMillis() + STANDBY_RETRY_MS;
+                    }
+                    continue;
+                }
                 byte[] pcm;
                 try {
                     pcm = queue.poll(1, TimeUnit.SECONDS);
@@ -502,10 +622,9 @@ public class MicService extends Service {
                 }
 
                 if (!ensureSocket()) {
-                    if (hostIdx == 0 && repreferAt == 0) repreferAt = nowMs + REPREFER_MS;
-                    // v0.45：1s→2s→4s→…→30s，成功发帧后清零
-                    backoffMs = backoffMs == 0 ? 1000 : Math.min(backoffMs * 2, 30000);
-                    nextRetryAt = System.currentTimeMillis() + backoffMs;
+                    // v0.49：连不上就进待机（放唤醒锁 + 停采集），不再空转烧 CPU
+                    markLinked(false);
+                    nextRetryAt = System.currentTimeMillis() + STANDBY_RETRY_MS;
                     handshake = false;
                     continue;
                 }
@@ -524,6 +643,7 @@ public class MicService extends Service {
                 } catch (Exception e) {
                     closeSocket();
                     handshake = false;
+                    markLinked(false);          // v0.49：链路断了立刻进待机，停采集放锁
                     hostIdx = (hostIdx + 1) % hosts.length;
                     repreferAt = System.currentTimeMillis() + REPREFER_MS;
                     msg = "failover -> " + hosts[hostIdx];
@@ -608,6 +728,8 @@ public class MicService extends Service {
     private void stopAll() {
         wantRun = false;
         running = false;
+        standby = false;
+        linked = false;
         level = 0f;
         TTS_SPEAKING.set(false);
         msg = "idle";
@@ -615,6 +737,7 @@ public class MicService extends Service {
         exitFarFieldMode();
         closeSocket();
         queue.clear();
+        fgStarted = false;
         stopForeground(true);
         stopSelf();
     }
@@ -623,12 +746,23 @@ public class MicService extends Service {
     public void onDestroy() {
         wantRun = false;
         running = false;
+        standby = false;
+        linked = false;
         level = 0f;
         TTS_SPEAKING.set(false);
         closeRec();
         exitFarFieldMode();
         closeSocket();
         releaseWakeLock();
+        fgStarted = false;
+        try {
+            if (netCb != null) {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                cm.unregisterNetworkCallback(netCb);
+            }
+        } catch (Throwable ignored) {
+        }
+        netCb = null;
         super.onDestroy();
     }
 }

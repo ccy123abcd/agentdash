@@ -37,3 +37,16 @@
 - **未做**：运行时（137 MB）、分发包（683 MB）、`platform-tools/`、
   VB-CABLE 驱动包、私钥一律不进仓库；产品版未做真机验收，
   静态验证（语法 / i18n parity / 敏感扫描 / APK 编译）另记。
+
+## v0.46F → v0.47F · 2026-11-19
+
+- **移植自用版 v0.47 ~ v0.50 全部改动**（两库同源，只搬运不反向写回），端口一律落回产品版 886x。
+- fix(connect): 休眠/重启后自动重连 —— `server.py` 增加独占实例锁（`INSTANCE_LOCK_PORT=39002`，与自用版 39001 错开），杜绝 `SO_REUSEADDR` 造成的 TCP/UDP 劈裂；`watchdog.py` 能识别并清理劈裂；`adb_port.py` 自动锁定真机序列（排除模拟器），adb 端口沿用 15037。
+- feat(phone): 手机开机自启 —— 新增 `BootReceiver`（只监听 `BOOT_COMPLETED`）+ `BootService`（`foregroundServiceType=dataSync` 跳板），由它拉起主界面，再由前台界面启动麦克风。Android 14 禁止后台启动的 microphone 前台服务访问麦克风，绕过这步会出现「服务在跑、电平为 0」。
+- fix(phone): 常亮收敛到 APP 前台 —— `onPause` 清 `FLAG_KEEP_SCREEN_ON`，页面 `wakeLock` 在隐藏时释放；退到后台 / 锁屏恢复系统 30 秒自动变暗。
+- feat(mic): 省电待机 —— 手机端只在 TCP 连上电脑时才开 `AudioRecord` 并持 `PARTIAL_WAKE_LOCK`；连不上（电脑关机/休眠/关掉看板）自动停采集、放唤醒锁，只留每 20 秒一次试连；网络变化或被电脑端 adb 唤起时秒级恢复。实测音频采集占整机耗电 97%，这是夜间掉电主因。
+- feat(apk): 通知栏加「停止麦克风」按钮 + `stopWithTask=false` —— 关界面不再连带停推流。
+- fix(ui): 看板区分「待机中（电脑不在线，不录音）」与「手机在推，电脑没收到」；后台标签页停掉 400ms / 350ms 高频轮询。
+- docs: 分发包说明书（英文 README.txt / 中文 使用说明.txt）补「省电：电脑不在线时自动待机」一节；说明书示例地址不再写死 token。
+- **验证**：Python 语法全过、i18n parity 四项全空、APK 编译通过（53,734 B，与自用版同大小只差端口常量）。
+- **未做**：产品版 886x 环境真机验收待跑。

@@ -16,8 +16,10 @@ import zipfile
 
 APK_DIR = os.path.dirname(os.path.abspath(__file__))
 DEV = r"E:\AndroidDev"
-BUILD = os.path.join(APK_DIR, "build")
-DIST = os.path.join(APK_DIR, "dist")
+# v0.48：允许用环境变量把中间产物/输出放到别处，避免每次编译都清空
+# apk/build 与 apk/dist（在受限环境里 rmtree 会被安全策略拦下）。
+BUILD = os.environ.get("AGENTDASH_BUILD_DIR") or os.path.join(APK_DIR, "build")
+DIST = os.environ.get("AGENTDASH_DIST_DIR") or os.path.join(APK_DIR, "dist")
 PKG = "com.zombieold.agentdash"
 MIN_API = "24"
 

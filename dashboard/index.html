@@ -1011,8 +1011,20 @@ let netPeak = 0;
 let shiftIdx = 0;
 const SHIFTS = [[0,0],[1,1],[2,0],[1,2],[0,1],[2,2]];
 
+// v0.47：常亮只在页面可见时保持。APP 退后台/关掉时释放 wake lock，
+// 让手机回到系统默认的 30 秒自动变暗（Java 层 onPause 也会清 FLAG_KEEP_SCREEN_ON）。
+let wakeHandle = null;
 async function keepAwake(){
-  try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch(e){}
+  if (wakeHandle) return;
+  try {
+    if ('wakeLock' in navigator) {
+      wakeHandle = await navigator.wakeLock.request('screen');
+      wakeHandle.addEventListener('release', () => { wakeHandle = null; });
+    }
+  } catch(e){}
+}
+function releaseAwake(){
+  try { if (wakeHandle) { wakeHandle.release(); wakeHandle = null; } } catch(e){}
 }
 keepAwake();
 document.addEventListener('visibilitychange', () => {
@@ -1023,6 +1035,7 @@ document.addEventListener('visibilitychange', () => {
     resetEventCursor();
     loadUsage();                 // v0.07：用量卡片回前台顺手刷一次
   } else {
+    releaseAwake();              // v0.47：页面不可见立即放开常亮
     EVENT_CURSOR = null;
   }
 });
@@ -1548,6 +1561,7 @@ function camTick(){
 
 function camFrameTick(){
   if (!camOn) return;
+  if (document.hidden) return;                      // v0.49：后台标签页不拉帧，省电脑电
   const p = $('p-media');
   if (!p || !p.classList.contains('on')) return;    // 不在多媒体页就别拉图
   camImg.src = '/api/cam/frame.jpg?k=' + encodeURIComponent(TOKEN)
@@ -1579,10 +1593,12 @@ $('micToggle').addEventListener('click', () => {
 });
 
 function micTick(){
+  if (document.hidden) return;                      // v0.49：后台标签页不轮询，省电脑电
   const api = micApi();
   let st = {};
   if (api) { try { st = JSON.parse(api.micState()); } catch(e){} }
-  const on = !!st.on;
+  // v0.49：服务活着但没连上电脑时是"待机"（不录音），按钮仍然要显示"关闭"
+  const on = !!st.on || !!st.standby;
   if (api && on !== micOn) micPaint(on, st.msg);
 
   req('/api/mic/status', {headers: HDR, cache: 'no-store'}, 5000)
@@ -1599,7 +1615,11 @@ function micTick(){
         else if (m.indexOf('连不上') === 0) $('micStat').textContent = m;
         return;
       }
-      if (!s.on) { $('micStat').textContent = T('cam_no_pc'); return; }
+      if (!s.on) {
+        $('micStat').textContent = st.standby ? T('mic_standby') : T('cam_no_pc');
+        $('micLv').style.width = '0%';
+        return;
+      }
       const tag = s.link === 'usb' ? 'USB · ' : (s.link === 'wifi' ? 'WiFi · ' : '');
       // level 是 RMS×4 的线性值，直接乘 100 平时说话也只有个位数，
       // 这里压一条曲线（≈每 10dB 一段），小声也能看出在动
