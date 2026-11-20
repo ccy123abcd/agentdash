@@ -89,6 +89,10 @@
   `.log/.pid/.tmp/.bak` 后缀扫，把 `usage.jsonl` / `usage.state.json` / `server.err` /
   `autoinstall*.json` 原样打进了交付包（含启动记录与请求路径）——该 zip 已作废，不再外发。
 - `logs/` 加入 `.gitignore`。
+- **同一类残留再补两处**（v1.00 打包时发现）：`mic/mic-last.wav`（麦克风录音本体）与
+  `dashboard/icons/cache/*.png`（启动器图标缓存）也会被带进包。新增 `purge_runtime_dirs()`，
+  对 `logs/`、`mic/`、`dashboard/icons/cache/` 三个纯运行态目录在**打包前后各清一次**
+  （copy_dir 会把 icons/cache 重新带过来，所以复制后必须再清）。
 
 ### 文档
 - `README.md` 按 v1.00 现状重写：单线策略、启动方式、端口与单实例锁表、授权模型、

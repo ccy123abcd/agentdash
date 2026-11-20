@@ -737,6 +737,32 @@ def copy_dir(name, dst_name=None, ignore=IGNORE):
     print("  +", dst_name or name)
 
 
+# v1.00：纯运行态目录，打包前后都要清空（目录保留，服务运行时还会写）。
+#   logs/                   运行日志 + usage.jsonl（含请求路径）
+#   mic/                    mic-last.wav 是**麦克风录音本体**、mic.status.json 是状态
+#   dashboard/icons/cache/  启动器图标缓存（含用户自己的程序图标）
+RUNTIME_DIRS = (
+    "logs",
+    "mic",
+    os.path.join("dashboard", "icons", "cache"),
+)
+
+
+def purge_runtime_dirs():
+    """清空 OUT 下的纯运行态目录，返回被删掉的相对路径清单。"""
+    removed = []
+    for rel in RUNTIME_DIRS:
+        d = os.path.join(OUT, rel)
+        if not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            p = os.path.join(d, fn)
+            if os.path.isfile(p):
+                os.remove(p)
+                removed.append(rel.replace(os.sep, "/") + "/" + fn)
+    return removed
+
+
 def sweep_staging():
     """v0.41：根治「复用 staging 目录 → 旧运行态残留被带进包」。
 
@@ -751,13 +777,7 @@ def sweep_staging():
     # dist 里的服务真跑过，usage.jsonl / usage.state.json / server.err /
     # autoinstall*.json / setup_hint.json 全都不匹配 .log/.pid 后缀，被原样
     # 带进了交付包 —— usage.jsonl 里含启动记录与请求路径，绝不能外发。
-    logs_dir = os.path.join(OUT, "logs")
-    if os.path.isdir(logs_dir):
-        for fn in sorted(os.listdir(logs_dir)):
-            p = os.path.join(logs_dir, fn)
-            if os.path.isfile(p):
-                os.remove(p)
-                removed.append("logs/" + fn)
+    removed.extend(purge_runtime_dirs())
     for base, _dirs, files in os.walk(OUT):
         for fn in files:
             low = fn.lower()
@@ -786,6 +806,11 @@ def main():
     copy_dir("runtime/python")
     copy_dir("platform-tools")
     copy_dir("zoomcam")
+
+    # v1.00：copy_dir 会把源码里的 icons/cache（图标缓存）一起带过来，复制完再清一次；
+    # mic/ 不在 copy 列表里，但保险起见同一个函数再跑一遍（幂等）。
+    for rel in purge_runtime_dirs():
+        print("  - 运行态清理:", rel)
 
     # mic/ 在自用版是运行产物（.gitignore 忽略），分发版留空目录即可，
     # server.py 会在运行时往里写。
