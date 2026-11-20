@@ -58,6 +58,21 @@ PUBLIC_KEYS_HEX = (SERVER_PUBLIC_KEY_HEX, PUBLIC_KEY_HEX)
 # v0.30：官网发码服务已上线，激活 / 换绑走在线校验；留空即退回纯本地占位。
 ACTIVATION_URL = "https://license.aivaultpro.com"
 
+# v1.01：付款页（Stripe Payment Link）。电脑看板、手机端引导、托盘菜单三处共用这一份，
+# 别在各处再写一遍字面量 —— 改价格只改这里。带 client_reference_id=设备码，
+# 方便付款记录和这台机器对上号（不是鉴权，纯对账用）。
+BUY_URL = "https://buy.stripe.com/3cI9AU1KV1H22qB3zk2kw00"
+
+
+def buy_url(fp=None):
+    """带设备码的付款页地址。设备码拿不到就退回裸链接，不让流程断掉。"""
+    from urllib.parse import quote
+    try:
+        fp = fp or fingerprint()
+    except Exception:
+        fp = ""
+    return BUY_URL + ("?client_reference_id=" + quote(str(fp)) if fp else "")
+
 ENTITLEMENTS = ("mic", "camera", "tts", "spirit-pet")   # 只追加，不重排
 TRIAL_SECONDS = 72 * 3600
 MAX_REBINDS = 2

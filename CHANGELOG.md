@@ -108,3 +108,34 @@
   画面为真实室内场景（吊灯 / 百叶窗 / 人物），非占位图。
 - 分发包：`AgentDash-PC-v1.00.zip`（47.9 MB），包内 APK 53,734 B、logs 残留 0、
   无授权态与私钥、token 为空、端口 8865、中英说明书齐全。
+
+## v1.00 → v1.01 · 2026-11-19
+
+补两个**转化与可用性**缺口：AI 事件面板对客户是黑盒、免费用户想付钱找不到入口。
+
+### AI 事件接入引导
+- 空状态不再只有一句「暂无 AI 事件」。现在显示三行：会记录什么、本机若装了
+  HERMES / Claude Code 会自动读取、以及一条**已填好本机 token** 的 curl 模板
+  （桌面端才显示，手机上跑不了 curl）。
+- 说明书新增「AI 事件从哪来」一节：两个自动来源（`%LOCALAPPDATA%/hermes/state.db`、
+  `%USERPROFILE%/.claude/projects/**/*.jsonl`）+ `POST /api/events` 契约 + 五种类型 +
+  「只念固定短句、只在前台念、不补播历史」三条行为说明。
+
+### 付费入口（手机端原来完全走不通）
+- 新增 `POST /api/license/open-buy`：让**电脑**弹出付款页，带 `client_reference_id=设备码`。
+- 手机端 Pro 未解锁时，麦克风那一栏多一个「在电脑上开通 · CA$4.99」按钮，点了由电脑浏览器
+  打开付款页。**手机端仍然没有内购、没有激活码输入框、没有授权判断**——服务端对手机 UA
+  继续把 `LIC_BEGIN~LIC_END` 整段摘掉，只留这个导流按钮。
+- 托盘新增「开通 Pro（CA$4.99）」，一步直达付款页（以前要先开设置页再点，两步）。
+- 付款链接收进 `license_core.BUY_URL` / `buy_url()`，看板、手机、托盘三处共用一份，
+  改价格只改一处。
+
+### 验收
+- `POST /api/license/open-buy` → `{"ok":true,"url":"…?client_reference_id=E965173F…"}`。
+- 手机 UA 取页面：`<div id="licPanel">`、`<textarea class="licCode">`、`id="licBuy"` **全部不存在**；
+  `proGate` 与 upsell 文案存在 → 剥离逻辑没被破坏。
+- `i18n.check_parity()` 四项全空；`node --check` 看板 JS 通过；Python 全部编译通过。
+
+### 已知断点（不属于本版）
+Stripe 付款成功页尚未上线（`/agentdash/thanks` 仍落回网站首页），所以「付完自动跳回
+`127.0.0.1:8865/license/redeem` 自动激活」这一段要等 Morty 那边补上；本版只把入口打通。

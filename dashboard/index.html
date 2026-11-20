@@ -462,10 +462,18 @@ main{flex:1;min-width:0;position:relative}
 #licPanel .licMsg{font-size:9px;min-height:11px;color:var(--mu)}
 #licPanel .licMsg.bad{color:var(--red)}
 #licPanel .licMsg.ok{color:var(--grn)}
-/* 手机端只允许显示「已锁定」的一行状态文字，没有链接、没有按钮 */
+/* 手机端「已锁定」提示。v1.01 起允许一个**导流按钮**（在电脑上开通），
+   仍然没有激活码输入框、没有内购、没有授权判断 —— 只把想付钱的人送到电脑端付款页。 */
 #proGate{display:none;font-size:9px;line-height:1.45;color:var(--amb);
   border:1px solid var(--amb);border-radius:8px;padding:6px 8px;background:var(--card)}
 #proGate.on{display:block}
+#proGate .upsell{margin-top:6px;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+#proGate .upsellHint{font-size:8px;color:var(--mu);line-height:1.4}
+/* AI 事件空状态引导（v1.01）：客户机上没有 HERMES/Claude Code 时告诉人怎么接 */
+.evHint{color:var(--mu);font-size:9px;line-height:1.5;white-space:normal}
+.evCurl{font-family:ui-monospace,Consolas,monospace;font-size:8px;color:var(--cy,#4dd);
+  background:rgba(0,0,0,.35);border-radius:6px;padding:5px 6px;
+  white-space:pre-wrap;word-break:break-all;user-select:all}
 #pick{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;z-index:60;
   padding:12px;flex-direction:column;gap:8px}
 #pick.on{display:flex}
@@ -1715,7 +1723,7 @@ function renderEvents(list){
   }
   EVENT_LINES = EVENT_LINES.slice(0, 12);
   EVENT_RAW = EVENT_RAW.slice(0, 12);
-  box.innerHTML = EVENT_LINES.join('') || ('<div class="logline">' + T('no_ai_events') + '</div>');
+  box.innerHTML = EVENT_LINES.join('') || evEmptyHtml();
   renderHomeVibe();
 }
 
@@ -1750,7 +1758,7 @@ function renderHomeVibe(){
     const color = (e && e.speak) ? 'var(--grn)' : 'var(--dim)';
     return `<div class="logline"><span class="t">${ts}</span> ` +
       `<span style="color:${color}">${kind}</span> ${src} · ${txt}</div>`;
-  }).join('') || ('<div class="logline">' + T('no_ai_events') + '</div>');
+  }).join('') || evEmptyHtml();
   updateTicker();
 }
 
@@ -2170,12 +2178,49 @@ function copyDeviceFp(){
     ta.remove();
   }
 }
-// 手机端「已锁定」提示：纯状态文字，无链接、无按钮、无购买入口。
+// 手机端「已锁定」提示。v1.01：加一个导流按钮 —— 点一下让**电脑**弹出付款页。
+// 手机端仍然没有激活码输入框、没有内购、没有授权判断（APK 一直如此）。
 function renderProGate(lic){
   const el = $('proGate'); if (!el) return;
-  if (!lic || lic.pro) { el.classList.remove('on'); return; }
-  el.innerHTML = '<b>' + T('lic_gate') + '</b> · ' + T('lic_gate_msg');
+  if (!lic || lic.pro) { el.classList.remove('on'); el.innerHTML = ''; return; }
+  el.innerHTML = '<b>' + T('lic_gate') + '</b> · ' + T('lic_gate_msg') +
+    '<div class="upsell">' +
+    '<span class="sbtn grn" id="upsellBtn">' + T('upsell_btn') + '</span>' +
+    '<div class="upsellHint">' + T('upsell_hint') + '</div></div>';
   el.classList.add('on');
+  const b = $('upsellBtn');
+  if (b) b.addEventListener('click', openBuyOnPc);
+}
+function openBuyOnPc(){
+  const b = $('upsellBtn'); if (!b) return;
+  const back = b.textContent;
+  b.textContent = T('reading');
+  fetch('/api/license/open-buy', {method: 'POST', headers: HDR, body: '{}'})
+    .then(r => r.json())
+    .then(j => {
+      if (j && j.ok) { b.textContent = T('upsell_btn'); toast(T('upsell_hint')); }
+      else { b.textContent = back; toast(T('upsell_hint')); }
+    })
+    .catch(() => { b.textContent = back; toast(T('upsell_hint')); });
+}
+// v1.01：AI 事件空状态。客户机上没有 HERMES / Claude Code 时这里本来是空的，
+// 只显示「暂无 AI 事件」看起来像坏了，也没告诉人怎么接。桌面端额外给一条
+// 已经填好本机 token 的 curl，复制就能用；手机端只给两行说明（手机上跑不了 curl）。
+function evEmptyHtml(){
+  const e = s => String(s == null ? '' : s).replace(/[&<>"]/g,
+    c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  let h = '<div class="logline">' + T('no_ai_events') + '</div>' +
+          '<div class="logline evHint">' + T('ev_hint') + '</div>' +
+          '<div class="logline evHint">' + T('ev_auto') + '</div>';
+  if (DESKTOP) {
+    const body = '{"source":"MY_AGENT","kind":"done","text":"任务完成"}';
+    const curl = 'curl -X POST http://127.0.0.1:8865/api/events ' +
+      '-H "X-Token: ' + TOKEN + '" -H "Content-Type: application/json" ' +
+      "-d '" + body + "'";
+    h += '<div class="logline evHint">' + T('ev_curl_note') + '</div>' +
+         '<div class="logline evCurl">' + e(curl) + '</div>';
+  }
+  return h;
 }
 if (DESKTOP) {
   const p = $('licPanel'); if (p) p.classList.add('on');

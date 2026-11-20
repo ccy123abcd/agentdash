@@ -274,6 +274,36 @@ A: "Restart Service" ONLY restarts the PC dashboard service on port
   the phone now barely loses any battery.
 
 ------------------------------------------------------------
+4c. AI EVENTS - WHERE THEY COME FROM (since v1.01)
+------------------------------------------------------------
+The "AI events" panel is fed by whatever AI agents run on THIS PC.
+Two sources are read automatically, read-only, no keys touched:
+  HERMES        %LOCALAPPDATA%/hermes/state.db
+  Claude Code   %USERPROFILE%/.claude/projects/**/*.jsonl
+If neither exists, the panel now says so and shows how to connect
+instead of staying blank.
+
+Any other agent can push one line per finished task:
+  curl -X POST http://127.0.0.1:8865/api/events \
+    -H "X-Token: <token from dashboard/apps.json>" \
+    -H "Content-Type: application/json" \
+    -d '{"source":"MY_AGENT","kind":"done","text":"report ready"}'
+
+  kinds: done / error / fallback / approval / need_input
+  Only these five are spoken. The phone speaks a FIXED short
+  sentence (never your original text), and only while the app is
+  in the foreground. History is never replayed on reconnect.
+
+BUYING PRO FROM EITHER SIDE (since v1.01)
+  PC tray     right-click > "开通 Pro (CA$4.99)" opens the payment
+              page directly (one step, was two before).
+  Phone app   when Pro is locked, the mic panel shows a button
+              "Unlock on PC". Tapping it opens the payment page in
+              the PC browser. The phone has NO in-app purchase,
+              NO activation box and NO license logic - by design.
+  Activation always happens on the PC; the phone follows it.
+
+------------------------------------------------------------
 5. TROUBLESHOOTING
 ------------------------------------------------------------
   Phone app says "One more step: install the PC app": only the phone
@@ -447,6 +477,29 @@ AgentDash 是「电脑端 + 手机端」一套两件，只装任意一件都用�
   打开 http://127.0.0.1:8865/setup （托盘菜单「安装手机端（引导）」），
   页面里有：本机 APK 下载按钮、同一 WiFi 下手机可直接打开的地址、官网二维码。
   手机和电脑在同一 WiFi 时，用手机浏览器打开页面里列出的地址也能装。
+
+【AI 事件从哪来（v1.01 起）】
+  「AI 事件」面板的数据来自**这台电脑上跑的 AI Agent**。下面两个来源会自动读取，
+  只读、不碰 API KEY：
+    HERMES        %LOCALAPPDATA%/hermes/state.db
+    Claude Code   %USERPROFILE%/.claude/projects/**/*.jsonl
+  两个都没有时，面板会明确告诉你「还没接入」并给出接入方法，不再只显示一片空白。
+
+  其它 Agent 每个任务结束推一行就能接上：
+    curl -X POST http://127.0.0.1:8865/api/events ^
+      -H "X-Token: <dashboard/apps.json 里的 token>" ^
+      -H "Content-Type: application/json" ^
+      -d "{\"source\":\"MY_AGENT\",\"kind\":\"done\",\"text\":\"任务完成\"}"
+
+  类型只有五种会被念：done / error / fallback / approval / need_input。
+  手机念的是**固定短句**（绝不念你的原文），而且只在 APP 前台时念；
+  重新连上不会补播历史。
+
+【想开通 Pro，从哪进（v1.01 起）】
+  电脑托盘    右键 →「开通 Pro（CA$4.99）」直接打开付款页（以前要先开设置页再点，两步）。
+  手机 APP    Pro 未解锁时，麦克风那一栏会出现「在电脑上开通 · CA$4.99」按钮，
+              点一下由**电脑浏览器**打开付款页。手机端没有内购、没有激活码输入框、
+              没有授权判断——这是刻意设计，激活只在电脑端完成，手机跟着生效。
 
 【连不上时】
   只装了手机端：APP 会显示「还差一步：安装电脑端」的引导页和官网二维码，

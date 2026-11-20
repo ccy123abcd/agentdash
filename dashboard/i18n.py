@@ -80,6 +80,11 @@ UI_ZH = {
     "ai_events_sub":    "仅 App 在前台自动播报 · 完成/异常/等确认",
     "wait_ai_events":   "等待 AI 事件…",
     "no_ai_events":     "暂无 AI 事件",
+    # v1.01：空状态引导。客户机上没有 HERMES / Claude Code 时这里是空的，
+    # 以前只显示一句「暂无 AI 事件」，看起来像坏了，也没告诉人怎么接。
+    "ev_hint":          "接入后，AI 跑完任务会在这里留一条记录；手机在前台会念一句短提示。",
+    "ev_auto":          "本机若装了 HERMES 或 Claude Code，会自动读取，无需配置。",
+    "ev_curl_note":     "其它 Agent 用这一条推送（token 已填好，可直接复制）：",
     "lbl_ai_usage":     "AI 用量",
     "ai_usage_sub":     "HERMES 本机只读 · 无 KEY · 估算值非账单",
     "reading":          "读取中…",
@@ -281,6 +286,10 @@ UI_ZH = {
     "lic_err_other":    "激活失败：{msg}",
     "lic_gate":         "Pro 功能已锁定",
     "lic_gate_msg":     "3 天试用已结束；麦克风与摄像头需要在电脑端看板「设置 → Pro 授权」输入激活码。",
+    # v1.01：手机端付费引导。键名故意不带 lic_ 前缀 —— 服务端对手机 UA 会把所有
+    # lic_* 文案从字符串表里摘掉（那是激活码面板用的），这两条必须留下来。
+    "upsell_btn":       "在电脑上开通 · CA$4.99",
+    "upsell_hint":      "点一下，电脑浏览器会打开付款页；付完自动激活。",
     "lic_pro_tag":      "Pro",
     "lic_buy":          "购买 Pro · CA$4.99",
     "lic_refresh":      "刷新状态",
@@ -415,6 +424,9 @@ UI_EN = {
     "ai_events_sub":    "Auto-speak only in foreground · done/error/confirm",
     "wait_ai_events":   "Waiting for AI events…",
     "no_ai_events":     "No AI events",
+    "ev_hint":          "Once connected, each finished AI task leaves one line here; the phone speaks a short cue while in foreground.",
+    "ev_auto":          "HERMES or Claude Code on this PC is read automatically — no setup needed.",
+    "ev_curl_note":     "Any other agent can push with this (token pre-filled, ready to copy):",
     "lbl_ai_usage":     "AI Usage",
     "ai_usage_sub":     "HERMES local read-only · no KEY · estimate, not bill",
     "reading":          "Loading…",
@@ -611,6 +623,8 @@ UI_EN = {
     "lic_err_other":    "Activation failed: {msg}",
     "lic_gate":         "Pro features locked",
     "lic_gate_msg":     "The 3-day trial ended. Enter a Pro code in Settings → Pro license on the PC dashboard.",
+    "upsell_btn":       "Unlock on PC · CA$4.99",
+    "upsell_hint":      "Tap once — the payment page opens in your PC browser. Activation is automatic after payment.",
     "lic_pro_tag":      "Pro",
     "lic_buy":          "Buy Pro · CA$4.99",
     "lic_refresh":      "Refresh",

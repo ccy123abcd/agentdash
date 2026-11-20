@@ -370,6 +370,16 @@ def main():
         """v0.28：授权面板只在电脑浏览器渲染（APK 里没有），托盘直接带到设置页。"""
         webbrowser.open(legacy.dash_url() + "#settings")
 
+    def open_buy():
+        """v1.01：一步直达付款页。以前要先开设置页再点「购买 Pro」，两步；
+        免费用户想付钱找不到入口时，这一项就是最短路径。带本机设备码方便对账。"""
+        try:
+            import license_core
+            webbrowser.open(license_core.buy_url())
+        except Exception:
+            log.exception("open_buy failed")
+            webbrowser.open("https://buy.stripe.com/3cI9AU1KV1H22qB3zk2kw00")
+
     def retry_install():
         """手动触发一次自动安装巡检；adb 设备刚授权时不用等下一个 30 秒。"""
         def _go():
@@ -471,6 +481,7 @@ def main():
     tray.add_item("打开主界面（功能说明）", open_desktop)  # v0.40 → /desktop
     tray.add_item("打开看板", open_dash)
     tray.add_item("安装手机端（引导）", open_setup)      # v0.27 → /setup
+    tray.add_item("开通 Pro（CA$4.99）", open_buy)       # v1.01 直达付款页
     tray.add_item("Pro 激活 / 授权状态", open_license)   # v0.28 → 电脑端设置页
     tray.add_item("复制手机地址", copy_url)
     tray.add_item("打开USB共享设置", usb_tether)

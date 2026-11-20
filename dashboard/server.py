@@ -1542,7 +1542,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path not in ("/api/launch", "/api/media", "/api/config",
                         "/api/events", "/api/hermes/selftest",
-                        "/api/claude/selftest", "/api/license/activate"):
+                        "/api/claude/selftest", "/api/license/activate",
+                        "/api/license/open-buy"):
             return self._send(404, '{"error":"not found"}')
         if not self._authed():
             return self._send(403, '{"error":"forbidden"}')
@@ -1560,6 +1561,21 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, '{"error":"empty event"}')
             return self._send(200, json.dumps(
                 {"ok": True, "event": ev}, ensure_ascii=False))
+
+        # v1.01：手机端「在电脑上开通 Pro」按钮 → 让**电脑**弹出付款页。
+        # 为什么不在手机里直接卖：APK 一直保持「无内购、无授权逻辑、无激活码输入」，
+        # 只做导流；而且付款成功页要跳回 127.0.0.1:8865 才能自动激活，
+        # 这个跳转只有在电脑浏览器里才成立。手机端只负责把入口点着。
+        if path == "/api/license/open-buy":
+            try:
+                import webbrowser          # v1.01：只这里用，别污染模块级命名空间
+                url = license_core.buy_url()
+                opened = webbrowser.open(url)
+            except Exception as e:
+                return self._send(500, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
+            return self._send(200, json.dumps(
+                {"ok": bool(opened), "url": url}, ensure_ascii=False))
 
         # v0.07：L0 自检。从真实 state.db 取最近一条已结束会话，走适配器派生逻辑，
         # 让「库 -> 适配器 -> 事件流 -> 手机 TTS」能亲耳验证；不是手写假文本。
