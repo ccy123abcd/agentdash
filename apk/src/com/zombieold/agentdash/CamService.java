@@ -60,6 +60,13 @@ public class CamService extends Service {
     public static volatile int which = 1;          // 0 后置，1 前置（默认前置）
     /** 当前实际推流的目标主机（USB 优先，失败才退到 WiFi） */
     public static volatile String activeHost = "";
+    /** v1.03：discover() 拿到新电脑 IP 后放这里，发送线程下一帧前并进候选表 */
+    public static volatile String pendingHosts = "";
+
+    /** 只记首选地址，不在这里碰 socket —— 网络操作全部留在 sendThread 上做。 */
+    public static void preferHost(String ip) {
+        if (ip != null && ip.trim().length() > 0) pendingHosts = ip.trim();
+    }
 
     private static final String CH_ID = "agentdash_cam";
     private static final int CH_NOTE = 0x0CA1;
@@ -359,6 +366,22 @@ public class CamService extends Service {
                 }
                 if (jpeg == null) continue;
                 if (hosts.length == 0) continue;
+
+                // v1.03：USB 共享起来后 discover 推来的新地址，先并进候选表再发这一帧。
+                // 只把新地址提到队首，保留原有 WiFi 等兜底；顺手断旧 socket 逼它重连。
+                String pref = pendingHosts;
+                if (pref.length() > 0) {
+                    pendingHosts = "";
+                    StringBuilder sb = new StringBuilder(pref);
+                    for (String h : hosts) {
+                        if (!h.equals(pref)) sb.append(',').append(h);
+                    }
+                    setHosts(sb.toString());
+                    closeSocket();
+                    backoffMs = 0;
+                    nextRetryAt = 0;
+                    msg = "prefer " + pref;
+                }
 
                 // 已经退到备用链路：隔一分钟回头试一次首选（USB），通了就自动切回去
                 long nowMs = System.currentTimeMillis();

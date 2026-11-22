@@ -143,3 +143,7 @@ Stripe 付款成功页尚未上线（`/agentdash/thanks` 仍落回网站首页�
 ## v1.01 → v1.02 · 2026-11-20
 
 - fix(reconnect): 手机开机IP漂移自动重连+看门狗adb离线兜底
+
+## v1.02 → v1.03 · 2026-11-21
+
+- fix(net): USB 接入后链路误显 WiFi；摄像头随 discover 切 USB；设置页显示版本号

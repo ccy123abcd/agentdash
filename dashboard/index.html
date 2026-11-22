@@ -905,6 +905,11 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
             <input class="ipt" id="folderIpt" placeholder="快捷方式文件夹" data-i18n-ph="folder_ph">
             <div class="sbtn grn" id="folderScan" data-i18n="folder_scan">浏览添加</div>
           </div>
+          <!-- v1.03：设置页直接看到本机版本，不用跳 /desktop；复用已有 si_ver 文案键 -->
+          <div class="langRow" style="margin-top:auto">
+            <span class="lbl" style="margin:0;flex:1" data-i18n="si_ver">版本</span>
+            <span class="lbl" id="appVersion" style="margin:0;color:var(--dim)">--</span>
+          </div>
         </div>
       </div>
     </section>
@@ -1612,6 +1617,10 @@ function micTick(){
   req('/api/mic/status', {headers: HDR, cache: 'no-store'}, 5000)
     .then(r => r.json()).then(s => {
       if (!api) return;
+      // v1.03：麦克风真实链路也要进状态栏。摄像头可能还挂在旧 WiFi 上，
+      // 但麦克风已经走 USB 了，链路指示不能跟着摄像头一家说 WiFi。
+      railMic = {on: !!(s.on || s.standby), link: s.link || ''};
+      paintRail();
       if (!on) {
         // 服务被系统回收的话，10 秒后自己再拉一次
         if (micWanted && ++micMiss >= 10) {
@@ -2413,6 +2422,14 @@ function renderAppList(){
 }
 
 function renderSettings(){
+  // v1.03：设置页显示本机版本。走已有免 token 的 /api/update/check；
+  // 就算官网清单 404 / 断网，它也会把 current 填成本机版本，不会留空吓人。
+  const vEl = $('appVersion');
+  if (vEl && vEl.textContent === '--') {
+    req('/api/update/check', {}, 8000).then(r => r.json())
+      .then(d => { vEl.textContent = d.current || '--'; })
+      .catch(() => {});
+  }
   const set = new Set(CFG.blocks || []);
   // v0.20：徽标直接写「行×列」形态名（以前只显示占几列，1×2 和 2×2 都显示 2，分不清）；
   // 只有一种形态的模块（进程 / 内存 TOP / VIBE 日志）置灰、不给点。点 chip 本身仍是开关。
@@ -2569,7 +2586,13 @@ function paintRail(){
   else      rset('riMic', '',   T('st_disabled'));
 
   // 链路：绿=USB（首选），黄=WiFi（能用但绕），红=两条都不通
-  const link = (c.on && c.link) || (railUsb ? 'usb' : (railWifi ? 'wifi' : ''));
+  // v1.03：以前只看摄像头 c.link。USB 共享刚开时摄像头可能还挂在旧 WiFi，
+  // 明明麦克风已经走 USB，状态栏却写 WiFi。现在任一推流走 USB 就按 USB 显示；
+  // 两条都没推流时才退回电脑网卡探测（railUsb / railWifi）。
+  const camLink = c.on ? (c.link || '') : '';
+  const micLink = m.on ? (m.link || '') : '';
+  const link = (camLink === 'usb' || micLink === 'usb') ? 'usb'
+             : (camLink || micLink || (railUsb ? 'usb' : (railWifi ? 'wifi' : '')));
   if (link === 'usb')       { rset('riNet', 'ok',   'USB');  rico('usb');  }
   else if (link === 'wifi') { rset('riNet', 'warn', 'WiFi'); rico('wifi'); }
   else                      { rset('riNet', 'bad',  T('st_offline')); rico('wifi'); }

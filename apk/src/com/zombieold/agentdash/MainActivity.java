@@ -988,6 +988,9 @@ public class MainActivity extends Activity {
                         micHost = ip;
                         if ((MicService.running || MicService.standby) && micAutoStartEnabled())
                             startMicService();
+                        // v1.03：摄像头以前只在这里没收到通知，仍挂在旧 WiFi 上，
+                        // 看板链路就一直写 WiFi。只推首选地址，不重启推流服务。
+                        if (CamService.running) CamService.preferHost(ip);
                     }
                 });
             }
@@ -1072,6 +1075,9 @@ public class MainActivity extends Activity {
                         if ((MicService.running || MicService.standby)
                                 && micAutoStartEnabled()) startMicService();
                     }
+                    // v1.03：摄像头同步切到刚发现的地址（USB 共享会被电脑排在第一）。
+                    // 地址相同也无害：CamService 会去重并保留原有 WiFi 兜底。
+                    if (CamService.running) CamService.preferHost(ip);
                 }
             });
         } else {
