@@ -65,6 +65,7 @@ CLEAN_CFG = {
     "apps": [],                   # 不带任何自用版私人启动器
     "haptic": True,
     "mic_auto": True,
+    "auto_update": False,         # v1.04：默认关，用户主动打开才自动下载
     "lang": "zh",
     "theme": "dark",
     "refresh_ms": 3000,
@@ -401,18 +402,19 @@ IPHONE HOME SCREEN ICON (v0.43):
   require the Android app; there is no iOS capture client.
 
 ------------------------------------------------------------
-8. CHECKING FOR A NEW VERSION (NOTICE ONLY)
+8. CHECKING FOR AND INSTALLING UPDATES (v1.04)
 ------------------------------------------------------------
-When a newer version is published on our website, the PC home page
-shows a short notice with a button linking to the download page.
-That is ALL it does. AgentDash does NOT auto-update:
-  - Nothing is ever downloaded or installed in the background.
-  - No file is replaced, no service is stopped or restarted.
-  - Your settings, launchers and Pro license are never touched.
-You decide whether and when to upgrade. Detailed upgrade steps are
-in CHANGELOG.txt in this same folder.
-Offline, or before the website publishes its version file, the
+The tray menu shows the current version and update state:
+update available / up to date / check unavailable. Click it to
+download after confirmation. Settings has "Check for updates",
+"Download & install" and an "Auto update" switch (OFF by default).
+With the switch on, AgentDash checks and downloads in the background,
+but the actual folder switch still asks you to confirm first. No
+silent install: settings, launchers and Pro activation are copied to
+the new version, and a failed upgrade rolls back automatically.
+Offline, or before the website publishes a valid version file, the
 notice simply stays hidden - nothing breaks, no error is shown.
+Manual upgrade steps are still in CHANGELOG.txt in this folder.
 
 ------------------------------------------------------------
 9. VERSION & UPGRADE NOTES
@@ -656,6 +658,8 @@ guide), 使用说明.txt (Chinese guide), AgentDash.apk, the PC app
 and all start scripts are already here. No separate downloads.
 
 HOW TO UPGRADE FROM AN OLDER VERSION
+  From v1.04 you can use the tray / Settings "Download & install"
+  button instead. The steps below remain the manual fallback.
   1) Download the newest package from
      https://aivaultpro.com/agentdash.html
   2) Extract the WHOLE folder to a permanent location.
@@ -686,18 +690,20 @@ v0.44 - UPGRADE NOTE (READ THIS ONE FIRST)
   the token is kept under %LOCALAPPDATA%\\AgentDash\\ instead, so it
   stays the same after a reboot.
 
-NO AUTOMATIC UPDATES
-  The PC home page may show a notice when a newer version is
-  published on our website. That notice only links to the site.
-  Nothing is downloaded, installed, stopped or replaced in the
-  background, and your settings and license are never touched.
-  Whether and when to upgrade is entirely up to you.
+CHECKING FOR AND INSTALLING UPDATES (v1.04)
+  PC 托盘右键会显示当前版本与更新状态：有更新可用 / 已是最新版本 /
+  暂无法检查更新。点一下并确认后才会下载；设置页也有「检查更新」
+  「下载并安装」和「自动更新」开关（默认关闭）。
+  打开自动更新后，后台只做检查和下载；真正切换版本前仍会再确认一次，
+  绝不静默安装。升级会保留设置、启动器和 Pro 授权，失败自动回滚。
+  官网还没发布有效版本清单时，提示安静隐藏，不会报错。
 
 [中文] -----------------------------------------------------
 本包自包含：README.txt（英文主说明）、使用说明.txt（中文说明）、
 AgentDash.apk、电脑端程序和启动脚本都在这里，不用另外下载说明书。
 
 【升级步骤】
+  v1.04 起优先用托盘或设置页的「下载并安装」；下面仍是手动兜底步骤。
   1) 到 https://aivaultpro.com/agentdash.html 下载最新整包；
   2) 解压整个文件夹到固定位置；
   3) 退出正在运行的托盘（右键 → 退出）；
@@ -927,20 +933,6 @@ def main():
             f.write(text)
         print("  + 归档说明书（对话内额外交付）:", fname)
 
-    # v0.41：给官网托管的小清单。只有版本号 + 日期 + 一个下载页链接，
-    # 几 KB，不受 Cloudflare Pages 25 MiB 单文件上限影响；放 dist/ 供上站，
-    # **不进 zip**。/desktop 只读它做提示，不下载、不安装、不替换任何文件。
-    manifest = {
-        "version": VERSION,
-        "date": datetime.date.today().isoformat(),
-        "download_url": "https://aivaultpro.com/agentdash.html",
-        "note": "New AgentDash 灵枢 package is available. Download it from our website.",
-    }
-    with open(os.path.join(DIST, "latest.json"), "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-    print("  + 官网版本清单: dist/latest.json (不进 zip)")
-
     # 覆盖掉 copy_dir 带进来的自用版老说明，避免「六个页面 / 不用装 APK」误导用户。
     with open(os.path.join(OUT, "dashboard", "README.txt"), "w",
               encoding="utf-8-sig") as f:
@@ -986,6 +978,29 @@ def main():
                 rel = os.path.relpath(full, OUT).replace(os.sep, "/")
                 z.write(full, top + "/" + rel)
     print("[OK]", ZIP, round(os.path.getsize(ZIP) / 1024 / 1024, 1), "MB")
+
+    # v1.04：给官网托管的小清单。**必须在 zip 生成后**才算得出 sha256/size。
+    # download_url 留空是故意的：Morty 填真实直链之前，客户端 manifest() 校验失败，
+    # 更新提示保持隐藏，不会出现「点了下不到」的按钮。
+    import hashlib
+    h = hashlib.sha256()
+    with open(ZIP, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    manifest = {
+        "version": VERSION,
+        "date": datetime.date.today().isoformat(),
+        "download_url": "",
+        "sha256": h.hexdigest(),
+        "size": os.path.getsize(ZIP),
+        "filename": os.path.basename(ZIP),
+        "note": "AgentDash 灵枢 " + VERSION + " is available.",
+        "_todo_for_hoster": "Set download_url to a direct HTTPS link to this zip, then publish as latest.json.",
+    }
+    with open(os.path.join(DIST, "latest.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print("  + 官网版本清单: dist/latest.json (不进 zip, 待填 download_url)")
 
 
 if __name__ == "__main__":

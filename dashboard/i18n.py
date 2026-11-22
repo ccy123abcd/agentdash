@@ -377,6 +377,22 @@ UI_ZH = {
     "hs_redirect":     "正在打开看板…",
     "hs_bad":          "链接无效或缺少连接凭证",
     "hs_bad_hint":     "请回电脑重新扫本机二维码，拿到带 token 的完整链接后再打开。这一页不会显示你的 token。",
+    # v1.04：更新提示（托盘 + 设置页共用，中英必须成对）
+    "upd_msg_latest":      "已是最新版本",
+    "upd_msg_available":   "有更新可用（{v}）",
+    "upd_msg_unavailable": "暂无法检查更新",
+    "upd_msg_downloading": "下载中 {p}%",
+    "upd_msg_downloaded":  "已下载 {v} · 点击升级",
+    "upd_msg_error":       "下载失败 · 点击重试",
+    "upd_msg_installing":  "正在升级，请勿关闭托盘…",
+    "upd_confirm_download": "下载 {v}（约 {mb} MB）？下载完成后仍需确认才会替换文件，不会偷偷安装。",
+    "upd_confirm_install":  "现在升级到 {v}？看板会短暂关闭并自动重启；设置、启动器和 Pro 授权都会保留，失败会自动回滚。",
+    "upd_yes":             "是",
+    "upd_no":              "否",
+    "set_auto_update":     "自动更新",
+    "set_auto_update_hint":"开启后自动检查并下载；真正升级前仍会确认。默认关闭。",
+    "set_check_update":    "检查更新",
+    "set_install_update":  "下载并安装",
 }
 
 UI_EN = {
@@ -711,6 +727,22 @@ UI_EN = {
     "hs_redirect":     "Opening the dashboard...",
     "hs_bad":          "Invalid link or missing token",
     "hs_bad_hint":     "Re-scan the QR code on your PC and open the full tokenized link again. This page never displays your token.",
+    # v1.04: update notices (tray + settings; keep keys paired with UI_ZH)
+    "upd_msg_latest":      "You're up to date",
+    "upd_msg_available":   "Update available ({v})",
+    "upd_msg_unavailable": "Update check unavailable",
+    "upd_msg_downloading": "Downloading {p}%",
+    "upd_msg_downloaded":  "Downloaded {v} · click to upgrade",
+    "upd_msg_error":       "Download failed · click to retry",
+    "upd_msg_installing":  "Upgrading, please keep the tray running…",
+    "upd_confirm_download": "Download {v} ({mb} MB)? Files are replaced only after you confirm again; nothing is installed silently.",
+    "upd_confirm_install":  "Upgrade to {v} now? The dashboard restarts briefly. Settings, launchers and Pro activation are kept; failure rolls back automatically.",
+    "upd_yes":             "Yes",
+    "upd_no":              "No",
+    "set_auto_update":     "Auto update",
+    "set_auto_update_hint":"Checks and downloads in the background; you still confirm before upgrading. Off by default.",
+    "set_check_update":    "Check for updates",
+    "set_install_update":  "Download & install",
 }
 
 

@@ -57,6 +57,53 @@ def _safe_page(url):
     return url
 
 
+def _safe_download(url):
+    """v1.04：包直链校验。只放行白名单域及其子域，避免清单被改成钓鱼下载。"""
+    try:
+        p = urlparse(url)
+    except Exception:
+        return ""
+    if p.scheme != "https":
+        return ""
+    h = (p.hostname or "").lower()
+    ok = (h in ALLOWED_HOSTS
+          or h.endswith(".aivaultpro.com")
+          or h.endswith(".githubusercontent.com"))
+    return url if ok else ""
+
+
+def manifest(url=None):
+    """v1.04：取并校验更新清单，返回下载器需要的完整字段。
+
+    老清单只有 version/download_url/note —— 那也能给「只提示」用（check 照旧），
+    但**下载器必须**要 sha256/size/filename，缺一不可。任何异常都抛出，
+    由调用方决定静默还是记录，不在本模块刷日志。
+    """
+    d = _fetch(url or MANIFEST_URL)
+    v = str(d.get("version", "")).strip()
+    if not _vtuple(v):
+        raise ValueError("bad version")
+    dl = _safe_download(str(d.get("download_url") or ""))
+    if not dl:
+        raise ValueError("bad download_url")
+    sha = str(d.get("sha256") or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise ValueError("bad sha256")
+    try:
+        size = int(d.get("size"))
+    except (TypeError, ValueError):
+        raise ValueError("bad size")
+    if size <= 0:
+        raise ValueError("bad size")
+    fn = str(d.get("filename") or "").strip()
+    if not fn.endswith(".zip") or "/" in fn or "\\" in fn or fn in (".", ".."):
+        raise ValueError("bad filename")
+    return {"version": v, "download_url": dl, "sha256": sha,
+            "size": size, "filename": fn,
+            "note": str(d.get("note") or "")[:120],
+            "page": _safe_page(dl)}
+
+
 def _fetch(url):
     req = urllib.request.Request(
         url, headers={"User-Agent": _UA, "Accept": "application/json"})

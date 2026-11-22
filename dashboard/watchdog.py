@@ -310,6 +310,11 @@ def _release_lock():
 
 
 def once():
+    # v1.04：升级 worker 正在切目录时，禁止看门狗把旧 server 拉回来抢端口。
+    # 标记放在安装目录的**父目录**，切换过程中任何一边都能看到。
+    if os.path.exists(os.path.join(os.path.dirname(ROOT), ".agentdash-updating")):
+        log.info("upgrade in progress -> watchdog paused")
+        return "updating"
     ensure_usb_tether()          # 每次巡检顺带确保 USB 共享开着（手机在线且未开时）
     split = is_split()           # v0.47：多个 server.py 并存 = 分裂态，必须清理
     if not split and is_healthy():

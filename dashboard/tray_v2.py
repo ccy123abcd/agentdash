@@ -25,6 +25,7 @@
       pythonw.exe dashboard\tray_v2.py
 """
 
+import ctypes
 import json
 import logging
 import logging.handlers
@@ -44,6 +45,8 @@ if DASH not in sys.path:
 
 import tray as legacy                      # noqa: E402  复用业务逻辑
 import adb_port                            # noqa: E402  v0.39：adb 控制端口 15037
+import i18n                                # noqa: E402  v1.04：托盘版本项中英文案
+import updater                             # noqa: E402  v1.04：只读更新状态，不在此下载
 from tray_win import Tray                  # noqa: E402
 
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -168,6 +171,92 @@ _PHONE_TEXT = {
     "failed":        "手机端：安装失败，点菜单重试",
     "missing":       "手机端：缺少组件（adb / APK）",
 }
+
+
+# ---- v1.04：托盘版本项 ------------------------------------------------------
+# 语言只认中文 / 英文，按 Windows 显示语言挑：zh-CN / zh-TW / zh-HK → 中文，
+# 其它一律英文。用户正在用的看板语言（apps.json.lang）暂时不影响托盘。
+def _tray_ui():
+    try:
+        lid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+        loc = "zh" if ((lid & 0xFF) == 0x04 or lid in (2052, 1028, 3076)) else "en"
+    except Exception:
+        loc = "en"
+    return i18n.ui_strings(loc)
+
+
+def _confirm(text, title="AgentDash"):
+    try:
+        return ctypes.windll.user32.MessageBoxW(None, text, title, 0x24) == 6
+    except Exception:
+        return False
+
+
+def _post_update(path):
+    url = "http://127.0.0.1:%d%s" % (legacy.PORT, path)
+    req = urllib.request.Request(
+        url, data=b"{}", method="POST",
+        headers={"X-Token": legacy.TOKEN, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return json.loads(r.read().decode("utf-8", "ignore") or "{}")
+
+
+def _update_line():
+    U = _tray_ui()
+    s = updater.state()
+    cur = s.get("current") or "v?.??"
+    st = s.get("status")
+    v = s.get("latest") or ""
+    p = s.get("percent") or 0
+    if st == "available":
+        return "%s · %s" % (cur, U["upd_msg_available"].format(v=v))
+    if st == "downloading":
+        return "%s · %s" % (cur, U["upd_msg_downloading"].format(p=p))
+    if st == "downloaded":
+        return "%s · %s" % (cur, U["upd_msg_downloaded"].format(v=v))
+    if st == "error":
+        return "%s · %s" % (cur, U["upd_msg_error"])
+    if st == "installing":
+        return "%s · %s" % (cur, U["upd_msg_installing"])
+    if st == "latest":
+        return "%s · %s" % (cur, U["upd_msg_latest"])
+    return "%s · %s" % (cur, U["upd_msg_unavailable"])
+
+
+def _update_click():
+    U = _tray_ui()
+    s = updater.state()
+    st = s.get("status")
+    if st in ("downloading", "installing"):
+        return
+    if st == "downloaded":
+        if _confirm(U["upd_confirm_install"].format(v=s.get("latest") or "")):
+            try:
+                _post_update("/api/update/install")
+            except Exception as e:
+                log.error("install request failed: %s" % e)
+        return
+    if st in ("latest", "unavailable"):
+        s = updater.check(force=True)
+        st = s.get("status")
+    if st in ("available", "error"):
+        mb = (s.get("manifest") or {}).get("size", 0) / 1048576.0
+        if _confirm(U["upd_confirm_download"].format(
+                v=s.get("latest") or "", mb="%.1f" % mb)):
+            try:
+                _post_update("/api/update/download")
+            except Exception as e:
+                log.error("download request failed: %s" % e)
+
+
+def _update_check_loop():
+    while True:
+        try:
+            updater.check(force=True)
+        except Exception:
+            pass
+        time.sleep(6 * 3600)
+
 
 
 def phone_state():
@@ -477,6 +566,7 @@ def main():
     # ---------------- 菜单 ----------------
     tray.add_item(lambda: state["text"], None)          # 状态行，灰显
     tray.add_item(lambda: phone_line(), None)           # v0.27 手机端安装状态，右键时实时重建
+    tray.add_item(lambda: _update_line(), _update_click)  # v1.04 版本 / 更新（双语）
     tray.add_separator()
     tray.add_item("打开主界面（功能说明）", open_desktop)  # v0.40 → /desktop
     tray.add_item("打开看板", open_dash)
@@ -500,6 +590,8 @@ def main():
         log.error("托盘没能就绪")
         return 1
     log.info("托盘已就绪")
+    threading.Thread(target=_update_check_loop, name="tray-update-check",
+                     daemon=True).start()
 
     # ---------------- v0.27：首次启动主动提示 ----------------
     # 只装了电脑端的用户，托盘图标除了绿点不会告诉他任何事；开机弹一次引导。

@@ -42,6 +42,7 @@ import netinfo
 import hermes_l0           # v0.07：HERMES 只读适配器（事件 + 用量账本）
 import claude_l0           # v0.15：Claude Code 只读适配器（事件）
 import i18n                # v0.08：单一语言包（UI 文案 + TTS 固定短语）
+import updater             # v1.04：更新引擎（检查 / 下载 / 校验 / 暂存）
 import license_core        # v0.28：S3 授权（Ed25519 验签 / 试用 / 换绑 / Pro 门控）
 import homescreen_page     # v0.43：iPhone 主屏幕专用引导页（模块顶部导入，别写成局部 import）
 
@@ -128,6 +129,7 @@ def _block_sizes():
                 out[k] = list(pair)
     return out
 DEFAULT_FOLDER = r"D:\Desktop\杂\A"
+CONFIG.setdefault("auto_update", False)   # v1.04：默认关，用户主动打开才自动下载
 
 FOLDER = CONFIG.get("folder") or DEFAULT_FOLDER
 BLOCKS = [b for b in (CONFIG.get("blocks") or ALL_BLOCKS) if b in ALL_BLOCKS]
@@ -152,6 +154,46 @@ def current_refresh():
     except (TypeError, ValueError):
         return 3000
     return v if v in (1500, 3000, 5000) else 3000
+
+
+def _auto_update_loop():
+    """v1.04：开关打开时每小时检查一次；有新版就后台下载，切换仍要用户确认。"""
+    while True:
+        try:
+            if CONFIG.get("auto_update"):
+                s = updater.check()
+                if s.get("status") == "available" and not s.get("busy"):
+                    updater.start_download()
+        except Exception:
+            pass
+        time.sleep(3600)
+
+
+threading.Thread(target=_auto_update_loop, name="auto-update", daemon=True).start()
+
+
+def start_install_worker():
+    """v1.04：拉起独立 worker 做目录切换，server 自己不去替换自己。"""
+    z = updater.staged()
+    if not z:
+        return False, "no_staged_package"
+    m = updater.state().get("manifest") or {}
+    ver = str(m.get("version") or "")
+    if not ver:
+        return False, "no_version"
+    pyw = os.path.join(PROJ, "runtime", "python", "pythonw.exe")
+    worker = os.path.join(ROOT, "updater_worker.py")
+    if not (os.path.isfile(pyw) and os.path.isfile(worker)):
+        return False, "missing_worker"
+    args = '"%s" --root "%s" --zip "%s" --version "%s"' % (worker, PROJ, z, ver)
+    try:
+        rc = ctypes.windll.shell32.ShellExecuteW(None, "open", pyw, args, PROJ, 0)
+        if int(rc) <= 32:
+            return False, "shell_execute_failed_%s" % rc
+    except Exception as e:
+        return False, str(e)[:120]
+    updater.mark_installing()
+    return True, ""
 
 
 def _L(zh, en):
@@ -1039,6 +1081,9 @@ def apply_config(body):
             CONFIG["haptic"] = bool(body["haptic"])
         if "mic_auto" in body:
             CONFIG["mic_auto"] = bool(body["mic_auto"])
+        # v1.04：自动更新开关，默认关；打开后只自动下载，切换仍要确认
+        if "auto_update" in body:
+            CONFIG["auto_update"] = bool(body["auto_update"])
         # 语言：zh / en，切英文自用版只改这一项，页面重载即生效
         if "lang" in body:
             CONFIG["lang"] = i18n.normalize_locale(body["lang"])
@@ -1168,15 +1213,27 @@ class Handler(BaseHTTPRequestHandler):
             if not is_lan_ip(src):
                 return self._send(403, '{"error":"lan_only"}')
             return self._send(200, json.dumps({"token": TOKEN}, ensure_ascii=False))
-        # ---- v0.41：轻量新版本提示（只提示，绝不自动更新）------------------
-        # 免 token：只回一个公开版本号 + 官网链接。清单 URL 是代码常量，
-        # 不读任何请求参数，所以没有 SSRF 面；断网/404 由模块内部静默吞掉。
+        # ---- v0.41 → v1.04：版本检查（仍然只读，不下载）-------------------
+        # 免 token：只回公开版本信息；清单 URL 是代码常量，不读请求参数。
+        # v1.04 改走 updater.check()，它顺手把下载所需字段暂存在父目录，
+        # 老清单缺 sha256/size 时 status=unavailable，提示继续隐藏，不会乱下。
         if u.path == "/api/update/check":
             import update_check
-            import desktop_page
-            return self._send(200, json.dumps(
-                update_check.check(desktop_page.package_version()),
-                ensure_ascii=False))
+            s = updater.check()
+            m = s.get("manifest") or {}
+            return self._send(200, json.dumps({
+                "ok": s.get("status") in ("available", "latest"),
+                "has_update": s.get("status") == "available",
+                "current": s.get("current", ""), "latest": s.get("latest", ""),
+                "page": m.get("page") or update_check.DEFAULT_PAGE,
+                "note": m.get("note") or s.get("error", ""),
+                "checked_at": s.get("checked_at", 0),
+            }, ensure_ascii=False))
+        # v1.04：托盘 / 设置页读下载进度与状态（带 token）
+        if u.path == "/api/update/status":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            return self._send(200, json.dumps(updater.state(), ensure_ascii=False))
         # ---- v0.27：PC 端安装引导页 + 本机 APK 分发 ------------------------
         # 只下载了电脑端的用户，托盘会把他带到 /setup；这个页面不需要 token。
         if u.path == "/setup":
@@ -1424,6 +1481,7 @@ class Handler(BaseHTTPRequestHandler):
                  "default_folder": DEFAULT_FOLDER, "apps": APPS,
                  "haptic": CONFIG.get("haptic", True),
                  "mic_auto": CONFIG.get("mic_auto", True),
+                 "auto_update": bool(CONFIG.get("auto_update", False)),
                  "lang": current_locale(), "theme": current_theme(),
                  "refresh_ms": current_refresh()}, ensure_ascii=False))
 
@@ -1543,7 +1601,8 @@ class Handler(BaseHTTPRequestHandler):
         if path not in ("/api/launch", "/api/media", "/api/config",
                         "/api/events", "/api/hermes/selftest",
                         "/api/claude/selftest", "/api/license/activate",
-                        "/api/license/open-buy"):
+                        "/api/license/open-buy", "/api/update/download",
+                        "/api/update/install"):
             return self._send(404, '{"error":"not found"}')
         if not self._authed():
             return self._send(403, '{"error":"forbidden"}')
@@ -1615,6 +1674,16 @@ class Handler(BaseHTTPRequestHandler):
             res = _activate_code(body.get("code"), bool(body.get("rebind")))
             return self._send(200 if res.get("ok") else 400,
                               json.dumps(res, ensure_ascii=False))
+
+        # v1.04：用户确认后才下载；真正切换由 /api/update/install 的独立 worker 完成
+        if path == "/api/update/download":
+            started = updater.start_download()
+            return self._send(200 if started else 400, json.dumps(
+                {"ok": started, "state": updater.state()}, ensure_ascii=False))
+        if path == "/api/update/install":
+            ok, msg = start_install_worker()
+            return self._send(200 if ok else 400, json.dumps(
+                {"ok": ok, "error": msg, "state": updater.state()}, ensure_ascii=False))
 
         if path == "/api/config":
             ok, msg = apply_config(body)

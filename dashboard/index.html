@@ -905,10 +905,24 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
             <input class="ipt" id="folderIpt" placeholder="快捷方式文件夹" data-i18n-ph="folder_ph">
             <div class="sbtn grn" id="folderScan" data-i18n="folder_scan">浏览添加</div>
           </div>
-          <!-- v1.03：设置页直接看到本机版本，不用跳 /desktop；复用已有 si_ver 文案键 -->
-          <div class="langRow" style="margin-top:auto">
-            <span class="lbl" style="margin:0;flex:1" data-i18n="si_ver">版本</span>
-            <span class="lbl" id="appVersion" style="margin:0;color:var(--dim)">--</span>
+          <!-- v1.03：设置页直接看到本机版本；v1.04：加检查 / 下载安装 / 自动更新开关 -->
+          <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="si_ver">版本</span>
+              <span class="lbl" id="appVersion" style="margin:0;color:var(--dim)">--</span>
+            </div>
+            <div class="langRow">
+              <span class="lbl" id="updState" style="margin:0;flex:1;color:var(--dim);font-size:10px">--</span>
+              <span class="sbtn" id="updCheck" data-i18n="set_check_update">检查更新</span>
+              <span class="sbtn grn" id="updInstall" style="display:none" data-i18n="set_install_update">下载并安装</span>
+            </div>
+            <div class="langRow" data-i18n-title="set_auto_update_hint">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="set_auto_update">自动更新</span>
+              <div class="langSeg" id="autoUpdateGrid">
+                <span class="lseg" data-auto="0" data-i18n="st_disabled">停用</span>
+                <span class="lseg" data-auto="1" data-i18n="st_enabled">启用</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -2421,15 +2435,71 @@ function renderAppList(){
   });
 }
 
+// ---- v1.04：设置页更新区 ---------------------------------------------------
+let UPD_STATE = null, UPD_WIRED = false;
+function updLabel(s){
+  const cur = s.current || '--', st = s.status || '', v = s.latest || '';
+  if (st === 'available')   return cur + ' · ' + T('upd_msg_available', {v: v});
+  if (st === 'downloading') return cur + ' · ' + T('upd_msg_downloading', {p: s.percent || 0});
+  if (st === 'downloaded')  return cur + ' · ' + T('upd_msg_downloaded', {v: v});
+  if (st === 'error')       return cur + ' · ' + T('upd_msg_error');
+  if (st === 'installing')  return cur + ' · ' + T('upd_msg_installing');
+  if (st === 'latest')      return cur + ' · ' + T('upd_msg_latest');
+  return cur + ' · ' + T('upd_msg_unavailable');
+}
+function postUpdate(path){
+  return req(path, {method:'POST',
+    headers: Object.assign({}, HDR, {'Content-Type':'application/json'}),
+    body:'{}'}, 15000).then(r => r.json()).catch(() => ({}));
+}
+function renderUpdate(){
+  req('/api/update/status', {headers: HDR}, 6000).then(r => r.json()).then(s => {
+    UPD_STATE = s;
+    const vEl = $('appVersion'), sEl = $('updState'), bEl = $('updInstall');
+    if (vEl) vEl.textContent = s.current || '--';
+    if (sEl) sEl.textContent = updLabel(s);
+    if (bEl) bEl.style.display = (s.status === 'downloaded') ? '' : 'none';
+    document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
+      el.classList.toggle('on', (el.dataset.auto === '1') === !!CFG.auto_update);
+    });
+  }).catch(() => {});
+  if (UPD_WIRED) return;
+  UPD_WIRED = true;
+  const chk = $('updCheck');
+  if (chk) chk.addEventListener('click', () => {
+    req('/api/update/check', {headers: HDR}, 10000)
+      .then(r => r.json()).then(() => renderUpdate()).catch(() => {});
+  });
+  const ins = $('updInstall');
+  if (ins) ins.addEventListener('click', async () => {
+    let s = UPD_STATE || {};
+    if (s.status === 'downloaded') {
+      if (!confirm(T('upd_confirm_install', {v: s.latest || ''}))) return;
+      await postUpdate('/api/update/install');
+      renderUpdate(); return;
+    }
+    if (s.status === 'latest' || s.status === 'unavailable') {
+      s = await req('/api/update/check', {headers: HDR}, 10000)
+        .then(r => r.json()).catch(() => ({}));
+    }
+    if (s.status === 'available' || s.status === 'error') {
+      const mb = ((s.manifest || {}).size || 0) / 1048576.0;
+      if (!confirm(T('upd_confirm_download', {v: s.latest || '', mb: mb.toFixed(1)}))) return;
+      await postUpdate('/api/update/download');
+      renderUpdate();
+    }
+  });
+  document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
+    el.addEventListener('click', async () => {
+      CFG.auto_update = el.dataset.auto === '1';
+      await saveCfg({auto_update: CFG.auto_update});
+      renderUpdate();
+    });
+  });
+}
+
 function renderSettings(){
-  // v1.03：设置页显示本机版本。走已有免 token 的 /api/update/check；
-  // 就算官网清单 404 / 断网，它也会把 current 填成本机版本，不会留空吓人。
-  const vEl = $('appVersion');
-  if (vEl && vEl.textContent === '--') {
-    req('/api/update/check', {}, 8000).then(r => r.json())
-      .then(d => { vEl.textContent = d.current || '--'; })
-      .catch(() => {});
-  }
+  renderUpdate();
   const set = new Set(CFG.blocks || []);
   // v0.20：徽标直接写「行×列」形态名（以前只显示占几列，1×2 和 2×2 都显示 2，分不清）；
   // 只有一种形态的模块（进程 / 内存 TOP / VIBE 日志）置灰、不给点。点 chip 本身仍是开关。
