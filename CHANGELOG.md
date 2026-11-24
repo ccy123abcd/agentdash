@@ -155,3 +155,32 @@ Stripe 付款成功页尚未上线（`/agentdash/thanks` 仍落回网站首页�
 ## v1.04 → v1.05 · 2026-11-23
 
 - feat(power): 手机断线10分钟深度待机关相机省电 + 电脑端按昨晚意图adb唤起重连
+
+## v1.05 → v1.06 · 2026-11-23
+
+本版改动（一键安装器 + GD 白名单，版本号由 Morty 定死 1.06；单内交付，未打 tag、未上线）：
+
+- feat(installer): 新增 Inno Setup 安装器 `AgentDash-Setup-v1.06.exe`，一键装到
+  `%LOCALAPPDATA%\AgentDash`（避开空格/中文路径），建桌面「AgentDash」+开始菜单+
+  卸载程序；快捷方式直指 `runtime\python\pythonw.exe` + `dashboard\tray_v2.py`，
+  工作目录为安装目录，不经过 bat、不弹黑窗。绿色 zip 退到幕后当托盘更新包。
+- fix(update): `update_check.py` 的 ALLOWED_HOSTS 加入 `drive.usercontent.google.com`，
+  放行 Google Drive 更新包直链（官网 302 方案的补充）。
+- build: `detect_version()` 支持 `AGENTDASH_PACKAGE_VERSION` 环境变量覆盖，
+  供"单内交付、暂不打 tag"的 v1.06 打包用；正常发版仍以 git tag 为准。
+- 不变：dashboard 功能代码、托盘更新逻辑、v1.05 已发的 latest.json/下载页均未动，
+  试用期仍是 3 天（5 天改动独立为 v1.07，见下节）。
+
+## v1.05 → v1.07 · 2026-11-23
+
+本版改动（试用期 3 天 → 5 天；按用户铁律「有改动就 +0.01」独立成版。
+v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区间从 v1.05 直接到 v1.07）：
+
+- change(license): 用户拍板试用期 3 天 → 5 天。`license_core.py` 的 `TRIAL_SECONDS`
+  72h→120h，中英 `lic_gate_msg` 与包内 README/使用说明、仓库 README/docs/产品规划
+  全部同步；Pro 仍是 mic/camera/tts/spirit-pet 四项、收费与到期行为不变，只放宽
+  试用时长。官网 3 天文案由 Morty 上线时同步改。
+- build: 安装器与更新 zip 一并升版到 v1.07（`AgentDash-Setup-v1.07.exe` /
+  `AgentDash-PC-v1.07.zip`），打包/验证均以本 tag 为准，不再用环境变量覆盖。
+- 不变：v1.06 的一键安装器逻辑、GD 白名单、托盘更新逻辑、v1.05 已发的
+  latest.json/下载页均未动。

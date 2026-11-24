@@ -29,6 +29,12 @@ OUT = os.path.join(DIST, "AgentDash-PC")
 def detect_version():
     import re
     import subprocess
+    # v1.06：安装器是"单内交付、暂不发版"的版本，此时不能打 tag（tag=发版）。
+    # 允许用环境变量显式指定打包版本，仅用于这种离线的单内交付；
+    # 正常发版（release.py 打完 tag）时不设这个变量，仍以 git tag 为准。
+    forced = os.environ.get("AGENTDASH_PACKAGE_VERSION", "").strip()
+    if re.match(r"^v\d+\.\d+$", forced):
+        return forced
     try:
         tag = subprocess.check_output(
             ["git", "describe", "--tags", "--abbrev=0"], cwd=ROOT,
@@ -158,7 +164,7 @@ FREE / PRO
         media controls, ...), forever.
   Pro:  one-time purchase, unlocks "phone as microphone", "phone as
         camera", voice read-out and the spirit pet.
-  Fresh installs get a full 3-day trial. After it ends, mic/camera
+  Fresh installs get a full 5-day trial. After it ends, mic/camera
   are locked; everything else keeps working.
   Buy & activate (no copy/paste):
     On the PC open the dashboard > Settings > Pro license
@@ -443,7 +449,7 @@ AgentDash 是「电脑端 + 手机端」一套两件，只装任意一件都用�
 【免费版 / Pro】
   免费：完整看板（状态页、AI 事件、用量、启动器、媒体控制等）永久可用。
   Pro：一次性买断，解锁「手机当麦克风」「手机当摄像头」，以及语音播报、灵宠。
-  新装后有 3 天完整试用；试用结束后麦克风 / 摄像头会锁定，看板其它功能照常用。
+  新装后有 5 天完整试用；试用结束后麦克风 / 摄像头会锁定，看板其它功能照常用。
   购买与激活（不用复制粘贴）：
     电脑上打开看板 → 设置 → Pro 授权（托盘右键「Pro 激活 / 授权状态」也能直接打开）
     → 点「购买 Pro · CA$4.99」→ 在浏览器里付款 → 付款成功页点「激活」
@@ -782,7 +788,7 @@ Please read README.txt (English, primary) one level up.
 """
 
 # v0.28：授权运行态 / 私钥 / 码文件一律不进分发包。
-# 客户拿到的是「干净的 3 天试用」状态，不会继承开发者自己那台机器的激活档。
+# 客户拿到的是「干净的 5 天试用」状态，不会继承开发者自己那台机器的激活档。
 # v0.31：`license_state.json.<pid>.<tid>.tmp` 这种写盘残留也必须排掉 ——
 # 它们是进程被强杀时留下的状态副本，里面有完整激活码，之前漏进了 v0.30 包。
 IGNORE = shutil.ignore_patterns(

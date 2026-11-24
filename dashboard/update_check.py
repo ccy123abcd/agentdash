@@ -26,7 +26,10 @@ MANIFEST_URL = "https://aivaultpro.com/downloads/latest.json"
 # 清单没给 download_url 时的兜底：官网产品页（首页实际指向带 .html 的静态页）。
 DEFAULT_PAGE = "https://aivaultpro.com/agentdash.html"
 ALLOWED_HOSTS = ("aivaultpro.com", "www.aivaultpro.com",
-                 "github.com", "www.github.com")
+                 "github.com", "www.github.com",
+                 # v1.06：Morty 把更新包直链放 Google Drive，_safe_download 放行其下载域；
+                 # 仍是 https + 精确域名，不放行任意子域/其它网盘。
+                 "drive.usercontent.google.com")
 # Cloudflare 会拦默认 Python-urllib UA（线上请求踩过的老坑），必须带浏览器 UA。
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")

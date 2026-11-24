@@ -285,7 +285,7 @@ UI_ZH = {
     "lic_err_online":   "在线激活失败，请检查网络后重试",
     "lic_err_other":    "激活失败：{msg}",
     "lic_gate":         "Pro 功能已锁定",
-    "lic_gate_msg":     "3 天试用已结束；麦克风与摄像头需要在电脑端看板「设置 → Pro 授权」输入激活码。",
+    "lic_gate_msg":     "5 天试用已结束；麦克风与摄像头需要在电脑端看板「设置 → Pro 授权」输入激活码。",
     # v1.01：手机端付费引导。键名故意不带 lic_ 前缀 —— 服务端对手机 UA 会把所有
     # lic_* 文案从字符串表里摘掉（那是激活码面板用的），这两条必须留下来。
     "upsell_btn":       "在电脑上开通 · CA$4.99",
@@ -638,7 +638,7 @@ UI_EN = {
     "lic_err_online":   "Online activation failed; check your connection",
     "lic_err_other":    "Activation failed: {msg}",
     "lic_gate":         "Pro features locked",
-    "lic_gate_msg":     "The 3-day trial ended. Enter a Pro code in Settings → Pro license on the PC dashboard.",
+    "lic_gate_msg":     "The 5-day trial ended. Enter a Pro code in Settings → Pro license on the PC dashboard.",
     "upsell_btn":       "Unlock on PC · CA$4.99",
     "upsell_hint":      "Tap once — the payment page opens in your PC browser. Activation is automatic after payment.",
     "lic_pro_tag":      "Pro",

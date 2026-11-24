@@ -33,3 +33,7 @@ VBCABLE_Driver_Pack45.zip
 # v1.00：运行态产物（更不该进仓库 —— mic-last.wav 是麦克风录音本体）
 /mic/
 dashboard/icons/cache/
+
+# v1.06+：安装器只入库 .iss 源码；编译产物与解压临时目录不进仓库
+/installer/output/
+/installer/staged/

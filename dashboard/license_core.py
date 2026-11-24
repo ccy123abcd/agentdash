@@ -7,7 +7,7 @@
   · APK 端**不放任何授权逻辑、不放购买入口**；授权只在电脑端。
   · 激活码自带 Ed25519 签名，签的内容至少覆盖：设备指纹 + 权益 + 签发时间。
     本机只带公钥验签，私钥绝不在包 / 仓库 / 外发文件里。
-  · 一次性在线激活 → 之后永久离线可用；72 小时本地试用；1 台设备绑定；
+  · 一次性在线激活 → 之后永久离线可用；5 天本地试用；1 台设备绑定；
     每月 2 次换绑；无账号注册。
   · entitlements 用位掩码，ENTITLEMENTS 顺序一旦发布就只追加不重排，保证向前兼容。
 
@@ -19,7 +19,7 @@
   内存完整性自校验；能改本机文件的人本来就能改代码。
   v0.35 起试用起点另存两处外部锚点（HKCU\\Software\\AgentDash 与
   %LOCALAPPDATA%\\AgentDash\\install.json），只是为了挡掉「删掉程序目录里两个 json
-  就重置 72 小时」这种零成本操作；三处都删掉仍然能重置，这是已知且接受的边界。
+  就重置 5 天试用」这种零成本操作；三处都删掉仍然能重置，这是已知且接受的边界。
 
 文件位置：
   license_state.json / device_id.json 跟本模块同目录（dashboard/），属于运行态，
@@ -74,7 +74,10 @@ def buy_url(fp=None):
     return BUY_URL + ("?client_reference_id=" + quote(str(fp)) if fp else "")
 
 ENTITLEMENTS = ("mic", "camera", "tts", "spirit-pet")   # 只追加，不重排
-TRIAL_SECONDS = 72 * 3600
+# v1.06：用户拍板试用期 3 天 → 5 天（Morty 2026-11-23 单内确认）。
+# 收费模式、Pro 四项权益、锚点/到期逻辑一律不变，只改这一个时长常量；
+# UI 的「剩余 N 天 M 小时」由 trial_left_s 现算，跟着这里自动变 5。
+TRIAL_SECONDS = 120 * 3600
 MAX_REBINDS = 2
 REBIND_WINDOW = "calendar_month"        # 自然月（本地时区），到期自动清零
 
@@ -540,7 +543,7 @@ def _write_json(path, obj):
             pass
         raise
     # 再留一份 .bak：万一某次写盘被打断，还能从备份恢复，不至于把已激活
-    # 的用户误判成「重新开始 3 天试用」。
+    # 的用户误判成「重新开始 5 天试用」。
     try:
         bak = tmp + ".bak"
         with open(bak, "w", encoding="utf-8") as f:
@@ -569,7 +572,7 @@ def _load_state():
     now = max(raw_now, seen) if seen <= raw_now + 86400 else raw_now
 
     # v0.35：状态文件 + 外部锚点一起取**最早**的合理时间。
-    # 只看状态文件的话，删掉 license_state.json 和 .bak 就重新起算 72 小时；
+    # 只看状态文件的话，删掉 license_state.json 和 .bak 就重新起算 5 天；
     # 有了锚点，删文件读到的是注册表 / %LOCALAPPDATA% 里那份原始时间。
     cands = []
     ts_file = float(d.get("trial_start") or 0)
