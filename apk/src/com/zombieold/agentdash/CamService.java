@@ -62,6 +62,9 @@ public class CamService extends Service {
     public static volatile String activeHost = "";
     /** v1.03：discover() 拿到新电脑 IP 后放这里，发送线程下一帧前并进候选表 */
     public static volatile String pendingHosts = "";
+    /** v1.05：深度待机中（相机已关、不采图不耗电，但服务还活着等电脑唤醒）。
+     *  给 Bridge/页面查状态用；区分"用户主动关"(running=false 且 stopped)和"临时休眠"。 */
+    public static volatile boolean deepStandby = false;
 
     /** 只记首选地址，不在这里碰 socket —— 网络操作全部留在 sendThread 上做。 */
     public static void preferHost(String ip) {
@@ -74,6 +77,12 @@ public class CamService extends Service {
     private static final int CONNECT_TIMEOUT_MS = 1200;
     /** 已经退到备用链路后，每隔这么久回头试一次首选（USB） */
     private static final long REPREFER_MS = 60000L;
+    /** v1.05 省电：连续这么久没有任何一帧成功推给电脑 → 关相机进深度待机。
+     *  用户拍板 10 分钟：够短到晚上关机后一晚上不烧相机，够长到不误伤重启 WiFi 抖动。 */
+    private static final long DEEP_STANDBY_MS = 10 * 60 * 1000L;
+    /** v1.05：深度待机时的兜底自检周期（3 分钟）。主力唤醒靠电脑端 adb push host；
+     *  这个是"电脑起来了但没 push / adb 未授权"时的最后兜底，一次 connect 约 1.2s，可忽略。 */
+    private static final long DEEP_PROBE_MS = 3 * 60 * 1000L;
 
     private String host = "";
     /** 候选主机列表，顺序即优先级：USB → WiFi → 其它 */
@@ -94,11 +103,17 @@ public class CamService extends Service {
     /** 待发队列只留 2 帧：网络慢就丢旧的，不堆内存 */
     private final ArrayBlockingQueue<byte[]> queue = new ArrayBlockingQueue<>(2);
     private volatile long lastFrameAt = 0;
+    /** v1.05：最后一帧成功推给电脑的时刻。深度待机判定就看它。 */
+    private volatile long lastSentAt = 0;
+    /** v1.05：第一次尝试推流的时刻，作为"从没成功过"时的计时起点。 */
+    private volatile long firstTryAt = 0;
+    /** v1.05：深度待机时的下一次兜底自检时刻。 */
+    private volatile long nextProbeAt = 0;
     private Socket sock;
     private OutputStream out;
 
     public static String stateJson() {
-        return "{\"on\":" + running + ",\"cam\":" + which
+        return "{\"on\":" + running + ",\"standby\":" + deepStandby + ",\"cam\":" + which
                 + ",\"host\":\"" + activeHost + "\""
                 + ",\"msg\":\"" + msg.replace("\"", "'") + "\"}";
     }
@@ -143,8 +158,17 @@ public class CamService extends Service {
             String h = intent.getStringExtra(EXTRA_HOST);
             if (h != null && h.trim().length() > 0) setHosts(h);
         }
+        // v1.05：能走到这里说明是"开"语义（STOP/FLIP 已在上面 return）。
+        // 电脑端 adb 唤起 / discover 推新 IP 都算"电脑回来了"：退出深度待机、恢复通知文案。
+        if (deepStandby) {
+            deepStandby = false;
+            lastSentAt = System.currentTimeMillis();
+            msg = "wake";
+        }
         startForegroundNote();
+        // 深度待机时我把相机 close 了、running 置 false，所以这里会重新 openCamera。
         if (!running) startCamera();
+        updateNote();
         return START_STICKY;
     }
 
@@ -158,14 +182,32 @@ public class CamService extends Service {
             ch.setShowBadge(false);
             nm.createNotificationChannel(ch);
         }
+        startForeground(CH_NOTE, buildNote());
+    }
+
+    /** v1.05：通知文案分两态 —— 真在推 / 深度待机（电脑关机，相机已关不耗电）。 */
+    private Notification buildNote() {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CH_ID)
                 : new Notification.Builder(this);
-        b.setContentTitle("手机摄像头正在推给电脑")
-                .setContentText("关掉这个服务：回到看板点「关」")
-                .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setOngoing(true);
-        startForeground(CH_NOTE, b.build());
+        if (deepStandby) {
+            b.setContentTitle("摄像头待机中 · 电脑离线")
+                    .setContentText("相机已关不耗电 · 电脑开机后自动恢复推流");
+        } else {
+            b.setContentTitle("手机摄像头正在推给电脑")
+                    .setContentText("关掉这个服务：回到看板点「关」");
+        }
+        b.setSmallIcon(android.R.drawable.ic_menu_camera).setOngoing(true);
+        return b.build();
+    }
+
+    private void updateNote() {
+        try {
+            NotificationManager nm =
+                    (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.notify(CH_NOTE, buildNote());
+        } catch (Throwable ignored) {
+        }
     }
 
     // ---------------------------------------------------------------- 相机
@@ -357,7 +399,33 @@ public class CamService extends Service {
     private final Runnable senderLoop = new Runnable() {
         @Override
         public void run() {
+            firstTryAt = System.currentTimeMillis();
             while (true) {
+                // v1.05 深度待机：相机已 close、没有新帧。这里只做极低频兜底自检。
+                // 主力唤醒是电脑端 adb 带 host 拉起（走 onStartCommand，秒级）；
+                // 这个 3 分钟自检只是"电脑起来了但没 push"的最后兜底，一次 connect ~1.2s。
+                if (deepStandby) {
+                    long nowProbe = System.currentTimeMillis();
+                    if (hosts.length > 0 && nowProbe >= nextProbeAt) {
+                        nextProbeAt = nowProbe + DEEP_PROBE_MS;
+                        if (ensureSocket()) {
+                            deepStandby = false;
+                            lastSentAt = nowProbe;
+                            msg = "wake probe";
+                            camHandler.post(new Runnable() {
+                                @Override public void run() { openCamera(); }
+                            });
+                            updateNote();
+                        }
+                    }
+                    try {
+                        Thread.sleep(1000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    continue;
+                }
+
                 byte[] jpeg;
                 try {
                     jpeg = queue.poll(1, TimeUnit.SECONDS);
@@ -399,6 +467,11 @@ public class CamService extends Service {
                     // v0.45：1s→2s→4s→…→30s，成功发帧后清零
                     backoffMs = backoffMs == 0 ? 1000 : Math.min(backoffMs * 2, 30000);
                     nextRetryAt = System.currentTimeMillis() + backoffMs;
+                    // v1.05：连续 10 分钟没成功推过一帧 → 电脑多半关机了，关相机省电。
+                    // lastSentAt 为 0 表示从没成功过，也按"进待机前的最后一次尝试"计时，
+                    // 用 firstTryAt 兜底，避免开机就连不上时永远不进待机。
+                    long since = lastSentAt > 0 ? lastSentAt : firstTryAt;
+                    if (since > 0 && nowMs - since >= DEEP_STANDBY_MS) enterDeepStandby();
                     continue;
                 }
                 try {
@@ -407,6 +480,7 @@ public class CamService extends Service {
                             (byte) (jpeg.length >>> 8), (byte) jpeg.length});
                     out.write(jpeg);
                     out.flush();
+                    lastSentAt = System.currentTimeMillis();   // v1.05：成功推一帧，重置待机计时
                     backoffMs = 0;              // v0.45：链路恢复，退避清零
                     nextRetryAt = 0;
                 } catch (Exception e) {
@@ -496,6 +570,21 @@ public class CamService extends Service {
         reader = null;
     }
 
+    /** v1.05：进深度待机——关掉相机硬件（耗电发热大头），服务本身留着等电脑唤醒。
+     *  与 MicService v0.49 的待机对称：连上才采集，断线够久就停，不空转烧电。 */
+    private void enterDeepStandby() {
+        if (deepStandby) return;
+        deepStandby = true;
+        running = false;
+        msg = "deep standby";
+        nextProbeAt = System.currentTimeMillis() + DEEP_PROBE_MS;
+        closeCamera();          // 关 session + device + reader，相机传感器真正断电
+        closeSocket();
+        queue.clear();
+        android.util.Log.i("AgentDashCam", "deep standby: camera closed (pc offline 10min)");
+        updateNote();
+    }
+
     private void fail(String why) {
         msg = "error:" + why;
         running = false;
@@ -503,6 +592,7 @@ public class CamService extends Service {
 
     private void stopAll() {
         running = false;
+        deepStandby = false;
         msg = "idle";
         closeCamera();
         closeSocket();

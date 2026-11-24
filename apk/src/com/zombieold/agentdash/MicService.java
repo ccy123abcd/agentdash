@@ -99,8 +99,14 @@ public class MicService extends Service {
     private static final int CH_NOTE = 0x0CA2;
     private static final int CONNECT_TIMEOUT_MS = 1200;
     private static final long REPREFER_MS = 60000L;
-    /** v0.49：待机时每 20 秒试连一次电脑（一次 connect 约 1.2 秒超时，开销可忽略） */
-    private static final long STANDBY_RETRY_MS = 20000L;
+    /** v1.05：待机兜底自检周期由 20 秒拉长到 3 分钟（用户拍板）。
+     *  主力唤醒是电脑端 adb push host（retryNow=true 秒级），这个只是"电脑起来了但没 push"
+     *  的最后兜底。一次 connect 约 1.2 秒超时，3 分钟一次耗电可忽略。 */
+    private static final long STANDBY_RETRY_MS = 3 * 60 * 1000L;
+    /** v1.05：降级迟滞——连续失败这么久才 markLinked(false) 放锁停采。
+     *  修的正是实测那 774 次 WakeLock ACQ/REL 抖动：连上→写失败→放锁→再连→再放锁，
+     *  在连接边缘反复横跳。升级(→linked)保持果断，降级加确认，抖动即消失。 */
+    private static final long UNLINK_GUARD_MS = 8000L;
 
     private volatile String[] hosts = new String[0];
     private volatile int hostIdx = 0;
@@ -115,10 +121,12 @@ public class MicService extends Service {
     private volatile int wantSrc = 0;
     /** v0.49：TCP 已经连上电脑 = 有人要音频。只有 linked 时才开 AudioRecord、才持唤醒锁 */
     private volatile boolean linked = false;
-    /** 网络变化 / 被电脑端 adb 唤起时置 true，让待机循环立刻重连，不等 20 秒 */
+    /** 网络变化 / 被电脑端 adb 唤起时置 true，让待机循环立刻重连，不等 3 分钟兜底 */
     private volatile boolean retryNow = false;
     /** v1.02：待机连续失败计数，攒够就触发一次自身 UDP 发现 */
     private int standbyFails = 0;
+    /** v1.05：降级迟滞——第一次链路失败的时刻。持续失败够 UNLINK_GUARD_MS 才放锁。 */
+    private volatile long firstFailMs = 0;
     /** 前台通知是否已经起过（重复 onStartCommand 时不要反复 startForeground） */
     private boolean fgStarted = false;
     private ConnectivityManager.NetworkCallback netCb;
@@ -166,7 +174,7 @@ public class MicService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        // v0.49：网络一变（插 USB 共享 / WiFi 重连）就立刻重连电脑，别等 20 秒周期。
+        // v0.49：网络一变（插 USB 共享 / WiFi 重连）就立刻重连电脑，别等 3 分钟兜底周期。
         // 夜间待机时这段回调本身不耗电，是系统在网卡状态变化时叫我们。
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
@@ -265,12 +273,24 @@ public class MicService extends Service {
         if (linked == on) return;
         linked = on;
         if (on) {
+            firstFailMs = 0;             // v1.05：连上了，清掉降级迟滞计时
             acquireWakeLock();
         } else {
             releaseWakeLock();
         }
         updateNote();
         Log.i("AgentDashMic", on ? "linked -> streaming" : "unlinked -> standby");
+    }
+
+    /** v1.05 降级迟滞：链路失败先记时刻，不立刻放锁；连续失败够 8 秒才 markLinked(false)。
+     *  连接边缘的偶发单帧失败不再触发 ACQ/REL 抖动（实测一晚 774 次的元凶）。 */
+    private void noteLinkFail() {
+        if (firstFailMs == 0) {
+            firstFailMs = System.currentTimeMillis();
+        } else if (System.currentTimeMillis() - firstFailMs >= UNLINK_GUARD_MS) {
+            markLinked(false);
+            firstFailMs = 0;
+        }
     }
 
     private void acquireWakeLock() {
@@ -590,7 +610,7 @@ public class MicService extends Service {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
             boolean handshake = false;
             while (wantRun) {
-                // v0.49 待机：不攒帧、不持锁，最多每 20 秒试连一次电脑。
+                // v0.49 待机 / v1.05：不攒帧、不持锁，最多每 3 分钟试连一次电脑。
                 // 网络变化或被电脑端 adb 唤起时 retryNow=true，立刻试，不等周期。
                 if (!linked) {
                     queue.clear();
@@ -644,8 +664,9 @@ public class MicService extends Service {
                 }
 
                 if (!ensureSocket()) {
-                    // v0.49：连不上就进待机（放唤醒锁 + 停采集），不再空转烧 CPU
-                    markLinked(false);
+                    // v0.49：连不上就进待机（放唤醒锁 + 停采集），不再空转烧 CPU。
+                    // v1.05：加降级迟滞——偶发单帧失败不立刻放锁，连续失败 8 秒才降级，消抖。
+                    noteLinkFail();
                     nextRetryAt = System.currentTimeMillis() + STANDBY_RETRY_MS;
                     handshake = false;
                     continue;
@@ -660,12 +681,13 @@ public class MicService extends Service {
                             (byte) (pcm.length >>> 8), (byte) pcm.length});
                     out.write(pcm);
                     out.flush();
+                    firstFailMs = 0;            // v1.05：写成功，清掉降级迟滞计时
                     backoffMs = 0;              // v0.45：链路恢复，退避清零
                     nextRetryAt = 0;
                 } catch (Exception e) {
                     closeSocket();
                     handshake = false;
-                    markLinked(false);          // v0.49：链路断了立刻进待机，停采集放锁
+                    noteLinkFail();             // v1.05：迟滞降级，避免边缘抖动反复放锁
                     hostIdx = (hostIdx + 1) % hosts.length;
                     repreferAt = System.currentTimeMillis() + REPREFER_MS;
                     msg = "failover -> " + hosts[hostIdx];

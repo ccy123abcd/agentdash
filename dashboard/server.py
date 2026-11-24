@@ -43,6 +43,7 @@ import hermes_l0           # v0.07：HERMES 只读适配器（事件 + 用量账
 import claude_l0           # v0.15：Claude Code 只读适配器（事件）
 import i18n                # v0.08：单一语言包（UI 文案 + TTS 固定短语）
 import updater             # v1.04：更新引擎（检查 / 下载 / 校验 / 暂存）
+import wake                # v1.05：手机省电待机后，电脑端按昨晚意图 adb 唤起重连
 import license_core        # v0.28：S3 授权（Ed25519 验签 / 试用 / 换绑 / Pro 门控）
 import homescreen_page     # v0.43：iPhone 主屏幕专用引导页（模块顶部导入，别写成局部 import）
 
@@ -1973,6 +1974,44 @@ def license_guard():
             pass
 
 
+def _cam_on_now():
+    """cam 此刻是否真在推（有帧进来才算），作为"昨晚意图"的记录源。"""
+    try:
+        return bool(cam_bridge.status().get("on"))
+    except Exception:
+        return False
+
+
+def _mic_on_now():
+    try:
+        return bool(mic_bridge.status().get("on"))
+    except Exception:
+        return False
+
+
+def wake_boot():
+    """v1.05：开机/服务启动后，先起意图记录，再按昨晚意图 adb 唤起手机。
+
+    延迟 3 秒：等两个桥 bind 完、授权门控就绪，唤起后手机来连才不会被门控挡掉。
+    USB 常插场景下手机端收到 cam.start/mic.start 会立刻退待机重连（秒级）。
+    """
+    time.sleep(3)
+    # 未授权时唤起也没用（手机来连会被门控挡掉），等用户激活后本次会话不主动唤，
+    # 但意图记录线程仍在跑，激活后手机端/网页手动开一次即可继续。
+    if not (license_core.allowed("camera") or license_core.allowed("mic")):
+        print("wake_boot: not licensed, skip intent wake", flush=True)
+        return
+    woke = wake.wake_once(mic_auto=bool(CONFIG.get("mic_auto", True)))
+    print("wake_boot: intent-driven wake = %s" % woke, flush=True)
+
+
+def start_wake():
+    """由 main() 调用：常驻记录意图 + 开机按意图唤起。未授权时不记录也不唤起。"""
+    threading.Thread(target=wake.intent_loop, args=(_cam_on_now, _mic_on_now),
+                     daemon=True).start()
+    threading.Thread(target=wake_boot, daemon=True).start()
+
+
 def _activate_code(code, rebind=False):
     """统一激活入口（POST /api/license/activate 与 GET /license/redeem 共用）。
 
@@ -2104,6 +2143,7 @@ def main():
     threading.Thread(target=discover_loop, daemon=True).start()
     # v0.28：改成授权门控后的启动；未激活且试用过期时两个桥都不拉起。
     ensure_bridges()
+    start_wake()             # v1.05：记录推流意图 + 开机按意图 adb 唤起手机
     threading.Thread(target=license_guard, daemon=True).start()
     threading.Thread(target=zoomcam_boot, daemon=True).start()
     hermes_l0.start(append_event, LOG_DIR)   # v0.07：HERMES 只读轮询（事件 + 用量）
