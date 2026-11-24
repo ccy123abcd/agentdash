@@ -46,6 +46,7 @@ import updater             # v1.04：更新引擎（检查 / 下载 / 校验 / �
 import wake                # v1.05：手机省电待机后，电脑端按昨晚意图 adb 唤起重连
 import license_core        # v0.28：S3 授权（Ed25519 验签 / 试用 / 换绑 / Pro 门控）
 import homescreen_page     # v0.43：iPhone 主屏幕专用引导页（模块顶部导入，别写成局部 import）
+import diagnostics         # v1.08：匿名诊断回传（opt-in，默认关，脱敏）
 
 try:
     from pycaw.pycaw import AudioUtilities
@@ -131,6 +132,9 @@ def _block_sizes():
     return out
 DEFAULT_FOLDER = r"D:\Desktop\杂\A"
 CONFIG.setdefault("auto_update", False)   # v1.04：默认关，用户主动打开才自动下载
+# v1.08：匿名诊断回传，默认关（opt-in）；端点默认指向平台，可被用户配置覆盖。
+CONFIG.setdefault("diag_enabled", False)
+CONFIG.setdefault("diag_endpoint", "https://aivaultpro.com/api/agentdash/diag")
 
 FOLDER = CONFIG.get("folder") or DEFAULT_FOLDER
 BLOCKS = [b for b in (CONFIG.get("blocks") or ALL_BLOCKS) if b in ALL_BLOCKS]
@@ -171,6 +175,7 @@ def _auto_update_loop():
 
 
 threading.Thread(target=_auto_update_loop, name="auto-update", daemon=True).start()
+diagnostics.start_watcher()   # v1.08：opt-in 后才抓日志错误摘要，默认关零开销
 
 
 def start_install_worker():
@@ -1085,6 +1090,13 @@ def apply_config(body):
         # v1.04：自动更新开关，默认关；打开后只自动下载，切换仍要确认
         if "auto_update" in body:
             CONFIG["auto_update"] = bool(body["auto_update"])
+        # v1.08：匿名诊断回传，opt-in 默认关；端点只接受 https，防被改成本地明文外发
+        if "diag_enabled" in body:
+            CONFIG["diag_enabled"] = bool(body["diag_enabled"])
+        if "diag_endpoint" in body:
+            ep = str(body["diag_endpoint"] or "").strip()
+            if ep.startswith("https://"):
+                CONFIG["diag_endpoint"] = ep[:300]
         # 语言：zh / en，切英文自用版只改这一项，页面重载即生效
         if "lang" in body:
             CONFIG["lang"] = i18n.normalize_locale(body["lang"])
@@ -1473,6 +1485,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(
                 license_core.status(), ensure_ascii=False))
 
+        # ---- v1.08：匿名诊断回传（opt-in，默认关）------------------------------
+        if u.path == "/api/diag/preview":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            return self._send(200, json.dumps(
+                diagnostics.preview(), ensure_ascii=False))
+
         if u.path == "/api/config":
             if not self._authed():
                 return self._send(403, '{"error":"forbidden"}')
@@ -1483,6 +1502,8 @@ class Handler(BaseHTTPRequestHandler):
                  "haptic": CONFIG.get("haptic", True),
                  "mic_auto": CONFIG.get("mic_auto", True),
                  "auto_update": bool(CONFIG.get("auto_update", False)),
+                 "diag_enabled": bool(CONFIG.get("diag_enabled", False)),
+                 "diag_endpoint": CONFIG.get("diag_endpoint", ""),
                  "lang": current_locale(), "theme": current_theme(),
                  "refresh_ms": current_refresh()}, ensure_ascii=False))
 
@@ -1603,7 +1624,7 @@ class Handler(BaseHTTPRequestHandler):
                         "/api/events", "/api/hermes/selftest",
                         "/api/claude/selftest", "/api/license/activate",
                         "/api/license/open-buy", "/api/update/download",
-                        "/api/update/install"):
+                        "/api/update/install", "/api/diag/send"):
             return self._send(404, '{"error":"not found"}')
         if not self._authed():
             return self._send(403, '{"error":"forbidden"}')
@@ -1621,6 +1642,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, '{"error":"empty event"}')
             return self._send(200, json.dumps(
                 {"ok": True, "event": ev}, ensure_ascii=False))
+
+        # v1.08：匿名诊断回传（用户点"发送反馈"才触发；opt-in 默认关）
+        if path == "/api/diag/send":
+            reason = str(body.get("reason") or "manual")[:40]
+            return self._send(200, json.dumps(
+                diagnostics.send(reason), ensure_ascii=False))
 
         # v1.01：手机端「在电脑上开通 Pro」按钮 → 让**电脑**弹出付款页。
         # 为什么不在手机里直接卖：APK 一直保持「无内购、无授权逻辑、无激活码输入」，

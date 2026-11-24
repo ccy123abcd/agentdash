@@ -393,6 +393,16 @@ UI_ZH = {
     "set_auto_update_hint":"开启后自动检查并下载；真正升级前仍会确认。默认关闭。",
     "set_check_update":    "检查更新",
     "set_install_update":  "下载并安装",
+    # v1.08：匿名诊断回传（opt-in 默认关）
+    "diag_title":          "匿名诊断",
+    "diag_hint":           "默认关闭。开启后只上传版本号、系统版本、错误摘要与链路类型；绝不上传激活码、设备码、IP、摄像头画面或录音。",
+    "diag_off_hint":       "默认不上传任何数据",
+    "diag_on_hint":        "已开启：出错时可一键发送匿名诊断",
+    "diag_confirm_on":     "开启后，出错时允许把脱敏的错误摘要发给开发方用于修复；不会包含激活码、设备码、IP、画面或录音。仍可随时关闭。确定开启吗？",
+    "diag_send":           "发送反馈",
+    "diag_send_ask":       "发送前会上传一份匿名诊断（版本号 + 系统版本 + 最近错误摘要），不含隐私数据。确定发送吗？",
+    "diag_send_result":    "反馈结果：{msg}",
+    "diag_send_fail":      "发送失败",
 }
 
 UI_EN = {
@@ -743,6 +753,16 @@ UI_EN = {
     "set_auto_update_hint":"Checks and downloads in the background; you still confirm before upgrading. Off by default.",
     "set_check_update":    "Check for updates",
     "set_install_update":  "Download & install",
+    # v1.08: opt-in anonymous diagnostics (off by default)
+    "diag_title":          "Anon diagnostics",
+    "diag_hint":           "Off by default. When on, only the app version, OS version, error summary and link type are sent. Never your license code, device ID, IP, camera frames or audio.",
+    "diag_off_hint":       "No data is uploaded by default",
+    "diag_on_hint":        "On: you can send an anonymous report when something breaks",
+    "diag_confirm_on":     "When on, redacted error summaries may be sent to the developer to fix bugs. No license code, device ID, IP, frames or audio are included. You can turn it off anytime. Enable?",
+    "diag_send":           "Send feedback",
+    "diag_send_ask":       "This sends an anonymous report (app version + OS version + recent error summary). No private data. Send?",
+    "diag_send_result":    "Feedback: {msg}",
+    "diag_send_fail":      "Send failed",
 }
 
 
