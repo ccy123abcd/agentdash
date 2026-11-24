@@ -72,9 +72,10 @@ def _redact(text):
     for sec in secrets:
         if sec and len(str(sec)) >= 4:
             s = s.replace(str(sec), "[redacted]")
-    # 常见敏感形态：绝对路径、邮箱、IP、token= 参数
+    # 常见敏感形态：绝对路径（正反斜杠都要）、盘符、用户目录、邮箱、IP、token= 参数
     import re
-    s = re.sub(r"[A-Za-z]:\\\\[^\s\"']+", "[path]", s)
+    s = re.sub(r"[A-Za-z]:[\\/][^\s\"']*", "[path]", s)   # C:\foo / C:/foo（含盘符）
+    s = re.sub(r"(?i)(?:users|home|用户)[\\/][^\s\"']+", "[path]", s)
     s = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[email]", s)
     s = re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "[ip]", s)
     s = re.sub(r"(?i)(token|code|key|fp)=[^\s&]+", r"\1=[redacted]", s)
