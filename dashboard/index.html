@@ -893,6 +893,7 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
             </div>
             <div class="licMsg" id="licMsg"></div>
             <div class="licLn" style="color:var(--dim)" data-i18n="lic_hint">在官网购买后把激活码粘贴到这里；只需激活一次，之后完全离线使用。</div>
+            <div class="licLn" style="color:var(--dim)" data-i18n="lic_voucher_hint">推广兑换码（AGENTDASH- 开头）可直接粘贴到这里，离线也能激活，权益与付款完全一致。</div>
             <div class="licLn" style="color:var(--dim)" id="licLocalNote" data-i18n="lic_local_note">当前为本机激活占位。</div>
           </div>
           <!--LIC_END-->
@@ -979,17 +980,21 @@ function applyI18n(root){
     el.setAttribute('title', T(el.getAttribute('data-i18n-title')));
   });
 }
-// ---- v0.28：授权面板只在电脑浏览器出现 ----------------------------------
-// 服务端按 User-Agent 把 __AGENT_DESKTOP__ 注入成 true / false。
-// 手机 APK 里用 remove() 删掉整块 DOM（不是 display:none），保证 APK 内
-// 连激活码输入框都不存在，更不会有任何「去官网购买」按钮。
-// 直接用 file:// 打开（没经过 server 注入）时这里是未定义标识符，
-// try/catch 会落到 false —— 安全默认是不显示。
+// ---- v0.28 / v1.09：授权面板按 UA 区分显示项 -----------------------------
+// 服务端按 User-Agent 注入 __AGENT_DESKTOP__。
+// v1.09 方案 B：手机端也能输兑换码（一个码两端通用），所以不再 remove 整块 DOM ——
+// 只隐藏「购买按钮 / 换绑 / 设备码」这些电脑专属项，保留输码框。
+// 手机端依然没有任何购买入口。file:// 直开时落到 false（安全默认：不显示电脑专属项）。
 let DESKTOP = false;
 try { DESKTOP = __AGENT_DESKTOP__; } catch(_) { DESKTOP = false; }
 if (!DESKTOP) {
-  const _lp = document.getElementById('licPanel');
-  if (_lp) _lp.remove();
+  // 只隐藏电脑专属项，不删整个面板（手机要能输码）
+  ['licBuy', 'licRebind', 'licCopy'].forEach(function(id){
+    const el = document.getElementById(id);
+    if (el) { const p = el.parentElement; if (p) p.style.display = 'none'; }
+  });
+  const fpRow = document.querySelector('.licFpRow');
+  if (fpRow) fpRow.style.display = 'none';
 }
 applyI18n();
 
@@ -2149,7 +2154,7 @@ async function licRefresh(){
   else licMsg('', '');
 }
 function renderLicense(){
-  if (!DESKTOP || !LIC) return;
+  if (!LIC) return;
   const el = $('licState'), sub = $('licSub');
   if (!el || !sub) return;
   el.className = 'licState';
@@ -2173,7 +2178,6 @@ function renderLicense(){
   if (note) note.style.display = (LIC.online_mode === 'local') ? '' : 'none';
 }
 async function loadLicense(){
-  if (!DESKTOP) return;
   try {
     const r = await req('/api/license/status', {headers: HDR, cache: 'no-store'}, 8000);
     if (!r.ok) return;
@@ -2182,7 +2186,6 @@ async function loadLicense(){
   } catch(_){}
 }
 async function actLicense(rebind){
-  if (!DESKTOP) return;
   const code = (($('licCode') || {}).value || '').trim();
   if (!code) { licMsg(T('lic_err_empty'), 'bad'); return; }
   licMsg('…');
@@ -2257,13 +2260,17 @@ function evEmptyHtml(){
   }
   return h;
 }
-if (DESKTOP) {
+{
+  // v1.09 方案 B：手机端也打开面板并接输码，两端共享电脑上的授权档。
   const p = $('licPanel'); if (p) p.classList.add('on');
   if ($('licGo')) $('licGo').addEventListener('click', () => actLicense(false));
-  if ($('licRebind')) $('licRebind').addEventListener('click', () => actLicense(true));
-  if ($('licCopy')) $('licCopy').addEventListener('click', copyDeviceFp);
-  if ($('licBuy')) $('licBuy').addEventListener('click', licBuy);
   if ($('licRefresh')) $('licRefresh').addEventListener('click', licRefresh);
+  if (DESKTOP) {
+    // 只有电脑端有购买 / 换绑 / 设备码复制 —— 手机端没有购买入口
+    if ($('licRebind')) $('licRebind').addEventListener('click', () => actLicense(true));
+    if ($('licCopy')) $('licCopy').addEventListener('click', copyDeviceFp);
+    if ($('licBuy')) $('licBuy').addEventListener('click', licBuy);
+  }
   loadLicense();
   setInterval(loadLicense, 60000);     // 试用倒计时 / 换绑额度跟着走
   // 付款成功页跳回本机 /license/redeem 完成激活后，切回看板窗口自动刷新一次

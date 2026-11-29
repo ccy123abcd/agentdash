@@ -176,6 +176,12 @@ def _auto_update_loop():
 
 threading.Thread(target=_auto_update_loop, name="auto-update", daemon=True).start()
 diagnostics.start_watcher()   # v1.08：opt-in 后才抓日志错误摘要，默认关零开销
+# v1.09：兑换码已兑哈希上报 + 吊销清单拉取，后台跑；激活本身永不联网等。
+try:
+    import voucher_core
+    voucher_core.start_watcher()
+except Exception:
+    pass
 
 
 def start_install_worker():
@@ -1485,6 +1491,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(
                 license_core.status(), ensure_ascii=False))
 
+        # ---- v1.09：兑换码系统状态 + 手动触发后台同步（验收用）-------------
+        if u.path == "/api/voucher/status":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            try:
+                import voucher_core
+                return self._send(200, json.dumps(voucher_core.status(), ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps({"error": str(e)}, ensure_ascii=False))
+        if path == "/api/voucher/sync":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            try:
+                import voucher_core
+                res = voucher_core.report_used()
+                return self._send(200, json.dumps(res, ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
+
         # ---- v1.08：匿名诊断回传（opt-in，默认关）------------------------------
         if u.path == "/api/diag/preview":
             if not self._authed():
@@ -1581,19 +1607,13 @@ class Handler(BaseHTTPRequestHandler):
                     data = data.replace(b"__AGENT_THEME__", current_theme().encode("ascii"))
                 except Exception:
                     pass
-                # v0.28：授权面板只在电脑浏览器出现。手机 APK 的 WebView UA 一定带
-                # Android，这里注入 false，前端会把整块面板 remove 掉（不是只隐藏），
-                # 所以 APK 里既没有激活码输入框，也没有任何「去官网购买」按钮。
+                # v0.28：授权面板按 UA 注入 DESKTOP 标志。
+                # v1.09（方案 B）：手机端现在也能输兑换码（一个码两端通用），所以
+                # 不再整段摘 DOM —— 改成前端按 DESKTOP=false 只隐藏「购买按钮 / 换绑 /
+                # 设备码」这些电脑专属项，保留输码框。手机端依然没有购买入口。
                 ua = (self.headers.get("User-Agent") or "").lower()
                 desktop = not any(x in ua for x in
                                   ("android", "iphone", "ipad", "windows phone", "mobile"))
-                if not desktop:
-                    # 手机 APK 收到的 HTML 里连授权面板的 DOM 都不存在：不是 display:none，
-                    # 也不是靠 JS 隐藏，是从源头摘掉。APK 里因此没有激活码输入框、
-                    # 没有「去官网购买」提示、没有任何购买入口。
-                    a, z = data.find(b"<!--LIC_BEGIN-->"), data.find(b"<!--LIC_END-->")
-                    if a >= 0 and z > a:
-                        data = data[:a] + data[z + len(b"<!--LIC_END-->"):]
                 try:
                     data = data.replace(b"__AGENT_DESKTOP__",
                                         b"true" if desktop else b"false")
@@ -2051,6 +2071,14 @@ def _activate_code(code, rebind=False):
     code = str(code or "").strip()
     if not code:
         return {"ok": False, "code": "empty"}
+    # v1.09：推广兑换码（AGENTDASH-XXXX-XXXX-XXXX）走本地哈希清单 + 签名验真，
+    # 与付款凭证（也叫 voucher，但那是随机串走在线换码）不是一回事，先分流。
+    if re.match(r"^AGENTDASH-", code, re.I):
+        import voucher_core
+        got = voucher_core.redeem(code)
+        if got.get("ok"):
+            ensure_bridges()      # 与付款激活一致：立刻补起 Pro 桥
+        return got
     kind = license_core.detect_kind(code)
     if kind == "voucher":
         got = license_core.redeem_voucher(code)

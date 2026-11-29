@@ -274,7 +274,9 @@ UI_ZH = {
     "lic_activate":     "激活",
     "lic_rebind":       "换绑到这台电脑",
     "lic_rebind_left":  "本月剩余换绑 {n} 次",
-    "lic_hint":         "点「购买 Pro」付款后会自动激活；也可把人工码粘贴到下面。只需激活一次，之后离线可用。",
+    "lic_hint":         "点「购买 Pro」付款后会自动激活；也可把激活码或推广兑换码（AGENTDASH-…）粘贴到下面。只需激活一次，之后离线可用。",
+    # v1.09：兑换码（AGENTDASH-…）提示 —— 付款码与推广码都走这一个框
+    "lic_voucher_hint": "推广兑换码（AGENTDASH- 开头）可直接粘贴到这里，离线也能激活，权益与付款完全一致。",
     "lic_local_note":   "当前为本机激活占位，官网自动发码服务接入后会自动切换为在线校验。",
     "lic_ok":           "激活成功",
     "lic_err_empty":    "请先粘贴激活码",
@@ -285,7 +287,7 @@ UI_ZH = {
     "lic_err_online":   "在线激活失败，请检查网络后重试",
     "lic_err_other":    "激活失败：{msg}",
     "lic_gate":         "Pro 功能已锁定",
-    "lic_gate_msg":     "5 天试用已结束；麦克风与摄像头需要在电脑端看板「设置 → Pro 授权」输入激活码。",
+    "lic_gate_msg":     "5 天试用已结束；请在设置 → Pro 授权输入激活码或 AGENTDASH- 兑换码（手机和电脑任一端输入都生效）。",
     # v1.01：手机端付费引导。键名故意不带 lic_ 前缀 —— 服务端对手机 UA 会把所有
     # lic_* 文案从字符串表里摘掉（那是激活码面板用的），这两条必须留下来。
     "upsell_btn":       "在电脑上开通 · CA$4.99",
@@ -637,7 +639,8 @@ UI_EN = {
     "lic_activate":     "Activate",
     "lic_rebind":       "Rebind to this PC",
     "lic_rebind_left":  "{n} rebinds left this month",
-    "lic_hint":         "Click Buy Pro to activate after payment; or paste a manual code below. Activate once, then offline.",
+    "lic_hint":         "Click Buy Pro to activate after payment; or paste a license / promo code (AGENTDASH-…) below. Activate once, then offline.",
+    "lic_voucher_hint": "Promo codes (starting with AGENTDASH-) work here too — offline activation, same Pro entitlements as paid.",
     "lic_local_note":   "Local activation placeholder; switches to online once the issuing service is live.",
     "lic_ok":           "Activated",
     "lic_err_empty":    "Paste a code first",
@@ -648,7 +651,7 @@ UI_EN = {
     "lic_err_online":   "Online activation failed; check your connection",
     "lic_err_other":    "Activation failed: {msg}",
     "lic_gate":         "Pro features locked",
-    "lic_gate_msg":     "The 5-day trial ended. Enter a Pro code in Settings → Pro license on the PC dashboard.",
+    "lic_gate_msg":     "The 5-day trial ended. Enter a license or AGENTDASH- promo code in Settings → Pro license (works from either phone or PC).",
     "upsell_btn":       "Unlock on PC · CA$4.99",
     "upsell_hint":      "Tap once — the payment page opens in your PC browser. Activation is automatic after payment.",
     "lic_pro_tag":      "Pro",

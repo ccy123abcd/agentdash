@@ -1,0 +1,175 @@
+{
+  "time": "2026-11-28 19:12:29",
+  "total": 24,
+  "passed": 24,
+  "items": [
+    {
+      "item": "清单签名自检",
+      "attempt": "voucher_manifest.json",
+      "result": "ok=True(ok)",
+      "expected": "True",
+      "pass": true
+    },
+    {
+      "item": "码表",
+      "attempt": "生成数量",
+      "result": "100",
+      "expected": "100",
+      "pass": true
+    },
+    {
+      "item": "码格式",
+      "attempt": "正则校验",
+      "result": "不合规 0 个",
+      "expected": "0",
+      "pass": true
+    },
+    {
+      "item": "随机假码",
+      "attempt": "10 个",
+      "result": "拒绝 10/10",
+      "expected": "10",
+      "pass": true
+    },
+    {
+      "item": "真码改一位",
+      "attempt": "5 次",
+      "result": "拒绝 5/5",
+      "expected": "5",
+      "pass": true
+    },
+    {
+      "item": "错码/空码提示",
+      "attempt": "4 种",
+      "result": "全部拒绝并给文字提示",
+      "expected": "拒绝且不闪退",
+      "pass": true
+    },
+    {
+      "item": "连续错 5 次",
+      "attempt": "5 次",
+      "result": "输错 5 次，已锁定 60 秒",
+      "expected": "锁定约 60 秒",
+      "pass": true
+    },
+    {
+      "item": "锁定后再错 5 次",
+      "attempt": "5 次",
+      "result": "输错 5 次，已锁定 120 秒",
+      "expected": "锁定约 120 秒",
+      "pass": true
+    },
+    {
+      "item": "篡改一个码哈希",
+      "attempt": "清单第 1 项",
+      "result": "验签=False(bad_manifest)",
+      "expected": "整单拒收",
+      "pass": true
+    },
+    {
+      "item": "篡改后输真码",
+      "attempt": "AGENTDASH-7ZUE-Y9CX...",
+      "result": "通过=False",
+      "expected": "拒绝",
+      "pass": true
+    },
+    {
+      "item": "有效码激活",
+      "attempt": "AGENTDASH-7ZUE-Y9CX...",
+      "result": "ok=True",
+      "expected": "True",
+      "pass": true
+    },
+    {
+      "item": "权益一致",
+      "attempt": "status().effective",
+      "result": "['camera', 'mic', 'spirit-pet', 'tts']",
+      "expected": "['camera', 'mic', 'spirit-pet', 'tts']",
+      "pass": true
+    },
+    {
+      "item": "付款激活同权",
+      "attempt": "pro / state",
+      "result": "True/activated",
+      "expected": "True/activated",
+      "pass": true
+    },
+    {
+      "item": "门控",
+      "attempt": "mic/camera/tts/spirit-pet",
+      "result": "{'mic': True, 'camera': True, 'tts': True, 'spirit-pet': True}",
+      "expected": "全 True",
+      "pass": true
+    },
+    {
+      "item": "同码二次使用",
+      "attempt": "AGENTDASH-7ZUE-Y9CX...",
+      "result": "False/already_used",
+      "expected": "False/already_used",
+      "pass": true
+    },
+    {
+      "item": "离线激活",
+      "attempt": "无 REPORT_URL",
+      "result": "激活成功",
+      "expected": "成功",
+      "pass": true
+    },
+    {
+      "item": "吊销码拒绝",
+      "attempt": "AGENTDASH-EWDV-6AWJ...",
+      "result": "False/already_used",
+      "expected": "False/already_used",
+      "pass": true
+    },
+    {
+      "item": "试用时长",
+      "attempt": "TRIAL_SECONDS",
+      "result": "432000",
+      "expected": "432000 (5天)",
+      "pass": true
+    },
+    {
+      "item": "上报契约字段",
+      "attempt": "POST /redeemed",
+      "result": "['app_version', 'code_hash', 'device_id', 'pair_id', 'platform', 'redeemed_at']",
+      "expected": "6 字段齐全",
+      "pass": true
+    },
+    {
+      "item": "上报成功",
+      "attempt": "report_used()",
+      "result": "reported=1",
+      "expected": "1",
+      "pass": true
+    },
+    {
+      "item": "吊销即失效",
+      "attempt": "拉到吊销清单后",
+      "result": "license=False deactivated=1",
+      "expected": "license 清除",
+      "pass": true
+    },
+    {
+      "item": "离线不卡激活",
+      "attempt": "网络全失败",
+      "result": "ok=True pro=True",
+      "expected": "都 True",
+      "pass": true
+    },
+    {
+      "item": "私钥不进包",
+      "attempt": "dashboard/*.key",
+      "result": "[]",
+      "expected": "[]",
+      "pass": true
+    },
+    {
+      "item": "明文码不进包",
+      "attempt": "哈希清单里无明文码",
+      "result": "False",
+      "expected": "False",
+      "pass": true
+    }
+  ]
+}

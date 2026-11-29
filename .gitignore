@@ -19,6 +19,10 @@ dashboard/device_id.json*
 *.bak
 *_code.txt
 *.pid
+# v1.09：兑换码明文清单绝不进仓库/包（包里只有哈希清单+公钥）
+dashboard/voucher_payload.json
+tools/voucher_codes.txt
+voucher_dev.key
 *.npy
 
 # 构建产物（可重建，不进仓库）

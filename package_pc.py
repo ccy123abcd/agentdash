@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -799,6 +800,8 @@ IGNORE = shutil.ignore_patterns(
     "license_state.json", "license_state.json.bak", "device_id.json",
     "license_state.json*", "device_id.json*", "*.tmp",
     "*.key", "*.pem", "*.bak", "*_code.txt",
+    # v1.09：兑换码明文清单只用于生成签名哈希清单，绝不进分发包。
+    "voucher_payload.json", "voucher_codes.txt",
 )
 
 
@@ -856,7 +859,9 @@ def sweep_staging():
         for fn in files:
             low = fn.lower()
             if (low.endswith((".log", ".pid", ".tmp", ".bak"))
-                    or low.startswith(("license_state.json", "device_id.json"))):
+                    or low.startswith(("license_state.json", "device_id.json"))
+                    # v1.09：明文码清单只用于生成签名清单，绝不进分发包。
+                    or low in ("voucher_payload.json", "voucher_codes.txt")):
                 p = os.path.join(base, fn)
                 os.remove(p)
                 removed.append(os.path.relpath(p, OUT).replace(os.sep, "/"))
@@ -949,7 +954,9 @@ def main():
     # ---- v0.28：授权相关的安全断言 ----------------------------------------
     # 公钥验签模块必须在；私钥 / 离线签发脚本 / 本机授权档 / 码文件一个都不能在。
     # tools/ 本来就不在 copy_dir 清单里，这里再兜一层，防止以后有人手滑加进去。
-    for rel in ("dashboard/license_core.py", "dashboard/ed25519_pure.py"):
+    for rel in ("dashboard/license_core.py", "dashboard/ed25519_pure.py",
+                "dashboard/voucher_core.py", "dashboard/voucher_manifest.json",
+                "dashboard/voucher_pubkey.json"):
         if not os.path.isfile(os.path.join(OUT, *rel.split("/"))):
             raise SystemExit("打包缺授权模块: " + rel)
     forbidden = []
@@ -967,13 +974,27 @@ def main():
                    # v0.31：写盘残留（license_state.json.<pid>.<tid>.tmp）里带完整
                    # 激活码，和状态档同等对待；`*.tmp` 一律不进包。
                    or low.startswith(("license_state.json.", "device_id.json."))
-                   or low.endswith((".tmp", ".bak", "_code.txt")))
+                   or low.endswith((".tmp", ".bak", "_code.txt"))
+                   # v1.09：兑换码明文清单绝不进包；只能有哈希清单+公钥。
+                   or low == "voucher_payload.json"
+                   or low == "voucher_codes.txt"
+                   or low == "voucher_tool.py")
             if bad:
                 forbidden.append(os.path.relpath(os.path.join(base, fn), OUT))
     if forbidden:
         raise SystemExit("拒绝打包：私钥/签发脚本/授权运行态混进分发包 -> "
                          + ", ".join(forbidden))
+    # v1.09：哈希清单必须验签通过、且公钥确实在包里，防止漏签/换错公钥。
+    try:
+        sys.path.insert(0, os.path.join(OUT, "dashboard"))
+        import voucher_core as _vc
+        ok, _ = _vc.check_manifold()
+        if not ok:
+            raise SystemExit("兑换码清单验签失败，拒绝打包")
+    except ImportError as e:
+        raise SystemExit("打包期无法校验兑换码清单: %s" % e)
     print("  - license safety: public verifier present, no private key/signer/state")
+    print("  - voucher safety: 哈希清单验签通过，无明文码/签发工具")
 
     # "w" 模式自带覆盖，不需要先删旧 zip。
     # v0.36：「解压到当前文件夹」不该把 dashboard/ runtime/ 散一地，

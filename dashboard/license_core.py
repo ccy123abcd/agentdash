@@ -606,12 +606,29 @@ def status():
     bound_fp = ""
     activated_at = 0
     if lic and lic.get("code") and lic.get("bound_fp") == fp:
-        try:
-            pay = verify_any(lic["code"])
-            bound_fp = fp
-            activated_at = int(lic.get("activated_at") or 0)
-        except LicenseError:
-            pay = None
+        if lic.get("kind") == "voucher":
+            # v1.09：兑换码激活 —— 码本身不带签名， legitimacy 由「哈希在已签清单里
+            # 且本机记录已兑」担保（voucher_core 验签清单 + 查 used）。
+            # 权益与付款激活完全一致：这里造一个等价 claims 交给同一段状态机。
+            try:
+                import voucher_core
+                v = d.get("voucher") if isinstance(d.get("voucher"), dict) else {}
+                h = str(lic.get("code", ""))[len("VOUCHER-"):]
+                signed = voucher_core._verified_hashes()
+                if h in signed and h in v.get("used", []) and h not in v.get("revoked", []):
+                    pay = {"ent": tuple(ENTITLEMENTS), "iat": int(lic.get("issued_at") or 0),
+                           "cid": "VOUCHER", "fp": fp}
+                    bound_fp = fp
+                    activated_at = int(lic.get("activated_at") or 0)
+            except Exception:
+                pay = None
+        else:
+            try:
+                pay = verify_any(lic["code"])
+                bound_fp = fp
+                activated_at = int(lic.get("activated_at") or 0)
+            except LicenseError:
+                pay = None
     trial_left = max(0.0, TRIAL_SECONDS - (now - float(d["trial_start"])))
     trial_on = trial_left > 0
     if pay:
