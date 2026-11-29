@@ -241,6 +241,17 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 - 验收：`tools/test_v112.py` **39/39**（mock 隔离真实 adb/RNDIS，不碰正在推的 USB 麦克风）；4 文件 py_compile 过；parity 四项空；重启后 `/`、`/api/config`、`/api/ping`、`/api/cam/status`、`/api/mic/status`、`/api/net`、`/api/stats`、`/api/voucher/status` 全 200，`/api/config` 回 `usb_tether=auto`、首页渲染 3 个选项，mic 全程 `on=true link=usb` 未断。
 - ⚠️ watchdog 是常驻进程（铁律三不从对话里起），**三态逻辑要下次开机/重启看门狗才加载**；本机没有把 `never` 设为默认，也没关过现有 RNDIS。
 
+## v1.13 → v1.14 · 2026-11-28
+
+只有一个修正，但性质重要：**测试脚本会把人工取证覆盖掉**。
+
+- fix(tools): `tools/test_v113_approval.py` 每次运行都重建 `phone` 段为「待验证」，导致 v1.13 真机实测的 `manual_tap` / `tap_evidence`（Pixel 3 XL 点「允许一次」，`decided_at=1795932994`）被重跑一次就冲掉。
+  - 现存记录里的取证被覆盖后，**本地文件显示"未测"，而入包交 LABOR 的却是已测版本**，两边不一致，属于会误导终验的记录污染。
+  - 现在改为：脚本只改写 `rows` / `summary` 这些机器可再生的字段；`phone` 段若已有非「待…」开头的 `manual_tap`，一律原样保留，并在 `note` 里写明「本次重跑原样保留」。已实测：重跑后 `tap_evidence` / `known_limitation` 均完整。
+  - 记录里补 `_do_not_overwrite` 说明，防止以后又被当成可重新生成的段落。
+- fix(docs): v1.13 的自动化条数从「154 条」更正为 **153 条**（39 + 37 + 39 + 38）；原 154 是把审批记录的 40 当成通过数算错，实际 39 行 39 过。README 版本表同步。
+- 附注：`tools/test_v112.py`~`test_v113_quota.py` 需用随包 `runtime/python/python.exe` 跑，系统 Python 没装 `psutil` 会直接 `ModuleNotFoundError`。
+
 ## v1.12 → v1.13 · 2026-11-28
 
 三块新功能，全部可在设置页单独开关；默认都不参与现有布局，老用户升级后看板长得跟以前一样。
@@ -262,5 +273,5 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
   - 本机实测可读：GPU 温度、CPU 频率 2801MHz、刷新 100Hz、3440×1440、电池 95%、ping 1ms。
   - **读不到的如实标注**：CPU 温度与风扇转速本机 WMI 返回占位符，卡片显示 `--` 并在 `title` 写明原因；未装第三方传感器库、未改本机环境。
 - fix(server): 两处路由判断改用 `u.path`，避免 `do_GET` 内局部变量 `path` 遮蔽（v1.12 已修的同类坑）。
-- 验收：`tools/test_v112.py` 39/39、`tools/test_v113_hw.py` 37/37、`tools/test_v113_approval.py` 40/40、`tools/test_v113_quota.py` 38/38，合计 **154 条全过**；`check_parity()` 四项空；隔离端口 18771 端到端复验 `/keys`、`/api/quota`、`/api/approval/poll`、`/api/config`、`/api/stats` 全 200 且回包不含 key。
+- 验收：`tools/test_v112.py` 39/39、`tools/test_v113_hw.py` 37/37、`tools/test_v113_approval.py` 39/39、`tools/test_v113_quota.py` 38/38，合计 **153 条全过**（用随包 `runtime/python/python.exe` 跑，系统 Python 缺 `psutil`）；`check_parity()` 四项空；隔离端口 18771 端到端复验 `/keys`、`/api/quota`、`/api/approval/poll`、`/api/config`、`/api/stats` 全 200 且回包不含 key。
 - 三块测试记录已交 LABOR：硬件 `f_66a1f2i174q4`、审批 `f_343n4il2g173`、额度 `f_1j221k2e2cl4`。

@@ -14,7 +14,8 @@
       "decided_at": 1795932994,
       "screenshot_shows": "标题「真机点按联调」+ 说明 + 三按钮 + 倒计时 148 秒 + agent=openclaw"
     },
-    "known_limitation": "另两个按钮（拒绝 / 总是允许）由用户本人在同一弹窗上点过，但未逐条留存服务端 id 取证，故不作为机器可核对的实测项"
+    "known_limitation": "另两个按钮（拒绝 / 总是允许）由用户本人在同一弹窗上点过，但未逐条留存服务端 id 取证，故不作为机器可核对的实测项",
+    "_do_not_overwrite": "本段为真机实测取证，测试脚本重跑时不得覆盖；脚本只允许改写 rows 里的 actual/pass 字段"
   },
   "rows": [
     {
@@ -32,7 +33,7 @@
     {
       "item": "返回 approval.id",
       "expect": "非空",
-      "actual": "wb-test-1795933436-436146",
+      "actual": "wb-test-1795933860-860090",
       "pass": true
     },
     {
@@ -43,7 +44,7 @@
     },
     {
       "item": "轮询能拉到新审批",
-      "expect": "含 wb-test-1795933436-436146",
+      "expect": "含 wb-test-1795933860-860090",
       "actual": true,
       "pass": true
     },
@@ -250,14 +251,8 @@
       "expect": null,
       "actual": null,
       "pass": true
-    },
-    {
-      "item": "真机 Pixel 3 XL 点按「允许一次」决定回到服务端",
-      "expect": "decided/allow-once",
-      "actual": "decided/allow-once (decided_at=1795932994)",
-      "pass": true
     }
   ],
   "summary": "39 passed, 0 failed",
-  "note": "端到端真实调用线上 Worker；真机点按为待办，不冒充已完成。 | 真机点按已补测：用户本人在 Pixel 3 XL 上手点确认。"
+  "note": "端到端真实调用线上 Worker；phone 段为已有真机取证，本次重跑原样保留。"
 }

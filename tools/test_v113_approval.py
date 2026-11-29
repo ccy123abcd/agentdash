@@ -138,18 +138,37 @@ ck("购买" not in apk and "open-buy" not in apk, "APK 无购买入口（红线�
 
 print("\n===== %d passed, %d failed =====" % (PASS, FAIL))
 
+out = os.path.join(ROOT, "tools", "v113-approval-test-record.json")
+
+# ⚠️ 人工取证不可被脚本重跑覆盖：phone 段（真机点按结果 + tap_evidence）只在
+# 首次写入时给默认值；若记录已存在且其中 phone.manual_tap 已被填成实测内容，
+# 一律原样保留。脚本只允许改写 rows / summary 这些机器可再生的部分。
+prev_phone = None
+try:
+    with open(out, encoding="utf-8") as f:
+        prev_phone = (json.load(f) or {}).get("phone")
+except (OSError, ValueError):
+    prev_phone = None
+
+prev_tap = str((prev_phone or {}).get("manual_tap") or "")
+if prev_phone and prev_tap and not prev_tap.startswith("待"):
+    phone = prev_phone          # 保留真机取证（含 tap_evidence / known_limitation）
+    note = "端到端真实调用线上 Worker；phone 段为已有真机取证，本次重跑原样保留。"
+else:
+    phone = {"model": "Google Pixel 3 XL", "adb_serial": "8AEY0JPP7",
+             "manual_tap": "待重启 8865 加载新前端后点按验证；未重启时不冒充已测"}
+    note = "端到端真实调用线上 Worker；真机点按为待办，不冒充已完成。"
+
 record = {
     "version": "v1.13", "block": "ai-approval-dialog",
     "test_date": "2026-11-28",
     "endpoint": "https://agentdash-license.ccy123abcd.workers.dev/api/agentdash/approvals",
     "server_side": "Morty 建（agentdash-license Worker + D1），WB 只做客户端同源代理 + 手机弹窗",
-    "phone": {"model": "Google Pixel 3 XL", "adb_serial": "8AEY0JPP7",
-              "manual_tap": "待重启 8865 加载新前端后点按验证；未重启时不冒充已测"},
+    "phone": phone,
     "rows": ROWS,
     "summary": "%d passed, %d failed" % (PASS, FAIL),
-    "note": "端到端真实调用线上 Worker；真机点按为待办，不冒充已完成。",
+    "note": note,
 }
-out = os.path.join(ROOT, "tools", "v113-approval-test-record.json")
 with open(out, "w", encoding="utf-8") as f:
     json.dump(record, f, ensure_ascii=False, indent=2)
 print("测试记录已写:", out)
