@@ -125,13 +125,33 @@ _last_tether_try = 0.0
 # 手机↔PC 的网络要拖到开机后 3~4 分钟才通，APP 那段时间就是一片黑。
 # 改成跟巡检同频（15s）：设备一在线就试，没生效 15s 后再来一次。
 _TETHER_COOLDOWN = 15
+# v1.12：手机网络共享三态。auto=沿用 v0.46 的「WiFi 通就不开」；always=手机在线就开；
+# never=不自动开（不主动关已开的 RNDIS，避免断掉走 USB 的麦克风）。
+_TETHER_MODES = ("auto", "always", "never")
+
+
+def _usb_tether_mode():
+    """v1.12：从 apps.json 读三态设置。watchdog 是独立进程，不共享 server.py
+    的内存 CONFIG，必须自己读盘；坏值/缺项一律回落 auto，保持升级前的原行为。"""
+    try:
+        import json
+        with open(os.path.join(DASH, "apps.json"), encoding="utf-8") as f:
+            mode = (json.load(f) or {}).get("usb_tether", "auto")
+        return mode if mode in _TETHER_MODES else "auto"
+    except Exception:
+        return "auto"
 
 
 def ensure_usb_tether(force=False):
-    """手机 USB 连着、但 USB 网络共享(RNDIS)没开时，自动执行
-    `svc usb setFunctions rndis` 把它开起来——实现"开机/USB 插入后自动走 USB"。
+    """手机 USB 连着、但 USB 网络共享(RNDIS)没开时，按 apps.json 的 usb_tether
+    设置决定是否下发 `svc usb setFunctions rndis`。
     只在确认设备在线且 rndis0 无 IP 时才动手；默认 15s 内不重复，避免 USB 反复枚举。"""
     global _last_tether_try
+    mode = _usb_tether_mode()
+    if mode == "never":
+        # v1.12：只"不自动开"，绝不主动关已开的 RNDIS —— USB 麦克风走 USB_ONLY，
+        # 强行关掉会把正在推的麦断掉。要关由用户在手机设置里手动做。
+        return
     if not os.path.exists(ADB):
         return
     now = time.time()
@@ -166,33 +186,38 @@ def ensure_usb_tether(force=False):
     if "inet " in ip:
         return                      # 共享已经开着
 
-    # v0.46：Android 每次开 USB 共享都会随机 rndis0 的 MAC / 网段，Windows 按
-    # MAC / 网段认网络，于是每次插拔都新建一个「网络 N」配置文件（本机已到网络 28）。
-    # 手机 WiFi 与电脑同网段且能 ping 通时，就不主动开 RNDIS，让看板走 WiFi
-    # （实测 2~3 ms，够用）；WiFi 不通才开，保留原来的兜底。
-    # 想立刻切回 USB：手机设置里手动开一次「USB 网络共享」即可，watchdog 不会去关它。
-    try:
-        wip = _run(["shell", "ip -4 addr show wlan0 2>/dev/null | grep inet"], 10)
-    except Exception:
-        wip = ""
-    m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", wip or "")
-    if m:
-        pw = m.group(1)
+    if mode == "always":
+        # v1.12：用户明确要「手机一连上就共享网络」，跳过 WiFi 探测直接开。
+        log.info("usb_tether=always -> skip WiFi probe, open RNDIS")
+    else:
+        # v0.46：Android 每次开 USB 共享都会随机 rndis0 的 MAC / 网段，Windows 按
+        # MAC / 网段认网络，于是每次插拔都新建一个「网络 N」配置文件（本机已到网络 28）。
+        # 手机 WiFi 与电脑同网段且能 ping 通时，就不主动开 RNDIS，让看板走 WiFi
+        # （实测 2~3 ms，够用）；WiFi 不通才开，保留原来的兜底。
+        # 想立刻切回 USB：手机设置里手动开一次「USB 网络共享」即可，watchdog 不会去关它。
         try:
-            p = subprocess.run(["ping", "-n", "1", "-w", "800", pw],
-                               capture_output=True, timeout=4,
-                               creationflags=_NO_WIN)
-            if p.returncode == 0:
-                log.info("WiFi path OK (%s) -> skip USB tethering "
-                         "(avoid new Windows network profile)", pw)
-                return
+            wip = _run(["shell", "ip -4 addr show wlan0 2>/dev/null | grep inet"], 10)
         except Exception:
-            pass
+            wip = ""
+        m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", wip or "")
+        if m:
+            pw = m.group(1)
+            try:
+                p = subprocess.run(["ping", "-n", "1", "-w", "800", pw],
+                                   capture_output=True, timeout=4,
+                                   creationflags=_NO_WIN)
+                if p.returncode == 0:
+                    log.info("WiFi path OK (%s) -> skip USB tethering "
+                             "(avoid new Windows network profile)", pw)
+                    return
+            except Exception:
+                pass
 
     _last_tether_try = now
     try:
         _run(["shell", "svc usb setFunctions rndis"], 15)
-        log.info("USB tethering was OFF -> issued 'svc usb setFunctions rndis'")
+        log.info("USB tethering was OFF -> issued 'svc usb setFunctions rndis' "
+                 "(mode=%s)", mode)
     except Exception as e:
         log.warning("enable usb tether failed: %r", e)
 
@@ -315,7 +340,7 @@ def once():
     if os.path.exists(os.path.join(os.path.dirname(ROOT), ".agentdash-updating")):
         log.info("upgrade in progress -> watchdog paused")
         return "updating"
-    ensure_usb_tether()          # 每次巡检顺带确保 USB 共享开着（手机在线且未开时）
+    ensure_usb_tether()          # 每次巡检按 apps.json 的 usb_tether 三态决定是否开 USB 共享
     split = is_split()           # v0.47：多个 server.py 并存 = 分裂态，必须清理
     if not split and is_healthy():
         log.debug("server healthy, nothing to do")

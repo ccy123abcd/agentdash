@@ -393,6 +393,15 @@ UI_ZH = {
     "upd_no":              "否",
     "set_auto_update":     "自动更新",
     "set_auto_update_hint":"开启后自动检查并下载；真正升级前仍会确认。默认关闭。",
+    # v1.12：手机网络共享三态（默认自动）
+    "set_usb_tether":      "手机网络共享",
+    "set_usb_tether_hint": "控制是否自动把手机网络共享给电脑。「从不」只是不自动开启，不会断开已建立的连接。",
+    "usb_tether_auto":     "自动",
+    "usb_tether_always":   "总是",
+    "usb_tether_never":    "从不",
+    "usb_tether_hint_auto":   "WiFi 通就不开 USB 共享；断网时自动兜底。",
+    "usb_tether_hint_always": "手机一连上就开 USB 网络共享。",
+    "usb_tether_hint_never":  "不自动开启；已连上的不会断开，麦克风不受影响。",
     "set_check_update":    "检查更新",
     "set_install_update":  "下载并安装",
     # v1.08：匿名诊断回传（opt-in 默认关）
@@ -754,6 +763,15 @@ UI_EN = {
     "upd_no":              "No",
     "set_auto_update":     "Auto update",
     "set_auto_update_hint":"Checks and downloads in the background; you still confirm before upgrading. Off by default.",
+    # v1.12: three-state phone network sharing (auto by default)
+    "set_usb_tether":      "Phone network sharing",
+    "set_usb_tether_hint": "Controls whether the phone's network is shared with the PC. Never only stops auto-enable; existing connections stay up.",
+    "usb_tether_auto":     "Auto",
+    "usb_tether_always":   "Always",
+    "usb_tether_never":    "Never",
+    "usb_tether_hint_auto":   "Uses USB tethering only when WiFi cannot reach the PC.",
+    "usb_tether_hint_always": "Turns on USB tethering whenever the phone is connected.",
+    "usb_tether_hint_never":  "Never turns it on automatically; existing connections stay up and the mic is unaffected.",
     "set_check_update":    "Check for updates",
     "set_install_update":  "Download & install",
     # v1.08: opt-in anonymous diagnostics (off by default)

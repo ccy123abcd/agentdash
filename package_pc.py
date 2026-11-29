@@ -72,6 +72,7 @@ CLEAN_CFG = {
     "apps": [],                   # 不带任何自用版私人启动器
     "haptic": True,
     "mic_auto": True,
+    "usb_tether": "auto",         # v1.12：手机网络共享三态，出厂默认自动
     "auto_update": False,         # v1.04：默认关，用户主动打开才自动下载
     "diag_enabled": False,        # v1.08：匿名诊断回传，opt-in 默认关
     "diag_endpoint": "https://aivaultpro.com/api/agentdash/diag",

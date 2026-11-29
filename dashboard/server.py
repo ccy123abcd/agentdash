@@ -140,6 +140,11 @@ CONFIG.setdefault("auto_update", False)   # v1.04：默认关，用户主动打�
 # v1.08：匿名诊断回传，默认关（opt-in）；端点默认指向平台，可被用户配置覆盖。
 CONFIG.setdefault("diag_enabled", False)
 CONFIG.setdefault("diag_endpoint", "https://aivaultpro.com/api/agentdash/diag")
+# v1.12：手机网络共享三态（auto/always/never），默认 auto = 升级前的行为。
+# 这里只负责规范化落盘并回给设置页；真正执行在独立进程 watchdog.ensure_usb_tether()。
+CONFIG["usb_tether"] = (CONFIG.get("usb_tether")
+                        if CONFIG.get("usb_tether") in ("auto", "always", "never")
+                        else "auto")
 
 FOLDER = CONFIG.get("folder") or DEFAULT_FOLDER
 BLOCKS = [b for b in (CONFIG.get("blocks") or ALL_BLOCKS) if b in ALL_BLOCKS]
@@ -1108,6 +1113,11 @@ def apply_config(body):
         # v1.08：匿名诊断回传，opt-in 默认关；端点只接受 https，防被改成本地明文外发
         if "diag_enabled" in body:
             CONFIG["diag_enabled"] = bool(body["diag_enabled"])
+        # v1.12：手机网络共享三态，只收 auto/always/never，坏值回落 auto（不改旧行为）
+        if "usb_tether" in body:
+            CONFIG["usb_tether"] = (body["usb_tether"]
+                                    if body["usb_tether"] in ("auto", "always", "never")
+                                    else "auto")
         if "diag_endpoint" in body:
             ep = str(body["diag_endpoint"] or "").strip()
             if ep.startswith("https://"):
@@ -1573,7 +1583,7 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                 return self._send(200, json.dumps(voucher_core.status(), ensure_ascii=False))
             except Exception as e:
                 return self._send(200, json.dumps({"error": str(e)}, ensure_ascii=False))
-        if path == "/api/voucher/sync":
+        if u.path == "/api/voucher/sync":   # v1.12 修复：原写 path 被 do_GET 内局部赋值遮蔽，见 1490 行
             if not self._authed():
                 return self._send(403, '{"error":"forbidden"}')
             try:
@@ -1602,6 +1612,7 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                  "mic_auto": CONFIG.get("mic_auto", True),
                  "auto_update": bool(CONFIG.get("auto_update", False)),
                  "diag_enabled": bool(CONFIG.get("diag_enabled", False)),
+                 "usb_tether": CONFIG.get("usb_tether", "auto"),
                  "diag_endpoint": CONFIG.get("diag_endpoint", ""),
                  "lang": current_locale(), "theme": current_theme(),
                  "refresh_ms": current_refresh()}, ensure_ascii=False))
@@ -1816,6 +1827,7 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                                           "apps": APPS,
                                           "haptic": CONFIG.get("haptic", True),
                                           "mic_auto": CONFIG.get("mic_auto", True),
+                                          "usb_tether": CONFIG.get("usb_tether", "auto"),
                                           "lang": current_locale(),
                                           "theme": current_theme(),
                                           "refresh_ms": current_refresh()}, ensure_ascii=False))

@@ -228,3 +228,15 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 - README 当前版本从 v1.00 更新到 v1.11；授权模型补充兑换码与手机端输码框的说明。
 - docs-only：无功能改动、无授权逻辑变更；v1.09/v1.10 产物保持原样。
 - 修正本机 `VERSION` 标记从 1.07 对齐到当前 v1.11 tag（只影响本机看板版本显示，不涉及功能；手机 WebView 设置页的「版本」读的是电脑端标记，不是 APK 版本）。
+
+## v1.11 → v1.12 · 2026-11-28
+
+- feat(usb): 设置页新增「手机网络共享」三态开关：**自动 / 总是 / 从不**，默认「自动」= 升级前的 v0.46 行为（WiFi 通就不开 RNDIS，断网才兜底）。
+  - `always`：手机一连上就下发 `svc usb setFunctions rndis`，跳过 WiFi 探测。
+  - `never`：**只停止自动开启，不主动关闭已建立的 RNDIS** —— USB 麦克风走 `USB_ONLY`，强关会掐断正在推的麦；要关由用户在手机设置里手动做。因此不做二次确认（不产生破坏性动作）。
+- 配置写进 `apps.json` 的 `usb_tether`；`server.py` 的 `apply_config` 白名单与 GET/POST `/api/config` 回包都带该字段，坏值/缺项一律回落 `auto`，老配置零迁移。
+- watchdog 是独立进程、不共享 server 内存，`ensure_usb_tether()` 改为每轮自己读盘取三态值；`package_pc.py` 出厂模板默认 `auto`。
+- 设置页中文/英文案成对新增（含三种模式各自说明行），`check_parity()` 四项全空。
+- fix(server): 修 v1.09 遗留的阻断 bug —— `do_GET` 里 `/api/voucher/sync` 写成 `if path ==`，被同方法内 `/api/mic/sample.wav` 分支的局部 `path = ...` 赋值遮蔽，抛 `UnboundLocalError`，导致**首页与 `/api/config` 直接断连（curl 空响应）**。改为 `u.path`。此前一直跑 11-20 的旧 server 进程才没暴露，重启后立即复现并修复。
+- 验收：`tools/test_v112.py` **39/39**（mock 隔离真实 adb/RNDIS，不碰正在推的 USB 麦克风）；4 文件 py_compile 过；parity 四项空；重启后 `/`、`/api/config`、`/api/ping`、`/api/cam/status`、`/api/mic/status`、`/api/net`、`/api/stats`、`/api/voucher/status` 全 200，`/api/config` 回 `usb_tether=auto`、首页渲染 3 个选项，mic 全程 `on=true link=usb` 未断。
+- ⚠️ watchdog 是常驻进程（铁律三不从对话里起），**三态逻辑要下次开机/重启看门狗才加载**；本机没有把 `never` 设为默认，也没关过现有 RNDIS。

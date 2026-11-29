@@ -908,6 +908,19 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
           </div>
           <!-- v1.03：设置页直接看到本机版本；v1.04：加检查 / 下载安装 / 自动更新开关 -->
           <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
+            <!-- v1.12：手机网络共享三态。never 只停止"自动开"，不主动关已开的 RNDIS
+                 （USB 麦克风走 USB_ONLY，强关会把正在推的麦断掉）。 -->
+            <div class="langRow" data-i18n-title="set_usb_tether_hint">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="set_usb_tether">手机网络共享</span>
+              <div class="langSeg" id="usbTetherGrid">
+                <span class="lseg" data-tether="auto" data-i18n="usb_tether_auto">自动</span>
+                <span class="lseg" data-tether="always" data-i18n="usb_tether_always">总是</span>
+                <span class="lseg" data-tether="never" data-i18n="usb_tether_never">从不</span>
+              </div>
+            </div>
+            <div class="langRow" style="font-size:10px;color:var(--dim)">
+              <span id="usbTetherHint" style="margin:0" data-i18n="usb_tether_hint_auto">WiFi 通就不开 USB 共享；断网时自动兜底。</span>
+            </div>
             <div class="langRow">
               <span class="lbl" style="margin:0;flex:1" data-i18n="si_ver">版本</span>
               <span class="lbl" id="appVersion" style="margin:0;color:var(--dim)">--</span>
@@ -2423,6 +2436,7 @@ function saveCfg(patch){
           CFG.blocks = j.blocks; CFG.apps = j.apps; CFG.folder = j.folder;
           if (j.haptic !== undefined) CFG.haptic = j.haptic;
           if (j.mic_auto !== undefined) CFG.mic_auto = j.mic_auto;
+          if (j.usb_tether !== undefined) CFG.usb_tether = j.usb_tether;
           applyBlocks();
         } else {
           toast(j.msg || T('save_fail'));
@@ -2551,9 +2565,36 @@ function renderDiag(){
   });
 }
 
+// ---- v1.12：手机网络共享三态（auto / always / never）-----------------------
+// 配置写进电脑端 apps.json，由独立的 watchdog 进程每 15s 读盘执行。
+// never 只停止「自动开」，不主动关已建立的 RNDIS —— USB 麦克风走 USB_ONLY，
+// 强关会把正在推的麦断掉。要关由用户在手机设置里手动做。
+let USB_TETHER_WIRED = false;
+function renderUsbTether(){
+  const mode = ['auto','always','never'].indexOf(CFG.usb_tether) >= 0
+    ? CFG.usb_tether : 'auto';
+  document.querySelectorAll('#usbTetherGrid .lseg').forEach(el => {
+    el.classList.toggle('on', el.dataset.tether === mode);
+  });
+  const hint = $('usbTetherHint');
+  if (hint) hint.textContent = T('usb_tether_hint_' + mode);
+  if (USB_TETHER_WIRED) return;
+  USB_TETHER_WIRED = true;
+  document.querySelectorAll('#usbTetherGrid .lseg').forEach(el => {
+    el.addEventListener('click', async () => {
+      const val = el.dataset.tether;
+      if (val === mode) return;
+      CFG.usb_tether = val;
+      await saveCfg({usb_tether: val});
+      renderUsbTether();
+    });
+  });
+}
+
 function renderSettings(){
   renderUpdate();
   renderDiag();
+  renderUsbTether();
   const set = new Set(CFG.blocks || []);
   // v0.20：徽标直接写「行×列」形态名（以前只显示占几列，1×2 和 2×2 都显示 2，分不清）；
   // 只有一种形态的模块（进程 / 内存 TOP / VIBE 日志）置灰、不给点。点 chip 本身仍是开关。
