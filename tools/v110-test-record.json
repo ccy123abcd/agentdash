@@ -1,0 +1,178 @@
+{
+  "version": "v1.10",
+  "rows": [
+    {
+      "item": "采样率降级链",
+      "expect": "[48000, 44100, 16000]",
+      "actual": [
+        48000,
+        44100,
+        16000
+      ],
+      "pass": true
+    },
+    {
+      "item": "握手用实际采样率",
+      "expect": "putInt(b, 8, activeRate)",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "降级断链重握手",
+      "expect": "closeSocket() 出现在降级分支",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "降级等效条件 48000Hz",
+      "expect": 44100,
+      "actual": 44100,
+      "pass": true
+    },
+    {
+      "item": "降级等效条件 44100Hz",
+      "expect": 16000,
+      "actual": 16000,
+      "pass": true
+    },
+    {
+      "item": "降级等效条件 16000Hz",
+      "expect": 0,
+      "actual": 0,
+      "pass": true
+    },
+    {
+      "item": "音源优先级",
+      "expect": "VOICE_RECOGNITION → MIC → UNPROCESSED",
+      "actual": [
+        "MediaRecorder.AudioSource.VOICE_RECOGNITION",
+        "MediaRecorder.AudioSource.MIC",
+        "MediaRecorder.AudioSource.UNPROCESSED"
+      ],
+      "pass": true
+    },
+    {
+      "item": "非静音探测",
+      "expect": "probePeak + peak>=40",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "全静音回退",
+      "expect": "fallback 首个可用源",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "免提失败不中断",
+      "expect": "MODE_IN_COMMUNICATION 异常仅吞掉",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "APK UA 带协议版本",
+      "expect": "AgentDashAndroid/<ver> proto/1",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "PC 协议版本常量",
+      "expect": "PROTOCOL_VERSION = 1",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "PC 拒绝并显示更新页",
+      "expect": "_protocol_reject + 426",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "更新页含当前 APK 版本",
+      "expect": "当前 APK 版本 + 需要版本 + 下载地址",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "老 APK 兼容放行",
+      "expect": "UA 无 proto 段不拒绝",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "检查更新接口",
+      "expect": "/api/apk/latest",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "下载接口",
+      "expect": "/api/apk/download",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "APK 下载不 gzip",
+      "expect": "ctype 排除 android.package-archive",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "SHA-256 校验后才装",
+      "expect": "download(url, sha)",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "FileProvider 授权",
+      "expect": "grantUriPermissions + provider",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "未知来源权限",
+      "expect": "REQUEST_INSTALL_PACKAGES",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "6 小时检查节流",
+      "expect": "CHECK_INTERVAL_MS",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "通知栏停麦按钮",
+      "expect": "停止麦克风 + ACTION_STOP",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "server.py 无真实 token",
+      "expect": "占位常量",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "APK 无真实 token",
+      "expect": "占位常量",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "APK 版本",
+      "expect": "versionCode=110 / versionName=1.10",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "APK 构建产物",
+      "expect": "存在且已签名",
+      "actual": "57830 B 0bce324fe8b55cb8",
+      "pass": true
+    }
+  ],
+  "passed": 27,
+  "total": 27,
+  "note": "采样率真机测试需两台不同上限设备；本记录为静态+等效条件验证，不冒充真机实测。"
+}

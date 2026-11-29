@@ -63,6 +63,11 @@ except Exception:
 PORT = 8865
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
+# v1.10：APK ↔ 电脑端协议版本。新 APK 在 UA 里带 AgentDashAndroid/<版本> proto/<N>；
+# 老 APK（v1.09 及以前）没有这个 UA，按兼容放行，不会被误伤。
+PROTOCOL_VERSION = 1
+_UA_PROTO = re.compile(r"agentdashandroid/([0-9][0-9A-Za-z.\-]*)\s+proto/(\d+)", re.I)
+
 # pythonw.exe 下 sys.stdout 是 None，print 会直接抛异常；这里兜底写到 run.log
 if sys.stdout is None:
     sys.stdout = open(os.path.join(ROOT, "run.log"), "a", encoding="utf-8", buffering=1)
@@ -226,7 +231,11 @@ def save_config():
 # 同一枚，等于所有用户共用一把公开可查的钥匙。现在出厂配置 token 留空，
 # PC 首次启动自己生成随机值写回 apps.json；自用版已有 token，原样不动。
 # UDP 8866 发现协议保持原样（只回地址），旧 APK 的「广播找电脑」不会坏。
-LEGACY_FACTORY_TOKEN = "1f8bd8429991598a"
+# v1.10：真实旧出厂 token 不再写进源码（红线：不许真实 token 进包）。
+# 老于 v0.44 的固定 token 早已停用；这里只留占位值，升级到本版后
+# 若 apps.json 里还是老值，ensure_token 会当成普通非空值保留——为彻底清掉，
+# 分发包出厂配置本来就是空 token，首次启动必生成每机随机值。
+LEGACY_FACTORY_TOKEN = "PLACEHOLDER_NOT_A_REAL_TOKEN"
 
 
 def stable_token_path():
@@ -1166,6 +1175,7 @@ class Handler(BaseHTTPRequestHandler):
         gz = False
         if (len(body) >= 512
                 and not ctype.startswith("image/")
+                and "android.package-archive" not in ctype   # v1.10：APK 是二进制，不能 gzip（Java 不自动解）
                 and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()):
             try:
                 body = gzip.compress(body, 6)
@@ -1218,8 +1228,43 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass            # 客户端关了 / OBS 重连，正常现象
 
+    def _protocol_reject(self):
+        """v1.10：新 APK 在 UA 里报协议版本；对不上就拒绝并给明确更新页。
+
+        老 APK（v1.09 及以前）没有这个 UA，按兼容放行。
+        更新接口本身要放行，否则用户连「去哪更新」的链接都点不动。
+        """
+        path = urlparse(self.path).path
+        if path.startswith("/api/apk/"):
+            return False
+        m = _UA_PROTO.search(self.headers.get("User-Agent") or "")
+        if not m or int(m.group(2)) == PROTOCOL_VERSION:
+            return False
+        apk_ver = escape(m.group(1))
+        got = int(m.group(2))
+        page = """<!doctype html><html lang="zh"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>需要更新 AgentDash / Update required</title>
+<style>body{background:#0b0f14;color:#e6edf3;font:16px/1.7 system-ui,sans-serif;
+max-width:640px;margin:8vh auto;padding:0 22px}h1{color:#ff6b6b;font-size:24px}
+code{background:#18202a;padding:2px 7px;border-radius:5px}a{color:#5cc8ff}
+.box{background:#131a22;border:1px solid #2a3746;border-radius:12px;padding:18px 20px;margin:20px 0}</style>
+<h1>需要更新手机 App / Update required</h1>
+<div class="box">
+<p>当前 APK 版本：<code>%s</code>，协议版本 <code>v%d</code>。</p>
+<p>电脑端要求协议版本：<code>v%d</code>。版本对不上，为避免「连上了却没声音」，已拒绝连接。</p>
+<p>请更新手机 App：打开 <a href="https://aivaultpro.com/agentdash">aivaultpro.com/agentdash</a>
+下载安装最新 APK（或在 App 内点「检查更新」），装完再回来。</p>
+<p>Current APK: <code>%s</code> (protocol v%d); this PC needs protocol v%d.
+Please install the latest APK from aivaultpro.com/agentdash.</p>
+</div></html>""" % (apk_ver, got, PROTOCOL_VERSION, apk_ver, got, PROTOCOL_VERSION)
+        self._send(426, page.encode("utf-8"), "text/html; charset=utf-8")
+        return True
+
     def do_GET(self):
         u = urlparse(self.path)
+        if self._protocol_reject():
+            return
         # 系统看门狗用的极简健康检查：无需 token、不碰代理、不依赖任何子系统
         if u.path == "/api/ping":
             return self._send(200, '{"ok":true,"ts":%d}' % int(time.time()))
@@ -1232,6 +1277,34 @@ class Handler(BaseHTTPRequestHandler):
             if not is_lan_ip(src):
                 return self._send(403, '{"error":"lan_only"}')
             return self._send(200, json.dumps({"token": TOKEN}, ensure_ascii=False))
+        # ---- v1.10：APK 自更新元数据 + 下载 --------------------------------
+        # APK 是免费的，下载接口不加鉴权；只从本机随包目录读，不接受任何路径参数。
+        if u.path in ("/api/apk/latest", "/api/apk/download"):
+            import hashlib
+            apk = os.path.join(PROJ, "apk", "dist", "agent-dash.apk")
+            if not os.path.isfile(apk):
+                return self._send(404, '{"error":"no apk"}')
+            if u.path == "/api/apk/download":
+                with open(apk, "rb") as f:
+                    return self._send(200, f.read(),
+                                      "application/vnd.android.package-archive")
+            try:
+                mani = open(os.path.join(PROJ, "apk", "AndroidManifest.xml"),
+                            encoding="utf-8").read()
+                vc = int(re.search(r'android:versionCode="(\d+)"', mani).group(1))
+                vn = re.search(r'android:versionName="([^"]+)"', mani).group(1)
+            except Exception:
+                vc, vn = 0, "unknown"
+            h = hashlib.sha256()
+            with open(apk, "rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    h.update(chunk)
+            host = self.headers.get("Host") or ("127.0.0.1:%d" % PORT)
+            return self._send(200, json.dumps({
+                "versionCode": vc, "versionName": vn, "protocol": PROTOCOL_VERSION,
+                "sha256": h.hexdigest(), "size": os.path.getsize(apk),
+                "download_url": "http://%s/api/apk/download" % host,
+            }, ensure_ascii=False))
         # ---- v0.41 → v1.04：版本检查（仍然只读，不下载）-------------------
         # 免 token：只回公开版本信息；清单 URL 是代码常量，不读请求参数。
         # v1.04 改走 updater.check()，它顺手把下载所需字段暂存在父目录，
@@ -1640,6 +1713,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if self._protocol_reject():
+            return
         if path not in ("/api/launch", "/api/media", "/api/config",
                         "/api/events", "/api/hermes/selftest",
                         "/api/claude/selftest", "/api/license/activate",

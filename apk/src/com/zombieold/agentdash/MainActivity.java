@@ -65,7 +65,8 @@ public class MainActivity extends Activity {
     // 每机唯一的随机 token，手机连上 8865 后走 /api/pair 取一次，按电脑地址缓存。
     // 下面这枚只在「旧版电脑端（没有 /api/pair，返回 404）」时兜底；
     // v0.44+ 电脑端永远不用它鉴权，从 APK 里抠出来也连不上任何新机器。
-    private static final String LEGACY_TOKEN = "91d22a6dd0c3bb22";
+    // v1.10：旧出厂 token 不再硬编码进包（红线：真实 token 不许进包）。
+    private static final String LEGACY_TOKEN = "PLACEHOLDER_NOT_A_REAL_TOKEN";
     private static final String KEY_TOKEN = "token_";
 
     private static final String PREF = "agentdash";
@@ -137,8 +138,20 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         web.setBackgroundColor(0xFF0B0F14);
+        Updater.init(this);   // v1.10：APK 自更新下载的落脚点
 
         WebSettings s = web.getSettings();
+        // v1.10：UA 里带上 APK 版本 + 协议版本；电脑端对不匹配的 APK 直接
+        // 返回「需要更新」页并拒绝媒体接口，不再让用户对着「连上没声音」猜。
+        // 老版电脑端不认识这段 UA，照旧工作，不影响 v1.09 及以前的客户端。
+        try {
+            String apkVer = getPackageManager()
+                    .getPackageInfo(getPackageName(), 0).versionName;
+            if (apkVer == null || apkVer.length() == 0) apkVer = "1.10";
+            s.setUserAgentString(s.getUserAgentString()
+                    + " AgentDashAndroid/" + apkVer + " proto/1");
+        } catch (Throwable ignored) {
+        }
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
@@ -1200,6 +1213,9 @@ public class MainActivity extends Activity {
         // 等场景，用户点亮手机即触发，不必等页面轮询失败或 20 秒待机兜底。
         // 走后台线程，不阻塞 UI；discovering 标志会挡住重复发现。
         if (!discovering) reconnectAsync();
+        // v1.10：后台检查 APK 更新（6 小时一次；离线/旧电脑端静默跳过），
+        // 绝不在 UI 线程请求，也不阻塞看板连接。
+        try { Updater.check(this, base); } catch (Throwable ignored) { }
     }
 
     @Override

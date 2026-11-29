@@ -67,8 +67,12 @@ public class MicService extends Service {
 
     public static final int PORT = 8869;
 
-    /** 采样参数：48k 单声道 16bit = 768kbps，USB 共享毫无压力 */
+    /** v1.10 机型自适应：采样率从 48k 逐级降级，高的开不了自动往下降。
+     *  48k 单声道 16bit = 768kbps，USB 共享毫无压力；低端机型 HAL 可能只给 44.1k/16k。 */
+    public static final int[] RATE_CHOICES = {48000, 44100, 16000};
+    /** 默认/兼容旧引用；真实握手用下面的 activeRate（实际打开成功的采样率）。 */
     public static final int RATE = 48000;
+    public static volatile int activeRate = 48000;
     public static final int FRAME_MS = 20;
 
     /** 平台 AGC：会把静音也泵到目标电平，默认关闭，改 true 可打开 */
@@ -80,8 +84,10 @@ public class MicService extends Service {
     public static volatile String activeHost = "";
     /** 最近一帧的峰值电平 0~1，页面可以拿来做跳动条 */
     public static volatile float level = 0f;
-    /** 实际用上的采集源（7=VOICE_COMMUNICATION 1=MIC 6=VOICE_RECOGNITION） */
+    /** 实际用上的采集源（1=MIC 6=VOICE_RECOGNITION 9=UNPROCESSED） */
     public static volatile int audioSource = 0;
+    /** v1.10：本次服务实例已选定的采样率（降下来后不随便升回去，避免反复重握手） */
+    private volatile int selectedRate = 48000;
     /** v0.49：待机中（服务活着，但没连上电脑，所以不录音、不持唤醒锁） */
     public static volatile boolean standby = false;
 
@@ -412,11 +418,9 @@ public class MicService extends Service {
             // HAL 的 20ms 缓冲随即 overrun —— 电脑端看到的就是"空档 0.2~0.7s"。
             // 实测这就是抖动缓冲必须开很大、以及偶尔断一下的直接原因。
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-            int frameSamples = RATE * FRAME_MS / 1000;      // 960
+            // v1.10：采样率/帧长按实际选中的档位算，不再写死 48k。
+            int frameSamples = selectedRate * FRAME_MS / 1000;
             short[] buf = new short[frameSamples];
-            int minBuf = AudioRecord.getMinBufferSize(
-                    RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            int bufBytes = Math.max(minBuf * 2, frameSamples * 2 * 4);
 
             while (wantRun) {
                 // v0.49 省电待机：没连上电脑就不开 AudioRecord（实测音频占整机耗电 97%），
@@ -434,12 +438,33 @@ public class MicService extends Service {
                 standby = false;
                 enterFarFieldMode();
                 try {
-                    rec = openRec(bufBytes);
+                    // v1.10：当前档位打不开就降一档；降级时断链重连，让握手带上新采样率。
+                    int minBuf = AudioRecord.getMinBufferSize(
+                            selectedRate, AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT);
+                    int frameNow = selectedRate * FRAME_MS / 1000;
+                    int bufBytes = Math.max(minBuf * 2, frameNow * 2 * 4);
+                    rec = minBuf > 0 ? openRec(selectedRate, bufBytes) : null;
                     if (rec == null) {
+                        int lower = lowerRate(selectedRate);
+                        if (lower > 0) {
+                            android.util.Log.w("AgentMic", "rate " + selectedRate
+                                    + " 打不开，降到 " + lower);
+                            selectedRate = lower;
+                            activeRate = lower;
+                            closeSocket();
+                            sleepQuiet(120);
+                            continue;
+                        }
                         fail("麦克风打不开");
                         sleepQuiet(1000);
                         continue;
                     }
+                    if (frameNow != frameSamples || buf.length != frameNow) {
+                        frameSamples = frameNow;
+                        buf = new short[frameSamples];
+                    }
+                    activeRate = selectedRate;
                     rec.startRecording();
                     enableEffects();
                     running = true;
@@ -512,7 +537,39 @@ public class MicService extends Service {
      * 所以默认链改成 VOICE_RECOGNITION → MIC → UNPROCESSED。
      * 注意：不同机型结论可能不同，换机后应重新测一遍。
      */
-    private AudioRecord openRec(int bufBytes) {
+    /** v1.10：采样率降级链的下一档；到底了返回 0。 */
+    private static int lowerRate(int rate) {
+        // RATE_CHOICES 从高到低排，直接返回第一个比当前低的档位。
+        for (int r : RATE_CHOICES) {
+            if (r < rate) return r;
+        }
+        return 0;
+    }
+
+    /** v1.10：短探 3 帧的峰值，用来判断"能开且非静音"。返回时 AudioRecord 已 stop。 */
+    private static int probePeak(AudioRecord r, int frames) {
+        short[] b = new short[Math.max(160, frames)];
+        int peak = 0;
+        try {
+            r.startRecording();
+            for (int i = 0; i < 3; i++) {
+                int n = r.read(b, 0, b.length);
+                if (n <= 0) continue;
+                for (int j = 0; j < n; j++) {
+                    int v = Math.abs(b[j]);
+                    if (v > peak) peak = v;
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            try { r.stop(); } catch (Throwable ignored) { }
+        }
+        return peak;
+    }
+
+    /** v1.10：源优先级 VOICE_RECOGNITION → MIC → UNPROCESSED；取能开且非静音的。
+     *  三个源都近乎静音（安静房间）时退回第一个能开的，保证不断流。 */
+    private AudioRecord openRec(int rate, int bufBytes) {
         int[] srcs;
         if (wantSrc > 0) {
             srcs = new int[]{wantSrc,
@@ -524,32 +581,52 @@ public class MicService extends Service {
                     MediaRecorder.AudioSource.MIC,
                     MediaRecorder.AudioSource.UNPROCESSED};
         }
+        AudioRecord fallback = null;
+        int fallbackSrc = 0;
         for (int src : srcs) {
             AudioRecord r = null;
             try {
-                r = new AudioRecord(src, RATE, AudioFormat.CHANNEL_IN_MONO,
+                r = new AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT, bufBytes);
-                boolean ok = r.getState() == AudioRecord.STATE_INITIALIZED;
-                if (ok) {
-                    preferBuiltinMic(r);
+                if (r.getState() != AudioRecord.STATE_INITIALIZED) {
+                    android.util.Log.i("AgentMic", "rate=" + rate
+                            + " source=" + src + " ok=false");
+                    r.release();
+                    continue;
+                }
+                preferBuiltinMic(r);
+                int peak = probePeak(r, rate * FRAME_MS / 1000);
+                String dev = "?";
+                try {
+                    android.media.AudioDeviceInfo rd = r.getRoutedDevice();
+                    if (rd != null) dev = String.valueOf(rd.getType());
+                } catch (Throwable ignored) {
+                }
+                android.util.Log.i("AgentMic", "rate=" + rate + " source=" + src
+                        + " ok=true peak=" + peak + " 路由设备=" + dev);
+                if (peak >= 40) {              // ≈ -58dBFS：能开且有实际电平
                     audioSource = src;
-                    String dev = "?";
-                    try {
-                        android.media.AudioDeviceInfo rd = r.getRoutedDevice();
-                        if (rd != null) dev = String.valueOf(rd.getType());
-                    } catch (Throwable ignored) {
-                    }
-                    android.util.Log.i("AgentMic", "try source=" + src + " ok=true 路由设备=" + dev);
+                    activeRate = rate;
                     return r;
                 }
-                android.util.Log.i("AgentMic", "try source=" + src + " ok=false");
+                if (fallback == null) {
+                    fallback = r;
+                    fallbackSrc = src;
+                } else {
+                    r.release();
+                }
             } catch (Throwable t) {
-                android.util.Log.i("AgentMic", "try source=" + src + " 异常 " + t);
+                android.util.Log.i("AgentMic", "rate=" + rate + " source=" + src
+                        + " 异常 " + t);
+                try { if (r != null) r.release(); } catch (Throwable ignored) { }
             }
-            try {
-                if (r != null) r.release();
-            } catch (Throwable ignored) {
-            }
+        }
+        if (fallback != null) {
+            android.util.Log.w("AgentMic", "rate=" + rate
+                    + " 三源都静音，退回首个可用源=" + fallbackSrc);
+            audioSource = fallbackSrc;
+            activeRate = rate;
+            return fallback;
         }
         return null;
     }
@@ -701,7 +778,7 @@ public class MicService extends Service {
         byte[] b = new byte[20];
         byte[] magic = "AGENTMIC".getBytes();
         System.arraycopy(magic, 0, b, 0, 8);
-        putInt(b, 8, RATE);
+        putInt(b, 8, activeRate);   // v1.10：握手告诉电脑实际采样率（可能因机型降级）
         b[12] = 0;
         b[13] = 1;                       // channels
         b[14] = 0;

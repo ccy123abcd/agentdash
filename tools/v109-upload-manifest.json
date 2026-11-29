@@ -1,0 +1,45 @@
+[
+  {
+    "name": "AgentDash-PC-v1.09.zip",
+    "size": 49383663,
+    "sha256": "0479bfe95737f24953ba2eddaab692ccdbea8e94ffdb281b1881dbd47c91fdbf",
+    "parts": [
+      {
+        "name": "AgentDash-PC-v1.09.zip.part00",
+        "size": 8388608,
+        "file_id": "f_2e432l13145u",
+        "md5": "a63ec4b9b7bfe0475b628e05e4f80ef9",
+        "sha256": "b0670fc59e4341ade735cc7fefdb1cb755045f945e106ba62aae2c7947281664"
+      },
+      {
+        "name": "AgentDash-PC-v1.09.zip.part01",
+        "size": 8388608,
+        "file_id": "f_g2v563m201v6",
+        "md5": "7578131745b54048418b7f96df5acaf4",
+        "sha256": "0e13960b4e10f32c90edb72757ac7d5d57cc749119adf73ff035cc472d9b4dda"
+      },
+      {
+        "name": "AgentDash-PC-v1.09.zip.part02",
+        "size": 8388608,
+        "file_id": "f_2y5h4c4w3m1x",
+        "md5": "198e8466051d111934c5dafabac12a40",
+        "sha256": "95b3be2d907489418b4575ca9c49257117731cdc7e4f5ea89329b113e7c5cba6"
+      },
+      {
+        "name": "AgentDash-PC-v1.09.zip.part03",
+        "size": 8388608,
+        "file_id": "f_239q282q4c5q",
+        "md5": "3e1d7b6ef73708627a697d5fc3fbf379",
+        "sha256": "98322adf3d71af40128614780cda95299f5576f82e3cbdc3ff635bedf59d0d0e"
+      },
+      {
+        "name": "AgentDash-PC-v1.09.zip.part04",
+        "size": 8388608,
+        "file_id": "f_353f4q70n6uv",
+        "md5": "18aab0fd03e4e2df574786a7d852a58f",
+        "sha256": "4ecc71fcea0d0bf6b45d72ae59bbae474afa5b0194a4f5679c87dd2a6986ec0c"
+      }
+    ],
+    "failed": "AgentDash-PC-v1.09.zip.part05"
+  }
+]
