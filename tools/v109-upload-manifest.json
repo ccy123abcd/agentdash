@@ -38,8 +38,70 @@
         "file_id": "f_353f4q70n6uv",
         "md5": "18aab0fd03e4e2df574786a7d852a58f",
         "sha256": "4ecc71fcea0d0bf6b45d72ae59bbae474afa5b0194a4f5679c87dd2a6986ec0c"
+      },
+      {
+        "name": "AgentDash-PC-v1.09.zip.part05",
+        "size": 7440623,
+        "file_id": "f_2b5h1p1c1g6g",
+        "md5": "c13b52b1e7f4b418fdfc9a03aef6d831",
+        "sha256": "e79816617dab5bbc58ebf39b8037316f800b2a40356fc887eb008e11412c25c5"
       }
-    ],
-    "failed": "AgentDash-PC-v1.09.zip.part05"
+    ]
+  },
+  {
+    "name": "AgentDash-Setup-v1.09.exe",
+    "size": 32816331,
+    "sha256": "5b1e42c794c32e9662c4436398931a0857ef9f06c3127fec0c5a9b44103be5cd",
+    "parts": [
+      {
+        "name": "AgentDash-Setup-v1.09.exe.part00",
+        "size": 8388608,
+        "file_id": "f_136md1q52403",
+        "md5": "f3c343fdca0d715d4d739dce47958cd1",
+        "sha256": "92221372fc15d13551cffb974fb20cc356e5b2d4c898ff6a7f1dfc6b570182a5"
+      },
+      {
+        "name": "AgentDash-Setup-v1.09.exe.part01",
+        "size": 8388608,
+        "file_id": "f_601y2a556657",
+        "md5": "c38a41cdcd4e5c5c5907ec803fab64fa",
+        "sha256": "e4285cf8aa31ee1475b929c3c08f72417caaa9f9bc6d1cdeed43fcfc90ec4533"
+      },
+      {
+        "name": "AgentDash-Setup-v1.09.exe.part02",
+        "size": 8388608,
+        "file_id": "f_g4y5q1l33e6u",
+        "md5": "5614d8c643958e73b300cf1e7f5be836",
+        "sha256": "f4f477bbf61155909c5ced23fd41f41e8f1d82e262b188c649be5bda76d5351a"
+      },
+      {
+        "name": "AgentDash-Setup-v1.09.exe.part03",
+        "size": 7650507,
+        "file_id": "f_402sx6t394mm",
+        "md5": "35f8f9a8ff9d92e714978b53c562f66e",
+        "sha256": "b5ddcc07a577b4890e852a9157e8129a709c6e1037e6a5052b3f0a8f837eb6d0"
+      }
+    ]
+  },
+  {
+    "name": "AgentDash-v1.09-voucher-test-record.json",
+    "size": 4426,
+    "sha256": "a504102fd268b814e4107802fb94e6738b0a741b42263e3fcba49500a197c2f3",
+    "parts": [],
+    "file_id": "f_3v2l6t3x182r"
+  },
+  {
+    "name": "AgentDash-v1.09-latest.json",
+    "size": 378,
+    "sha256": "c997f373e4cb838a1684e16ba2251ef69c5a48bd4f23b47ee5e998a5b040cbd4",
+    "parts": [],
+    "file_id": "f_4b63t623t49r"
+  },
+  {
+    "name": "AgentDash-Setup-v1.09.iss",
+    "size": 4810,
+    "sha256": "ef25f975d79768665a42eb58ae2b73817b06fa3f76a22ca95d0d32cc7616f129",
+    "parts": [],
+    "file_id": "f_3z5ol6a1k552"
   }
 ]

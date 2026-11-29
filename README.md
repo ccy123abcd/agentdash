@@ -9,7 +9,7 @@
 
 ---
 
-## 当前版本：v1.00
+## 当前版本：v1.11
 
 **2026-11-19 起全项目单线**：只有本仓库 `E:/Projects/agentdash`，只有一个版本号。
 老仓库 `E:/Projects/agent-dashboard`（原自用版）**冻结归档、不再改动**，仅作回退参考。
@@ -17,6 +17,35 @@
 - 版本号从 v1.00 起连续递增（`v1.01`、`v1.02`…），**不再有 F 后缀**
 - 日常运行 = 本仓库源码；对外发布 = `package_pc.py` 打出的干净 zip
 - 发版纪律见 [`RELEASE.md`](RELEASE.md)，改动记录见 [`CHANGELOG.md`](CHANGELOG.md)
+
+## 当前进度与续开发要点（2026-11-28）
+
+> v1.09 / v1.10 已交 LABOR `in_review`；v1.11 仅补本文档与发版记录，**无功能改动**。
+> 每条版本的功能、验收与回退细节以 [`CHANGELOG.md`](CHANGELOG.md) 对应小节为准。
+
+### 版本状态
+
+| 版本 | 内容 | 状态 / 待办 |
+| ---- | ---- | ----------- |
+| v1.09 | 100 个 Pro 兑换码：Ed25519 签名哈希清单（包内无明文码/私钥）、本地离线激活、双端延迟验证同步、后台上报/吊销 | 代码 + 生产签名 + 24/24 测试完成，zip/exe/测试记录已交 LABOR；**待用户真机点按验收、Morty 填 `latest.json.download_url` 托管** |
+| v1.10 | 麦克风采样率 48k→44.1k→16k 自适应、三音源非静音探测、免提失败回退；APK↔PC 协议版本门控；APK 侧载自更新；token 占位 | 27/27 静态+等效测试完成，tag/zip/exe/APK 已交 LABOR；**真机三项未测**（两台不同采样率上限设备出声、协议不匹配提示、APK 拉起安装） |
+| v1.11 | 本 README 进度章节 + 发版记录 | 文档-only，无新增功能 |
+
+### 续开发必须先读
+
+1. **开会话先看 LABOR**：`python ~/.workbuddy-ai/tools/labor.py tasks`。铁律在用户级 `MEMORY.md`，手册 `~/.workbuddy-ai/workbench.md`。
+2. **动手机端前**：读 `README.md` 的常亮/唤醒锁约定、`apk/src/com/zombieold/agentdash/MainActivity.java` 头注释。常亮 + 前台服务 + WakeLock 是设计特性，不是耗电 bug。
+3. **动授权/兑换前**：`dashboard/license_core.py`、`dashboard/voucher_core.py`、`tools/voucher_tool.py`。红线：私钥永不进包/仓库/附件；包内只有码哈希清单 + 公钥。
+4. **动协议/自更新前**：`dashboard/server.py` 的 `PROTOCOL_VERSION` / `_protocol_reject()` / `/api/apk/*`，以及 APK 的 `Updater.java`、`AgentFileProvider.java`、`MicService.java`。
+5. **发版收尾**：`runtime/python/python.exe tools/release.py --msg "..."`（版本 +0.01 → CHANGELOG → commit → tag → push），再 `package_pc.py`，安装器脚本按版号复制 `installer/AgentDash-Setup-v1.10.iss`。**没 tag 不算做完。**
+
+### 已知边界与坑
+
+- **LABOR 交活**：`labor.py done` 会报端点不匹配；直接 POST `/api/tasks/<id>/complete`，body 必须含 `{"handoff":{"done","next","files","blockers"}}`。
+- **LABOR 附件**：单次 ≤8MB，大文件用 `tools/upload_resume.py v109|v110` 分片续传；库曾满，Morty 清过一次。**传 `latest.json` 前先快照**，v1.09 曾被 v1.10 打包覆盖，已补 CORRECTED 版。
+- **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
+- **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
+- **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
 
 ## 怎么跑起来
 
@@ -71,7 +100,8 @@ package_pc.py    绿色分发包打包脚本（版本从 git tag 读）
 - **一码一机**：授权绑机器指纹（`MachineGuid + UUID + 主板 + BIOS + CPU` 的 SHA-256 前 16 字节），
   每自然月可换绑 2 次，无账号体系。
 - **5 天本地试用**（v1.06 起，原为 3 天）：新机首次启动即开始，试用结束只锁 Pro 四项，免费功能永久可用。
-- **APK 永久免费**：手机端没有任何购买入口和授权逻辑，判断只在电脑端。
+- **兑换码**（v1.09 起）与付款激活同权，一个码手机/电脑两端通用；离线先激活，联网后台同步吊销。
+- **APK 永久免费**：手机端没有购买入口；v1.09 起 WebView 保留一个输码框，但授权判断仍只在电脑端。
 - **没有通用码 / 测试码 / 后门**。私钥只在仓库之外，`tools/sign_license.py` 也不进分发包。
 
 在线发码服务：`https://license.aivaultpro.com`

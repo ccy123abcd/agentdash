@@ -1,0 +1,10 @@
+{
+  "version": "v1.09",
+  "date": "2026-11-28",
+  "download_url": "",
+  "sha256": "0479bfe95737f24953ba2eddaab692ccdbea8e94ffdb281b1881dbd47c91fdbf",
+  "size": 49383663,
+  "filename": "AgentDash-PC-v1.09.zip",
+  "note": "AgentDash 灵枢 v1.09 is available.",
+  "_todo_for_hoster": "Set download_url to a direct HTTPS link to this zip, then publish as latest.json."
+}
