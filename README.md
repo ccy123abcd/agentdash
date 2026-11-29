@@ -9,7 +9,7 @@
 
 ---
 
-## 当前版本：v1.12
+## 当前版本：v1.13
 
 **2026-11-19 起全项目单线**：只有本仓库 `E:/Projects/agentdash`，只有一个版本号。
 老仓库 `E:/Projects/agent-dashboard`（原自用版）**冻结归档、不再改动**，仅作回退参考。
@@ -20,7 +20,7 @@
 
 ## 当前进度与续开发要点（2026-11-28）
 
-> v1.09 / v1.10 已交 LABOR `in_review`；v1.11 仅补本文档与发版记录；v1.12 新增手机网络共享三态设置并修复 voucher 路由断连。
+> v1.09 / v1.10 已交 LABOR `in_review`；v1.11 仅补本文档与发版记录；v1.12 新增手机网络共享三态设置并修复 voucher 路由断连；v1.13 加 AI 审批弹窗、AI 额度面板、硬件详情卡。
 > 每条版本的功能、验收与回退细节以 [`CHANGELOG.md`](CHANGELOG.md) 对应小节为准。
 
 ### 版本状态
@@ -31,6 +31,14 @@
 | v1.10 | 麦克风采样率 48k→44.1k→16k 自适应、三音源非静音探测、免提失败回退；APK↔PC 协议版本门控；APK 侧载自更新；token 占位 | 27/27 静态+等效测试完成，tag/zip/exe/APK 已交 LABOR；**真机三项未测**（两台不同采样率上限设备出声、协议不匹配提示、APK 拉起安装） |
 | v1.11 | 本 README 进度章节 + 发版记录 | 文档-only，无新增功能 |
 | v1.12 | 「手机网络共享」三态设置（自动/总是/从不，默认自动）；修 v1.09 遗留 `do_GET` 局部 `path` 遮蔽导致首页/设置页断连 | 39/39 测试 + HTTP 全接口 200 已验；**watchdog 需下次开机/重启才加载三态逻辑**；未设 `never` 为默认、未关现有 RNDIS |
+| v1.13 | ①AI 审批弹窗（手机三按钮 + 电脑端同源代理）；②AI 额度面板（用户自填 key 查 DeepSeek/OpenRouter 余额）+ 电脑端 `/keys` 账户页；③硬件详情卡（GPU 温度/CPU 频率/刷新率/电池/ping） | 154 条自动化全过；Pixel 3 XL 真机点按已验；三块测试记录已交 LABOR；**Labor 额度等 Morty 加只读代理**；quota/hw 两卡默认关，需在设置页手动开启 |
+
+### v1.13 续开发注意
+
+- **AI 审批**：`dashboard/approval_core.py` 负责调 Worker，`server.py` 三条 `/api/approval/*` 是同源代理（手机不能直连，CORS 只放 `aivaultpro.com`）。只接受 `allow-once/allow-always/deny`，**绝不执行命令**。短信/弹窗都不要加"自动执行"路径。
+- **AI 额度**：`dashboard/quota_core.py` 读 `apps.json` 的 `api_keys`。**key 绝不能出现在任何前端回包**（`/api/config` 只回 `api_keys_configured` 布尔），也不能进包（`package_pc.py` 有拦截）。用户自填，不设默认值、不做内置 key。
+- **硬件数据**：`dashboard/hwdata.py` 的 `NOTES` 说明每项为什么读不到（本机 CPU 温度/风扇是 WMI 占位符）。新增指标前先在目标机 `psutil`/WMI 实测，读不到就留 `null` + 原因，**不许填估算值**。
+- 新增块（`hw` / `quota`）都在 `ALL_BLOCKS` 里但**不在出厂 `blocks`**，默认不出现在看板。
 
 ### 续开发必须先读
 

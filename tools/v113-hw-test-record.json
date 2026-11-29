@@ -1,0 +1,275 @@
+{
+  "version": "v1.13",
+  "block": "hardware-data",
+  "test_date": "2026-11-28",
+  "machine": "Intel i7-7700HQ / NVIDIA GTX 1060 / 3440x1440@100Hz / Win",
+  "sensors": {
+    "gpu_temp": {
+      "value": 81.0,
+      "readable": true,
+      "source": "nvidia-smi"
+    },
+    "cpu_temp": {
+      "value": null,
+      "readable": false,
+      "reason": "WMI Win32_TemperatureProbe 无有效读数（本机返回占位符）"
+    },
+    "fan_rpm": {
+      "value": null,
+      "readable": false,
+      "reason": "WMI Win32_Fan 无有效读数（本机不支持）"
+    },
+    "cpu_freq_mhz": {
+      "value": 2801.0,
+      "readable": true,
+      "source": "psutil"
+    },
+    "refresh_hz": {
+      "value": 100.0,
+      "readable": true,
+      "source": "user32.EnumDisplaySettingsW"
+    },
+    "screen": {
+      "value": "3440x1440",
+      "readable": true,
+      "source": "user32.EnumDisplaySettingsW"
+    },
+    "battery": {
+      "value": 95.0,
+      "readable": true,
+      "source": "psutil"
+    },
+    "ping_ms": {
+      "value": 2.0,
+      "readable": true,
+      "source": "ping <phone client ip from mic_bridge>",
+      "host": "10.218.251.113"
+    }
+  },
+  "rows": [
+    {
+      "item": "GPU 温度数值合法或读不到",
+      "expect": "null 或 0~120",
+      "actual": 81.0,
+      "pass": true
+    },
+    {
+      "item": "CPU 频率数值合法",
+      "expect": ">0",
+      "actual": 2801.0,
+      "pass": true
+    },
+    {
+      "item": "电池百分比合法",
+      "expect": "null 或 0~100",
+      "actual": 95.0,
+      "pass": true
+    },
+    {
+      "item": "刷新率数值合法",
+      "expect": ">=30",
+      "actual": 100.0,
+      "pass": true
+    },
+    {
+      "item": "链路延迟数值合法",
+      "expect": ">=0",
+      "actual": 2.0,
+      "pass": true
+    },
+    {
+      "item": "cpu_temp 读不到时给出原因",
+      "expect": "有原因",
+      "actual": "WMI Win32_TemperatureProbe 无有效读数（本机返回占位符）",
+      "pass": true
+    },
+    {
+      "item": "fan_rpm 读不到时给出原因",
+      "expect": "有原因",
+      "actual": "WMI Win32_Fan 无有效读数（本机不支持）",
+      "pass": true
+    },
+    {
+      "item": "/api/stats HTTP 200",
+      "expect": 200,
+      "actual": 200,
+      "pass": true
+    },
+    {
+      "item": "/api/stats 带 hw 字段",
+      "expect": "非空",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "启动即有 GPU 温度（同步采集）",
+      "expect": "非 null",
+      "actual": 81.0,
+      "pass": true
+    },
+    {
+      "item": "启动即有链路 ping",
+      "expect": "非 null",
+      "actual": 2.0,
+      "pass": true
+    },
+    {
+      "item": "hw 在模块白名单 all_blocks",
+      "expect": "含 hw",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "服务端形态表注册 hw",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "硬件详情卡 DOM",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "renderHw 渲染函数",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "tick 调用 renderHw",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "前端形态表注册 hw 2×2",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "BLK_NAME 注册 hw",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "DOM 节点 hwGpuTemp",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "DOM 节点 hwCpuTemp",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "DOM 节点 hwFan",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "DOM 节点 hwRefresh",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "DOM 节点 hwPing",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "DOM 节点 hwCpuFreq",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "读不到时 title 显示原因",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n check_parity 四项全空",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 blk_hw 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_live 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_gpu_temp 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_cpu_temp 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_fan 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_refresh 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_ping 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_cpu_freq 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_battery 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 hw_unavailable 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "APK 侧无购买入口（红线）",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    }
+  ],
+  "summary": "37 passed, 0 failed",
+  "note": "读不到的传感器显示 -- 并在卡片 title 给出原因；未安装第三方传感器库，未改本机环境。"
+}

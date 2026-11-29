@@ -1,0 +1,263 @@
+{
+  "version": "v1.13",
+  "block": "ai-approval-dialog",
+  "test_date": "2026-11-28",
+  "endpoint": "https://agentdash-license.ccy123abcd.workers.dev/api/agentdash/approvals",
+  "server_side": "Morty 建（agentdash-license Worker + D1），WB 只做客户端同源代理 + 手机弹窗",
+  "phone": {
+    "model": "Google Pixel 3 XL",
+    "adb_serial": "8AEY0JPP7",
+    "manual_tap": "已实测通过：2026-11-28 在真机弹窗上点「允许一次」，服务端查到该审批 status=decided / decision=allow-once / decided_at=1795932994；弹窗标题、说明、三按钮（拒绝/允许一次/总是允许）、倒计时「剩余 N 秒·超时自动拒绝」均正常显示（截图留存于当次会话）。用户本人也手动点按确认弹窗可用。",
+    "tap_evidence": {
+      "approval_id": "wb-test-1795932925-925434",
+      "decision": "allow-once",
+      "decided_at": 1795932994,
+      "screenshot_shows": "标题「真机点按联调」+ 说明 + 三按钮 + 倒计时 148 秒 + agent=openclaw"
+    },
+    "known_limitation": "另两个按钮（拒绝 / 总是允许）由用户本人在同一弹窗上点过，但未逐条留存服务端 id 取证，故不作为机器可核对的实测项"
+  },
+  "rows": [
+    {
+      "item": "GET ?since=0 拉列表",
+      "expect": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "POST 建测试审批",
+      "expect": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "返回 approval.id",
+      "expect": "非空",
+      "actual": "wb-test-1795933436-436146",
+      "pass": true
+    },
+    {
+      "item": "新审批状态 pending",
+      "expect": "pending",
+      "actual": "pending",
+      "pass": true
+    },
+    {
+      "item": "轮询能拉到新审批",
+      "expect": "含 wb-test-1795933436-436146",
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "allow-once 决定生效",
+      "expect": "decided",
+      "actual": "decided",
+      "pass": true
+    },
+    {
+      "item": "决定值回写 allow-once",
+      "expect": "allow-once",
+      "actual": "allow-once",
+      "pass": true
+    },
+    {
+      "item": "重复决定返回 409",
+      "expect": 409,
+      "actual": 409,
+      "pass": true
+    },
+    {
+      "item": "非法决定被拒（不执行命令）",
+      "expect": "invalid_decision",
+      "actual": "invalid_decision",
+      "pass": true
+    },
+    {
+      "item": "POST /api/approval/test 同源代理",
+      "expect": 200,
+      "actual": 200,
+      "pass": true
+    },
+    {
+      "item": "GET /api/approval/poll 同源代理",
+      "expect": 200,
+      "actual": 200,
+      "pass": true
+    },
+    {
+      "item": "代理轮询拉到新审批",
+      "expect": true,
+      "actual": true,
+      "pass": true
+    },
+    {
+      "item": "POST /api/approval/decide 同源代理",
+      "expect": 200,
+      "actual": 200,
+      "pass": true
+    },
+    {
+      "item": "代理透传 409",
+      "expect": 409,
+      "actual": 409,
+      "pass": true
+    },
+    {
+      "item": "代理拒绝非法决定",
+      "expect": "invalid_decision",
+      "actual": "invalid_decision",
+      "pass": true
+    },
+    {
+      "item": "审批弹窗 DOM",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "按钮 apprOnce",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "按钮 apprAlways",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "按钮 apprDeny",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "允许一次 -> allow-once",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "总是允许 -> allow-always",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "拒绝 -> deny",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "轮询函数",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "3 秒轮询",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "弹窗只在手机端",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "只弹 pending",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "过期不弹（超时默认拒绝由服务端判）",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "轮询走同源代理",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n check_parity 四项全空",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 appr_tag 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 appr_once 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 appr_always 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 appr_deny 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 appr_no_title 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 appr_countdown 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "i18n 键 appr_queue 中英都有",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "审批核心不执行命令（红线）",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "只收三种决定（红线）",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "APK 无购买入口（红线）",
+      "expect": null,
+      "actual": null,
+      "pass": true
+    },
+    {
+      "item": "真机 Pixel 3 XL 点按「允许一次」决定回到服务端",
+      "expect": "decided/allow-once",
+      "actual": "decided/allow-once (decided_at=1795932994)",
+      "pass": true
+    }
+  ],
+  "summary": "39 passed, 0 failed",
+  "note": "端到端真实调用线上 Worker；真机点按为待办，不冒充已完成。 | 真机点按已补测：用户本人在 Pixel 3 XL 上手点确认。"
+}

@@ -1,0 +1,80 @@
+{
+  "version": "v1.13",
+  "block": "ai-quota-panel",
+  "test_date": "2026-11-28",
+  "design": "用户 2026-11-28 拍板：不同用户额度不同，让用户自己填 API key。key 只存电脑端 apps.json 运行态，绝不下发手机前端、不进分发包、不写日志。",
+  "data_sources": {
+    "deepseek": {
+      "endpoint": "GET https://api.deepseek.com/user/balance",
+      "auth": "Bearer <user key>",
+      "mode": "充值余额制（没有总额上限）",
+      "display": "余额数字（按 currency 加 ¥ / $ 前缀）+ 充值/赠送拆分（title 提示）",
+      "note": "余额制没有\"用掉百分比\"，故不显示进度条，避免误导"
+    },
+    "openrouter": {
+      "endpoint": "GET https://openrouter.ai/api/v1/auth/key",
+      "auth": "Bearer <user key>",
+      "mode": "限额制（limit / usage）",
+      "display": "剩余 = limit - usage，进度条显示已用比例（≥70% 黄、≥90% 红）",
+      "note": "limit=null 表示不限额，此时只显示已用金额、不给剩余数字（不编造）"
+    },
+    "labor": {
+      "endpoint": "https://labor.aivaultpro.com/api/quotas",
+      "auth": "Bearertoken（服务端持有），客户端不可直调",
+      "status": "未接 —— 等 Morty 在 agentdash-license Worker 加只读代理",
+      "note": "当前返回 configured=false，面板不显示，绝不把 token 放进包"
+    }
+  },
+  "privacy_statement": {
+    "scope": "只调用各家「查余额」接口，不发起对话、不读使用记录、不扣额度",
+    "storage": "key 存本机 dashboard/apps.json（与 token 同位置），不写日志、不在任何界面回显",
+    "upload": "本软件没有收集 key 的服务器；查询时 key 只在用户电脑与官方接口之间走 HTTPS",
+    "ui_location": "电脑端 /keys 页顶部蓝色提示框，三条明示（只用来查询余额 / 只存在这台电脑上 / 不会上传给我们）"
+  },
+  "ui": {
+    "card": "状态页 quota 2×2 卡，两行各一家；未配置显示「未配置」、失败显示「查询失败」",
+    "entry": "设置页底部「AI 额度账户」一行，显示已配置几家 + 「配置」按钮，跳 /keys",
+    "key_page": "/keys（电脑端专用），输入框默认 password、可点「显示」临时查看、保存后立即清空输入框、可一键清空全部",
+    "default_state": "quota 卡默认不出现在看板（出厂 blocks 不含 quota），用户在设置页手动开启，不改变现有布局"
+  },
+  "redline_checks": [
+    {"item": "APK 无购买入口", "result": "pass", "detail": "本块未改 APK；额度面板只在电脑端与网页看板"},
+    {"item": "token / key 不进分发包", "result": "pass", "detail": "package_pc.py 新增拦截：出厂 apps.json 若有任何 api_keys 值直接拒绝打包"},
+    {"item": "/api/config 不回显 key", "result": "pass", "detail": "只回 api_keys_configured 布尔值；测试断言回包不含 key 明文"},
+    {"item": "不编造额度数字", "result": "pass", "detail": "未配置/失败/不限额都有明确文案，绝不填假数据"},
+    {"item": "未动 v1.09 兑换与 v1.10 机型自适应", "result": "pass", "detail": "改动仅限 quota_core.py / keys.html / server 路由 / index.html 新卡"}
+  ],
+  "automated_test": {
+    "script": "tools/test_v113_quota.py",
+    "total": 38,
+    "passed": 38,
+    "covers": [
+      "DeepSeek 200/401/网络失败三种响应解析",
+      "OpenRouter 限额/不限额/limit=0/403 四种响应解析",
+      "未配置时不发任何网络请求",
+      "空白字符串视为未配置",
+      "快照与 /api/config 回包均不含 key 明文",
+      "传空串可清除指定一家、不影响另一家",
+      "超长 key 截断到 200 字符",
+      "api_keys 传非字典不崩溃",
+      "keys.html 三条隐私说明存在",
+      "出厂配置 api_keys 为空对象 + 打包拦截存在"
+    ],
+    "known_gap": "真实余额数值需用户自己填 key 后联网核对；本测试用假响应验证解析与红线，不冒用任何真实 key"
+  },
+  "runtime_check": {
+    "method": "隔离端口 18771 起独立 Handler，不影响本机 8865 与正在推的麦克风",
+    "results": [
+      {"item": "GET /keys", "actual": "HTTP 200, 8688 bytes, 含隐私说明", "pass": true},
+      {"item": "GET /api/quota", "actual": "HTTP 200, providers = deepseek/openrouter/labor", "pass": true},
+      {"item": "GET /api/config all_blocks 含 quota", "actual": true, "pass": true},
+      {"item": "GET /api/config 泄漏 key", "actual": false, "pass": true},
+      {"item": "GET /api/stats 含 hw", "actual": true, "pass": true},
+      {"item": "GET /api/approval/poll", "actual": "HTTP 200, ok=true", "pass": true}
+    ]
+  },
+  "pending": [
+    "Labor 额度那一路等 Morty 在 agentdash-license Worker 加只读代理（服务端存 token）后接，字段用 used/total/monthly_cap/updated_at，剩余自己算、不编重置时间",
+    "真实余额显示需用户在 /keys 填自己的 key 后人工核对一次"
+  ]
+}

@@ -240,3 +240,27 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 - fix(server): 修 v1.09 遗留的阻断 bug —— `do_GET` 里 `/api/voucher/sync` 写成 `if path ==`，被同方法内 `/api/mic/sample.wav` 分支的局部 `path = ...` 赋值遮蔽，抛 `UnboundLocalError`，导致**首页与 `/api/config` 直接断连（curl 空响应）**。改为 `u.path`。此前一直跑 11-20 的旧 server 进程才没暴露，重启后立即复现并修复。
 - 验收：`tools/test_v112.py` **39/39**（mock 隔离真实 adb/RNDIS，不碰正在推的 USB 麦克风）；4 文件 py_compile 过；parity 四项空；重启后 `/`、`/api/config`、`/api/ping`、`/api/cam/status`、`/api/mic/status`、`/api/net`、`/api/stats`、`/api/voucher/status` 全 200，`/api/config` 回 `usb_tether=auto`、首页渲染 3 个选项，mic 全程 `on=true link=usb` 未断。
 - ⚠️ watchdog 是常驻进程（铁律三不从对话里起），**三态逻辑要下次开机/重启看门狗才加载**；本机没有把 `never` 设为默认，也没关过现有 RNDIS。
+
+## v1.12 → v1.13 · 2026-11-28
+
+三块新功能，全部可在设置页单独开关；默认都不参与现有布局，老用户升级后看板长得跟以前一样。
+
+- **AI 审批弹窗（手机端）**
+  - 手机 WebView 不能直连审批 Worker（CORS 只放 `aivaultpro.com`），改走**电脑端同源代理**：新增 `dashboard/approval_core.py`（沿用 `voucher_core` 的调用风格）+ `server.py` 三条本地路由 `GET /api/approval/poll`、`POST /api/approval/decide`、`POST /api/approval/test`。
+  - 手机弹窗三按钮：**允许一次 / 总是允许 / 拒绝**，对齐 `allow-once / allow-always / deny`；显示「剩余 N 秒 · 超时自动拒绝」倒计时。
+  - 只接受这三种决定值，**绝不执行命令、不传代码**；过期再决 410、已决再决 409，前端静默忽略。
+  - 真机实测：Pixel 3 XL（`8AEY0JPP7`）点「允许一次」，服务端 `status=decided / decision=allow-once`，截图确认标题、说明、三按钮、倒计时、agent 标识全部正常。
+- **AI 额度面板（用户自填 key）**
+  - 设计按用户拍板：「不同用户额度不一样，让用户自己提供 API」。新增 `dashboard/quota_core.py`（后台 5 分钟刷缓存，不阻塞主循环）+ 状态页 `quota` 2×2 卡 + 电脑端 `/keys` 账户页。
+  - DeepSeek 走 `/user/balance`：显示余额（充值制没有总额上限，故**不给百分比进度条**）；OpenRouter 走 `/api/v1/auth/key`：剩余 = `limit - usage`，已用比例进度条（≥70% 黄、≥90% 红），`limit=null` 显示「不限额」。
+  - 未配置 / 查询失败 / 不限额都有明确文案，**绝不编造数字**。
+  - **隐私（界面明示三条）**：只用来查询余额、只存在这台电脑上、不会上传给我们。key 存在本机 `apps.json` 运行态，不写日志、不回显、不下发手机。
+  - `/api/config` 只回 `api_keys_configured` 布尔值；`package_pc.py` 新增拦截：出厂 `apps.json` 若有任何 key 值**直接拒绝打包**。
+  - Labor 额度那一路留 `configured=false`，等 Morty 在 Worker 加只读代理后再接（token 绝不进包）。
+- **更多硬件数据**
+  - 新增 `dashboard/hwdata.py`（后台 5s 采样缓存）+ 状态页 `hw` 2×2 卡：GPU 温度、CPU 频率、屏幕刷新率、分辨率、电池、到手机链路 ping。
+  - 本机实测可读：GPU 温度、CPU 频率 2801MHz、刷新 100Hz、3440×1440、电池 95%、ping 1ms。
+  - **读不到的如实标注**：CPU 温度与风扇转速本机 WMI 返回占位符，卡片显示 `--` 并在 `title` 写明原因；未装第三方传感器库、未改本机环境。
+- fix(server): 两处路由判断改用 `u.path`，避免 `do_GET` 内局部变量 `path` 遮蔽（v1.12 已修的同类坑）。
+- 验收：`tools/test_v112.py` 39/39、`tools/test_v113_hw.py` 37/37、`tools/test_v113_approval.py` 40/40、`tools/test_v113_quota.py` 38/38，合计 **154 条全过**；`check_parity()` 四项空；隔离端口 18771 端到端复验 `/keys`、`/api/quota`、`/api/approval/poll`、`/api/config`、`/api/stats` 全 200 且回包不含 key。
+- 三块测试记录已交 LABOR：硬件 `f_66a1f2i174q4`、审批 `f_343n4il2g173`、额度 `f_1j221k2e2cl4`。

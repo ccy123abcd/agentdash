@@ -177,6 +177,39 @@ UI_ZH = {
     "blk_procs":        "进程占用",
     "blk_log":          "VIBE 日志",
     "blk_quad":         "四合一",        # v0.22：2×2 复合卡
+    # v1.13：硬件详情卡
+    "blk_hw":           "硬件详情",
+    "hw_live":          "实时",
+    "hw_gpu_temp":      "GPU 温度",
+    "hw_cpu_temp":      "CPU 温度",
+    "hw_fan":           "风扇转速",
+    "hw_refresh":       "屏幕刷新",
+    "hw_ping":          "链路延迟",
+    "hw_cpu_freq":      "CPU 频率",
+    "hw_battery":       "电池",
+    "hw_unavailable":   "本机未读到该传感器",
+    # v1.13：AI 审批弹窗（手机端）
+    "appr_tag":         "AI 审批请求",
+    "appr_once":        "允许一次",
+    "appr_always":      "总是允许",
+    "appr_deny":        "拒绝",
+    "appr_no_title":    "（无标题）",
+    "appr_countdown":   "剩余 {s} 秒 · 超时自动拒绝",
+    "appr_queue":       "还有 {n} 条待审批",
+    # v1.13：AI 额度面板 + 账户页入口
+    "blk_quota":        "AI 额度",
+    "quota_live":       "5 分钟刷新",
+    "quota_unset":      "未配置",
+    "quota_unset_hint": "在电脑端「设置 → AI 额度账户」填入自己的 API key",
+    "quota_error":      "查询失败",
+    "quota_unlimited":  "不限额",
+    "quota_ds_hint":    "充值 {t} · 赠送 {g}",
+    "quota_foot":       "只查余额，API key 仅存本机",
+    "keys_row":         "AI 额度账户",
+    "keys_row_hint":    "填入自己的 API key 只用于查询余额；key 只存本机，不上传",
+    "keys_open":        "配置",
+    "keys_none":        "未配置",
+    "keys_n_set":       "已配置 {n} 家",
     "lbl_quad_cost":    "今日花费",      # v0.22：复合卡第 4 格
     "quad_est":         "估算",          # v0.22：estimated_cost_usd 只作估算，不能当账单
     "lbl_theme":        "主题",          # v0.25：黑 / 白模式切换
@@ -551,6 +584,39 @@ UI_EN = {
     "blk_procs":        "Processes",
     "blk_log":          "VIBE log",
     "blk_quad":         "4-in-1",        # v0.22: 2x2 composite card
+    # v1.13: hardware detail card
+    "blk_hw":           "Hardware",
+    "hw_live":          "live",
+    "hw_gpu_temp":      "GPU temp",
+    "hw_cpu_temp":      "CPU temp",
+    "hw_fan":           "Fan speed",
+    "hw_refresh":       "Refresh",
+    "hw_ping":          "Link ping",
+    "hw_cpu_freq":      "CPU clock",
+    "hw_battery":       "Battery",
+    "hw_unavailable":   "Sensor not available on this PC",
+    # v1.13: AI approval dialog (phone)
+    "appr_tag":         "AI approval request",
+    "appr_once":        "Allow once",
+    "appr_always":      "Always allow",
+    "appr_deny":        "Deny",
+    "appr_no_title":    "(no title)",
+    "appr_countdown":   "{s}s left · auto-deny on timeout",
+    "appr_queue":       "{n} more pending",
+    # v1.13: AI quota panel + account page entry
+    "blk_quota":        "AI quota",
+    "quota_live":       "5 min refresh",
+    "quota_unset":      "Not set",
+    "quota_unset_hint": "Add your API key in Settings -> AI quota account",
+    "quota_error":      "Query failed",
+    "quota_unlimited":  "Unlimited",
+    "quota_ds_hint":    "Topped up {t} · Granted {g}",
+    "quota_foot":       "Balance only; keys stay on this PC",
+    "keys_row":         "AI quota account",
+    "keys_row_hint":    "Your own API key, used only to read balances; stored locally, never uploaded",
+    "keys_open":        "Set up",
+    "keys_none":        "Not set",
+    "keys_n_set":       "{n} set",
     "lbl_quad_cost":    "Today cost",    # v0.22: 4th cell
     "quad_est":         "est.",          # v0.22: estimated only, never a bill
     "lbl_theme":        "Theme",         # v0.25: dark / light switch

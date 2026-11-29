@@ -87,7 +87,9 @@ APPS = CONFIG.get("apps", [])
 # 状态页可选的模块（顺序即默认显示顺序）
 # v0.22：新增 quad（四合一 2×2 复合卡），放在 disk 之后、procs 之前，
 # 设置页 chip 顺序按这张表走；原来三张独立小卡 temp/phone/disk 仍在，可各自开关。
-ALL_BLOCKS = ["mem", "net", "top", "cpu", "gpu", "temp", "phone", "disk", "quad", "procs", "log"]
+ALL_BLOCKS = ["mem", "net", "top", "cpu", "gpu", "temp", "phone", "disk", "quad", "procs", "log",
+              "hw",     # v1.13：硬件详情（温度/风扇/刷新率/链路 ping/CPU 频率/电池）
+              "quota"]  # v1.13：AI 额度面板（自己填 key 查余额，默认关）
 # v0.20：状态页形态口径，存的是 [占几列, 占几行]，用户按「行×列」说。
 # 只允许四种：1×1=[1,1]、1×2=[2,1]、2×2=[2,2]、2×6=[6,2]。
 # 1×6 / 1×4 这类整行扁条一律不要：太扁，信息装不下。
@@ -106,11 +108,16 @@ ALLOWED_BLOCK_SIZES = {
     "top": [(2, 2)],
     # v0.22：默认 2×2（配合四合一刚好把 6×4 拼满）；2×6 档位保留，用户可切回去
     "log": [(2, 2), (6, 2)],
+    # v1.13：硬件详情信息量大（多项指标），只有 2×2 方块一种形态
+    "hw": [(2, 2)],
+    # v1.13：AI 额度两家两行，1×1 放不下，只给 2×2
+    "quota": [(2, 2)],
 }
 DEFAULT_BLOCK_SIZES = {
     "mem": [2, 1], "net": [2, 1], "cpu": [2, 1], "gpu": [2, 1],
     "temp": [1, 1], "phone": [1, 1], "disk": [1, 1], "quad": [2, 2],
     "procs": [2, 2], "top": [2, 2], "log": [2, 2],
+    "hw": [2, 2], "quota": [2, 2],
 }
 
 
@@ -190,6 +197,18 @@ diagnostics.start_watcher()   # v1.08：opt-in 后才抓日志错误摘要，默
 try:
     import voucher_core
     voucher_core.start_watcher()
+except Exception:
+    pass
+# v1.13：更多硬件数据（温度/风扇/刷新率/链路 ping），后台 5s 刷缓存，不阻塞主循环
+try:
+    import hwdata
+    hwdata.start_watcher()
+except Exception:
+    pass
+# v1.13：额度面板（用户自填 API key，只存本机；5 分钟查一次，key 不下发前端）
+try:
+    import quota_core
+    quota_core.start_watcher()
 except Exception:
     pass
 
@@ -1113,6 +1132,17 @@ def apply_config(body):
         # v1.08：匿名诊断回传，opt-in 默认关；端点只接受 https，防被改成本地明文外发
         if "diag_enabled" in body:
             CONFIG["diag_enabled"] = bool(body["diag_enabled"])
+        # v1.13：用户自填的 AI API key（只存本机运行态 apps.json，绝不进包/APK/前端回包）
+        if "api_keys" in body and isinstance(body["api_keys"], dict):
+            ks = CONFIG.get("api_keys") or {}
+            for prov in ("deepseek", "openrouter"):
+                if prov in body["api_keys"]:
+                    v = str(body["api_keys"][prov] or "").strip()[:200]
+                    if v:
+                        ks[prov] = v
+                    else:
+                        ks.pop(prov, None)   # 传空 = 清除
+            CONFIG["api_keys"] = ks
         # v1.12：手机网络共享三态，只收 auto/always/never，坏值回落 auto（不改旧行为）
         if "usb_tether" in body:
             CONFIG["usb_tether"] = (body["usb_tether"]
@@ -1166,6 +1196,9 @@ def safe_path(url_path):
         return os.path.join(ROOT, "manifest.json")
     if p == "/cam.html":
         return os.path.join(ROOT, "cam.html")
+    # v1.13：AI 额度账户页（只电脑端用；key 只写本机 apps.json，不上传）
+    if p == "/keys":
+        return os.path.join(ROOT, "keys.html")
     return None
 
 
@@ -1457,6 +1490,11 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
             # 回填，界面就会"跳回去"，看起来像调不动。
             payload["audio"] = collect_audio()
             payload["health"] = health_snapshot()
+            # v1.13：更多硬件数据（后台 5s 采集的缓存快照，读不到的字段为 null + notes 原因）
+            try:
+                payload["hw"] = hwdata.collect()
+            except Exception:
+                pass
             # v0.28：免费看板也带一份精简授权状态，手机端只用来显示「已锁定」提示，
             # 不含设备码 / 公钥 / 激活码编号，也不在 APK 里放任何购买入口。
             payload["license"] = license_core.public_status()
@@ -1594,6 +1632,32 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                 return self._send(200, json.dumps(
                     {"ok": False, "error": str(e)}, ensure_ascii=False))
 
+        # ---- v1.13：AI 额度面板（用户自填 key 查询的快照，绝不含 key 本身）------
+        if u.path == "/api/quota":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            try:
+                import quota_core
+                return self._send(200, json.dumps(
+                    quota_core.collect(), ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps(
+                    {"ok": False, "providers": {}, "error": str(e)}, ensure_ascii=False))
+
+        # ---- v1.13：AI 审批轮询（同源代理，手机 WebView 拉 pending 审批）--------
+        if u.path == "/api/approval/poll":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            try:
+                import approval_core
+                q = parse_qs(u.query)
+                since = (q.get("since") or ["0"])[0]
+                res = approval_core.poll(since)
+                return self._send(200, json.dumps(res, ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps(
+                    {"ok": False, "approvals": [], "error": str(e)}, ensure_ascii=False))
+
         # ---- v1.08：匿名诊断回传（opt-in，默认关）------------------------------
         if u.path == "/api/diag/preview":
             if not self._authed():
@@ -1613,6 +1677,11 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                  "auto_update": bool(CONFIG.get("auto_update", False)),
                  "diag_enabled": bool(CONFIG.get("diag_enabled", False)),
                  "usb_tether": CONFIG.get("usb_tether", "auto"),
+                 # v1.13：只回「是否配置」，绝不回 key 本身（key 不下发手机）
+                 "api_keys_configured": {
+                     p: bool((CONFIG.get("api_keys") or {}).get(p))
+                     for p in ("deepseek", "openrouter")
+                 },
                  "diag_endpoint": CONFIG.get("diag_endpoint", ""),
                  "lang": current_locale(), "theme": current_theme(),
                  "refresh_ms": current_refresh()}, ensure_ascii=False))
@@ -1726,11 +1795,15 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
         path = urlparse(self.path).path
         if self._protocol_reject():
             return
+        # v1.13：审批决定走 /api/approval/<id>/decision，前缀放行（id 是动态段）
+        _approval_decision = path.startswith("/api/approval/") and path.endswith("/decision")
         if path not in ("/api/launch", "/api/media", "/api/config",
                         "/api/events", "/api/hermes/selftest",
                         "/api/claude/selftest", "/api/license/activate",
                         "/api/license/open-buy", "/api/update/download",
-                        "/api/update/install", "/api/diag/send"):
+                        "/api/update/install", "/api/diag/send",
+                        "/api/approval/decide", "/api/approval/test") \
+                and not _approval_decision:
             return self._send(404, '{"error":"not found"}')
         if not self._authed():
             return self._send(403, '{"error":"forbidden"}')
@@ -1739,6 +1812,25 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
             body = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             return self._send(400, '{"error":"bad request"}')
+
+        # v1.13：AI 审批 —— 电脑端同源代理（手机 WebView 不直连 Worker，CORS 只放行官网）
+        if path in ("/api/approval/decide", "/api/approval/test") or _approval_decision:
+            try:
+                import approval_core
+                if path == "/api/approval/test":
+                    res = approval_core.create_test(
+                        title=body.get("title"), description=body.get("description"),
+                        agent=body.get("agent") or "openclaw",
+                        ttl_seconds=body.get("ttl_seconds") or 120)
+                else:
+                    aid = (body.get("id") if path == "/api/approval/decide"
+                           else path.split("/")[3])
+                    res = approval_core.decide(aid, body.get("decision"))
+                return self._send(200 if res.get("ok") else 400,
+                                  json.dumps(res, ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
 
         # v0.06：最小验证入口。以后 HERMES 等 Agent 适配器也往这里写，
         # 由服务端统一算 speak 门控与单调 id，前端不信任客户端自报可播。

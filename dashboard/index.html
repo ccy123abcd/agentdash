@@ -101,6 +101,30 @@ main{flex:1;min-width:0;position:relative}
 /* 行矮的时候先裁字，别让表格行互相叠上去 */
 .board .ptable .prow2{overflow:hidden}
 .board .card[data-blk="procs"] .lbl{margin-bottom:2px}
+/* v1.13：硬件详情 2×3 网格，读不到的值显示 --，title 提示原因 */
+.hwgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 8px;flex:1;min-height:0;align-content:center}
+.hwcell{display:flex;justify-content:space-between;align-items:baseline;gap:4px;
+  font-size:9px;color:var(--mu);white-space:nowrap;overflow:hidden}
+.hwcell b{font-size:10.5px;color:var(--fg);font-variant-numeric:tabular-nums}
+.hwcell b.na{color:var(--dim)}
+.hwfoot{font-size:8px;color:var(--dim);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[data-theme="light"] .hwcell b{color:#111}
+/* v1.13：AI 额度 2×2，两行各一家；数值右对齐，进度条表示已用比例（不限额时不显示） */
+.qgrid{display:flex;flex-direction:column;justify-content:center;gap:6px;flex:1;min-height:0}
+.qcell{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 3px;
+  gap:1px 8px;align-items:baseline;min-width:0}
+.qname{font-size:8.5px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qval{font-size:11px;color:var(--fg);font-variant-numeric:tabular-nums;white-space:nowrap}
+.qval.na{color:var(--dim);font-size:9px}
+.qbar{grid-column:1 / -1;height:3px;border-radius:2px;background:var(--line);
+  overflow:hidden;display:none}
+.qbar.on{display:block}
+.qbar i{display:block;height:100%;background:var(--grn);border-radius:2px;transition:width .4s}
+.qbar i.warn{background:var(--yel, #d8a13a)}
+.qbar i.hot{background:var(--red, #e05c5c)}
+.qfoot{font-size:7.5px;color:var(--dim);margin-top:2px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+html[data-theme="light"] .qval{color:#111}
 /* 紧凑档：JS 量到卡片不足 86px 高就加 .tight，自动收图例、缩数值，
    这样 4 行 / 5 行 / 6 行都不会把内容挤烂（不同分辨率都靠这个兜底） */
 .card.tight .legend{display:none}
@@ -477,6 +501,19 @@ main{flex:1;min-width:0;position:relative}
 #pick{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;z-index:60;
   padding:12px;flex-direction:column;gap:8px}
 #pick.on{display:flex}
+/* v1.13：AI 审批弹窗（复用遮罩风格，卡片居中） */
+#appr{position:fixed;inset:0;background:rgba(0,0,0,.82);display:none;z-index:70;
+  align-items:center;justify-content:center;padding:18px}
+#appr.on{display:flex}
+.apprCard{width:100%;max-width:360px;background:var(--card);border:1px solid #1f6f3f;
+  border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.apprTag{font-size:9px;letter-spacing:1px;color:var(--grn);text-transform:uppercase}
+.apprTitle{font-size:15px;color:var(--tx);font-weight:600;line-height:1.35;word-break:break-word}
+.apprDesc{font-size:11px;color:var(--mu);line-height:1.5;max-height:120px;overflow-y:auto;word-break:break-word}
+.apprMeta{font-size:9px;color:var(--dim)}
+.apprBtns{display:flex;gap:6px;margin-top:2px}
+.apprBtns .sbtn{flex:1;text-align:center;font-size:10px}
+.apprCount{font-size:8.5px;color:var(--dim);text-align:center}
 .pickHead{display:flex;align-items:center;gap:8px;flex:0 0 auto}
 .pickHead .ttl{font-size:11px;color:var(--tx);flex:1;min-width:0;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}
@@ -645,6 +682,36 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
             <div class="ptable" id="procTable">
               <div class="hdrow"><span data-i18n="proc_name">进程</span><span data-i18n="proc_cpu">CPU</span><span data-i18n="proc_mem">内存</span><span data-i18n="proc_disk">磁盘</span></div>
             </div>
+          </div>
+          <!-- v1.13：硬件详情卡（2×2）。读不到的传感器显示 --，title 里给出原因，不造假。 -->
+          <div class="card" data-blk="hw">
+            <div class="lbl" style="margin-bottom:3px"><span data-i18n="blk_hw">硬件详情</span>
+              <span style="color:var(--dim);font-size:8.5px" data-i18n="hw_live">实时</span></div>
+            <div class="hwgrid">
+              <div class="hwcell"><span data-i18n="hw_gpu_temp">GPU 温度</span><b id="hwGpuTemp">--</b></div>
+              <div class="hwcell"><span data-i18n="hw_cpu_temp">CPU 温度</span><b id="hwCpuTemp">--</b></div>
+              <div class="hwcell"><span data-i18n="hw_fan">风扇转速</span><b id="hwFan">--</b></div>
+              <div class="hwcell"><span data-i18n="hw_refresh">屏幕刷新</span><b id="hwRefresh">--</b></div>
+              <div class="hwcell"><span data-i18n="hw_ping">链路延迟</span><b id="hwPing">--</b></div>
+              <div class="hwcell"><span data-i18n="hw_cpu_freq">CPU 频率</span><b id="hwCpuFreq">--</b></div>
+            </div>
+            <div class="hwfoot" id="hwScreen">--</div>
+          </div>
+          <!-- v1.13：AI 额度卡（2×2）。key 只存电脑端，这里只显示余额，绝不回显 key。 -->
+          <div class="card" data-blk="quota">
+            <div class="lbl" style="margin-bottom:3px"><span data-i18n="blk_quota">AI 额度</span>
+              <span style="color:var(--dim);font-size:8.5px" data-i18n="quota_live">5 分钟刷新</span></div>
+            <div class="qgrid" id="quotaGrid">
+              <div class="qcell" data-q="deepseek">
+                <span class="qname">DeepSeek</span><b class="qval" id="qDs">--</b>
+                <span class="qbar"><i id="qDsBar" style="width:0"></i></span>
+              </div>
+              <div class="qcell" data-q="openrouter">
+                <span class="qname">OpenRouter</span><b class="qval" id="qOr">--</b>
+                <span class="qbar"><i id="qOrBar" style="width:0"></i></span>
+              </div>
+            </div>
+            <div class="qfoot" id="quotaFoot" data-i18n="quota_foot">只查余额，API key 仅存本机</div>
           </div>
 
           <div class="card" data-blk="cpu">
@@ -949,6 +1016,12 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
               <span class="lbl" id="diagState" style="margin:0;flex:1;color:var(--dim);font-size:10px" data-i18n="diag_off_hint">默认不上传任何数据</span>
               <span class="sbtn" id="diagSend" data-i18n="diag_send">发送反馈</span>
             </div>
+            <!-- v1.13：AI 额度账户。key 只存本机、只用于查余额，入口单独一页免得挤爆设置页 -->
+            <div class="langRow" data-i18n-title="keys_row_hint">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="keys_row">AI 额度账户</span>
+              <span class="lbl" id="keysState" style="margin:0;color:var(--dim);font-size:10px">--</span>
+              <span class="sbtn" id="keysOpen" data-i18n="keys_open">配置</span>
+            </div>
           </div>
         </div>
       </div>
@@ -964,6 +1037,22 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
   </div>
   <div class="pickFind"><input class="ipt" id="pickFind" placeholder="搜索快捷方式" data-i18n-ph="pick_search_ph" autocomplete="off"></div>
   <div class="pickList" id="pickList"></div>
+</div>
+
+<!-- v1.13：AI 审批弹窗（手机端）。三按钮对齐 allow-once / allow-always / deny。 -->
+<div id="appr">
+  <div class="apprCard">
+    <div class="apprTag" data-i18n="appr_tag">AI 审批请求</div>
+    <div class="apprTitle" id="apprTitle">--</div>
+    <div class="apprDesc" id="apprDesc">--</div>
+    <div class="apprMeta" id="apprMeta">--</div>
+    <div class="apprBtns">
+      <span class="sbtn" id="apprDeny" data-i18n="appr_deny">拒绝</span>
+      <span class="sbtn" id="apprOnce" data-i18n="appr_once">允许一次</span>
+      <span class="sbtn grn" id="apprAlways" data-i18n="appr_always">总是允许</span>
+    </div>
+    <div class="apprCount" id="apprCount"></div>
+  </div>
 </div>
 
 <script>
@@ -1281,6 +1370,85 @@ function renderStatus(d){
 
   $('rHost').textContent = d.sys.host;
   $('rUp').textContent = d.uptime;
+}
+
+// v1.13：硬件详情卡。读不到的传感器显示 --，title 放服务端给的原因，绝不编造数字。
+// ---- v1.13：AI 额度面板 ---------------------------------------------------
+// key 只存电脑端 apps.json，这里拿到的永远只有余额数字；
+// 未配置 / 查询失败都如实显示，不编造额度。
+function renderQuota(q){
+  const p = (q && q.providers) || {};
+  function put(id, barId, prov){
+    const el = $(id), bar = $(barId);
+    if (!el) return;
+    const d = p[prov] || {};
+    let txt = '--', na = true, pct = null, hint = '';
+    if (!d.configured){
+      txt = T('quota_unset'); hint = T('quota_unset_hint');
+    } else if (!d.ok){
+      txt = T('quota_error'); hint = d.error || '';
+    } else if (prov === 'deepseek'){
+      const b = (d.balances || [])[0];
+      if (b && b.total !== null && b.total !== undefined){
+        // 充值是余额制，没有"额度上限"，所以只显示余额、进度条不显示
+        txt = (b.currency === 'CNY' ? '¥' : (b.currency === 'USD' ? '$' : (b.currency || '') + ' '))
+              + Number(b.total).toFixed(2);
+        na = false;
+        hint = T('quota_ds_hint').replace('{g}', (b.granted ?? '0')).replace('{t}', (b.topped_up ?? '0'));
+      }
+    } else {
+      if (d.unlimited){
+        txt = T('quota_unlimited') + ' · ' + (d.usage ?? 0) + ' used';
+        na = false;
+      } else if (d.remaining !== null && d.remaining !== undefined){
+        txt = '$' + Number(d.remaining).toFixed(2);
+        na = false; pct = d.used_pct;
+        hint = '$' + d.usage + ' / $' + d.limit;
+      }
+    }
+    el.textContent = txt;
+    el.classList.toggle('na', na);
+    el.title = hint || '';
+    if (bar){
+      const show = (pct !== null && pct !== undefined);
+      bar.parentElement.classList.toggle('on', show);
+      if (show){
+        bar.style.width = Math.max(2, Math.min(100, pct)) + '%';
+        bar.className = pct >= 90 ? 'hot' : (pct >= 70 ? 'warn' : '');
+      }
+    }
+  }
+  put('qDs', 'qDsBar', 'deepseek');
+  put('qOr', 'qOrBar', 'openrouter');
+  const f = $('quotaFoot');
+  if (f) f.textContent = T('quota_foot');
+}
+
+function renderHw(d){
+  const h = d.hw || {};
+  const notes = h.notes || {};
+  function set(id, val, unit, key){
+    const el = $(id); if (!el) return;
+    const has = (val !== null && val !== undefined);
+    el.textContent = has ? Math.round(val) + (unit || '') : '--';
+    el.classList.toggle('na', !has);
+    el.title = has ? '' : (notes[key] || T('hw_unavailable'));
+  }
+  set('hwGpuTemp', h.gpu_temp, '°C', 'gpu_temp');
+  set('hwCpuTemp', h.cpu_temp, '°C', 'cpu_temp');
+  set('hwFan', h.fan_rpm, ' RPM', 'fan_rpm');
+  set('hwRefresh', h.refresh_hz, ' Hz', 'refresh_hz');
+  set('hwPing', h.ping_ms, ' ms', 'ping_ms');
+  set('hwCpuFreq', h.cpu_freq_mhz, ' MHz', 'cpu_freq_mhz');
+  const sc = $('hwScreen');
+  if (sc){
+    const parts = [];
+    if (h.screen) parts.push(h.screen);
+    if (h.battery_pct !== null && h.battery_pct !== undefined)
+      parts.push(T('hw_battery') + ' ' + Math.round(h.battery_pct) + '%' +
+                 (h.battery_plugged ? ' ⚡' : ''));
+    sc.textContent = parts.join(' · ') || '--';
+  }
 }
 
 function fmtRate(kb){
@@ -1888,6 +2056,90 @@ async function pollEvents(){
   finally { EVENTS_BUSY = false; }
 }
 
+// ---- v1.13：AI 审批弹窗（手机端轮询 + 三按钮决定）--------------------------
+// 端点在电脑端同源代理 /api/approval/*（worker 的 CORS 只放行官网，手机不能直连）。
+// 只弹 status=pending 且未过期的；cursor 用 created_at（unix 秒），首屏只看新请求。
+let APPROVAL_CURSOR = Math.floor(Date.now() / 1000);
+let APPROVAL_QUEUE = [];
+let APPROVAL_BUSY = false;
+let APPROVAL_CURRENT = null;
+let APPROVAL_POLLING = false;
+
+async function pollApprovals(){
+  if (APPROVAL_BUSY || !navigator.onLine) return;
+  APPROVAL_BUSY = true;
+  try {
+    const r = await req('/api/approval/poll?since=' + APPROVAL_CURSOR,
+                        {headers: HDR, cache: 'no-store'}, 9000);
+    if (r.status === 403) return;
+    if (!r.ok) return;
+    const j = await r.json();
+    if (!j || !j.ok) return;
+    const now = Math.floor(Date.now() / 1000);
+    for (const a of (j.approvals || [])) {
+      const created = Number(a.created_at) || 0;
+      if (created > APPROVAL_CURSOR) APPROVAL_CURSOR = created;
+      // 只排队 pending 且未过期的；decided/expired 不弹
+      if (a.status === 'pending' && (Number(a.expires_at) || 0) > now)
+        APPROVAL_QUEUE.push(a);
+    }
+    if (!APPROVAL_CURRENT) showNextApproval();
+  } catch(_){}
+  finally { APPROVAL_BUSY = false; }
+}
+
+function showNextApproval(){
+  if (APPROVAL_CURRENT) return;
+  const a = APPROVAL_QUEUE.shift();
+  if (!a){ $('appr').classList.remove('on'); return; }
+  APPROVAL_CURRENT = a;
+  $('apprTitle').textContent = a.title || T('appr_no_title');
+  $('apprDesc').textContent = a.description || '';
+  const agent = a.agent || '';
+  const exp = Number(a.expires_at) || 0;
+  const stay = exp ? Math.max(0, exp - Math.floor(Date.now()/1000)) : 120;
+  $('apprMeta').textContent = agent + ' · ' + T('appr_countdown', {s: stay});
+  $('apprCount').textContent = APPROVAL_QUEUE.length
+    ? T('appr_queue', {n: APPROVAL_QUEUE.length}) : '';
+  $('appr').classList.add('on');
+  // 倒计时到点自动关闭（服务端会判 expired / deny，客户端只管收起 UI）
+  clearTimeout(APPROVAL_CURRENT._timer);
+  APPROVAL_CURRENT._timer = setTimeout(() => {
+    if (APPROVAL_CURRENT && APPROVAL_CURRENT.id === a.id){
+      APPROVAL_CURRENT = null;
+      $('appr').classList.remove('on');
+      showNextApproval();
+    }
+  }, (stay + 2) * 1000);
+  if (window.AgentDash && AgentDash.vibrate) { try { AgentDash.vibrate(80); } catch(_){} }
+}
+
+async function decideApproval(decision){
+  const a = APPROVAL_CURRENT;
+  if (!a) return;
+  APPROVAL_CURRENT = null;
+  $('appr').classList.remove('on');
+  clearTimeout(a._timer);
+  try {
+    await req('/api/approval/decide', {
+      method: 'POST',
+      headers: Object.assign({}, HDR, {'Content-Type': 'application/json'}),
+      body: JSON.stringify({id: a.id, decision: decision})
+    }, 12000);
+  } catch(_){}
+  if (window.AgentDash && AgentDash.vibrate) { try { AgentDash.vibrate(30); } catch(_){} }
+  setTimeout(showNextApproval, 250);
+}
+
+function wireApprovals(){
+  if (APPROVAL_POLLING) return;
+  APPROVAL_POLLING = true;
+  const bind = (id, decision) => { const el = $(id); if (el) el.addEventListener('click', () => decideApproval(decision)); };
+  bind('apprOnce', 'allow-once');
+  bind('apprAlways', 'allow-always');
+  bind('apprDeny', 'deny');
+}
+
 // ---- v0.07：HERMES L0 用量卡片（独立账本，不进事件流、不触发 TTS）-----------
 function fmtTok(n){
   n = Number(n) || 0;
@@ -1982,7 +2234,9 @@ function setOnline(ok, label){
 const BLK_NAME = {
   mem: T('blk_mem'), net: T('blk_net'), top: T('blk_top'), cpu: T('blk_cpu'), gpu: T('blk_gpu'),
   temp: T('blk_temp'), phone: T('blk_phone'), disk: T('blk_disk'), procs: T('blk_procs'), log: T('blk_log'),
-  quad: T('blk_quad')       // v0.22：四合一 2×2 复合卡
+  quad: T('blk_quad'),      // v0.22：四合一 2×2 复合卡
+  hw: T('blk_hw'),          // v1.13：硬件详情
+  quota: T('blk_quota')     // v1.13：AI 额度面板
 };
 let CFG = {blocks: [], apps: [], folder: '', all_blocks: []};
 let PICK_ENTRIES = [];
@@ -2334,9 +2588,11 @@ const SIZE_PRESETS = {
   top:   [[2,2]],   // 内存前 5：同上
   // v0.22：默认 2×2（配合四合一刚好把 6×4 拼满），2×6 档位保留、点徽标能切回去
   log:   [[2,2],[6,2]],
+  hw:    [[2,2]],   // v1.13：硬件详情信息量大，固定方块
+  quota: [[2,2]],   // v1.13：AI 额度面板，固定方块
 };
 const SIZE_DEFAULT = {mem:[2,1], net:[2,1], cpu:[2,1], gpu:[2,1], temp:[1,1],
-  phone:[1,1], disk:[1,1], quad:[2,2], procs:[2,2], top:[2,2], log:[2,2]};
+  phone:[1,1], disk:[1,1], quad:[2,2], procs:[2,2], top:[2,2], log:[2,2], hw:[2,2], quota:[2,2]};
 // [列,行] → 用户口径的「行×列」形态名：2×6 = [6,2]、2×2 = [2,2]
 function shapeName(sz){ return sz[1] + '×' + sz[0]; }
 
@@ -2437,6 +2693,7 @@ function saveCfg(patch){
           if (j.haptic !== undefined) CFG.haptic = j.haptic;
           if (j.mic_auto !== undefined) CFG.mic_auto = j.mic_auto;
           if (j.usb_tether !== undefined) CFG.usb_tether = j.usb_tether;
+          if (j.api_keys_configured) CFG.api_keys_configured = j.api_keys_configured;
           applyBlocks();
         } else {
           toast(j.msg || T('save_fail'));
@@ -2565,6 +2822,23 @@ function renderDiag(){
   });
 }
 
+// ---- v1.13：AI 额度账户入口 ------------------------------------------------
+// key 只在电脑端 /keys 页填写；这里只显示「已配置几家」，绝不回显 key。
+let KEYS_WIRED = false;
+function renderKeys(){
+  const c = CFG.api_keys_configured || {};
+  const n = (c.deepseek ? 1 : 0) + (c.openrouter ? 1 : 0);
+  const el = $('keysState');
+  if (el) el.textContent = n ? T('keys_n_set').replace('{n}', n) : T('keys_none');
+  if (KEYS_WIRED) return;
+  KEYS_WIRED = true;
+  const btn = $('keysOpen');
+  if (btn) btn.addEventListener('click', () => {
+    // key 页需要鉴权，token 通过 ?k= 传过去（同一台电脑本地，不出网）
+    location.href = '/keys?k=' + encodeURIComponent(TOKEN);
+  });
+}
+
 // ---- v1.12：手机网络共享三态（auto / always / never）-----------------------
 // 配置写进电脑端 apps.json，由独立的 watchdog 进程每 15s 读盘执行。
 // never 只停止「自动开」，不主动关已建立的 RNDIS —— USB 麦克风走 USB_ONLY，
@@ -2595,6 +2869,7 @@ function renderSettings(){
   renderUpdate();
   renderDiag();
   renderUsbTether();
+  renderKeys();
   const set = new Set(CFG.blocks || []);
   // v0.20：徽标直接写「行×列」形态名（以前只显示占几列，1×2 和 2×2 都显示 2，分不清）；
   // 只有一种形态的模块（进程 / 内存 TOP / VIBE 日志）置灰、不给点。点 chip 本身仍是开关。
@@ -2781,7 +3056,7 @@ async function tick(){
     renderStatus(d); renderStrip(d); renderApps(d); renderSystem(d);
     renderAudio(d.audio);
     renderHealth(d.health);
-    renderProGate(d.license);   // v0.28：试用过期只显示一行状态文字
+    renderHw(d);                   // v1.13：硬件详情（后台 5s 采集快照）    renderProGate(d.license);   // v0.28：试用过期只显示一行状态文字
     setOnline(true);
   } catch(e){ setOnline(false); }
 }
@@ -2790,9 +3065,25 @@ loadConfig();
 armTick();                     // v0.26：先用默认 3000，配置回来后 loadConfig() 再重设
 resetEventCursor().then(pollEvents);
 setInterval(pollEvents, 1500);
+// v1.13：AI 审批弹窗只跑手机端（桌面端是审批发起方，不弹；brief 只做 AgentDash 手机侧）
+if (!DESKTOP){
+  wireApprovals();
+  setInterval(pollApprovals, 3000);
+}
 loadRecentEvents();                // v0.12：首屏把最近几条 VIBE 日志补上（不播报）
 loadUsage();                       // v0.07
 setInterval(loadUsage, 30000);
+// v1.13：AI 额度（电脑端每 5 分钟查一次，前端 1 分钟取一次缓存快照即可）
+async function pollQuota(){
+  if (!CFG.blocks || CFG.blocks.indexOf('quota') < 0) return;   // 未启用这张卡就不请求
+  try {
+    const r = await fetch('/api/quota', {headers: HDR});
+    if (!r.ok) return;
+    renderQuota(await r.json());
+  } catch(e){}
+}
+pollQuota();
+setInterval(pollQuota, 60000);
 </script>
 </body>
 </html>

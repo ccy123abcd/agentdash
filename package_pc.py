@@ -76,6 +76,8 @@ CLEAN_CFG = {
     "auto_update": False,         # v1.04：默认关，用户主动打开才自动下载
     "diag_enabled": False,        # v1.08：匿名诊断回传，opt-in 默认关
     "diag_endpoint": "https://aivaultpro.com/api/agentdash/diag",
+    # v1.13：用户自填的查余额 API key，出厂必须是空的 —— 绝不能带任何人的 key
+    "api_keys": {},
     "lang": "zh",
     "theme": "dark",
     "refresh_ms": 3000,
@@ -996,6 +998,18 @@ def main():
         raise SystemExit("打包期无法校验兑换码清单: %s" % e)
     print("  - license safety: public verifier present, no private key/signer/state")
     print("  - voucher safety: 哈希清单验签通过，无明文码/签发工具")
+    # v1.13：AI 额度 key 属于用户私有运行态，出厂配置里必须是空的 ——
+    # 万一打包时误并了本机 apps.json（里面有用户自己的 key），这里直接拦住。
+    try:
+        with open(os.path.join(OUT, "dashboard", "apps.json"), encoding="utf-8") as f:
+            _pc = json.load(f) or {}
+        _leak = [k for k, v in (_pc.get("api_keys") or {}).items() if str(v or "").strip()]
+        if _leak:
+            raise SystemExit("拒绝打包：出厂配置里带了 API key（%s），"
+                             "key 只允许留在用户本机" % ", ".join(_leak))
+    except FileNotFoundError:
+        pass
+    print("  - api key safety: 出厂配置无任何用户 API key")
 
     # "w" 模式自带覆盖，不需要先删旧 zip。
     # v0.36：「解压到当前文件夹」不该把 dashboard/ runtime/ 散一地，
