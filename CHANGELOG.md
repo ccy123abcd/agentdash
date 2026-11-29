@@ -241,6 +241,24 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 - 验收：`tools/test_v112.py` **39/39**（mock 隔离真实 adb/RNDIS，不碰正在推的 USB 麦克风）；4 文件 py_compile 过；parity 四项空；重启后 `/`、`/api/config`、`/api/ping`、`/api/cam/status`、`/api/mic/status`、`/api/net`、`/api/stats`、`/api/voucher/status` 全 200，`/api/config` 回 `usb_tether=auto`、首页渲染 3 个选项，mic 全程 `on=true link=usb` 未断。
 - ⚠️ watchdog 是常驻进程（铁律三不从对话里起），**三态逻辑要下次开机/重启看门狗才加载**；本机没有把 `never` 设为默认，也没关过现有 RNDIS。
 
+## v1.14 → v1.15 · 2026-11-28
+
+全量验收 v1.13 时抓到两个真问题，都属于「数据/状态不一致」，不是界面小毛病。
+
+- **fix(server)：改 API key 后额度面板要干等 5 分钟**
+  - `quota_core` 有 5 分钟缓存（额度不是秒级变化，不想刷爆人家接口）。但用户在 `/keys` 填完 key，面板要等最多 5 分钟才显示余额；**清空 key 后旧余额还会继续挂 5 分钟**——既不准也难看。
+  - 现在 `apply_config()` 里检测到 `api_keys` 变更就后台异步重查：`keys_changed` 标记 → `save_config()` **之后**再触发 `_refresh_quota_async()`。
+  - 必须放在写盘之后：`quota_core.refresh()` 读的是磁盘文件，提前跑会读到还没写入的旧配置。
+  - 异步线程跑，保存响应不被网络请求拖住；刷新失败一律吞掉，绝不影响配置保存。
+  - 实测：改 key 后 `/api/quota` 的 `ts` 立即变新（1795934670 → 1795934700），不再等 5 分钟。
+- **fix(tools)：额度测试会写用户真实的 `dashboard/apps.json`**
+  - 这才是 v1.13 期间「假 key 删了又复活」的**真正根源**——我当时误判成"server 内存覆盖磁盘"。
+  - `test_v113_quota.py` 第 4 节调 `server.apply_config()`，它内部会 `save_config()`，写的是真实配置文件。于是每次跑测试都把 `sk-SECRET-ds-123` / 200 个 `x` 这类假 key 塞进用户配置；末尾 `server.CONFIG["api_keys"] = {}` 只清内存、不写盘，磁盘上就留下来了。
+  - 现在 `import server` 后立刻把 `server.CONFIG_PATH` 重定向到临时目录，测完还原。实测：跑测试前后真实 `apps.json` 的 sha256 完全一致，`api_keys` 保持 `{}`。
+  - 顺带清掉了本机配置里此前残留的假 key（走 `POST /api/config` 传空串，不手改文件）。
+- 新增 6 条回归测试（额度套 38 → 44）：保存 key 触发重查、清空 key 也触发、改无关配置不触发、`keys_changed` 标记存在、重查在 `save_config()` 之后。
+- 验收结论：四套合计 **159 条全过**（39 + 37 + 39 + 44）；重启 8865 后七接口全 200、麦克风自动重连正常（frames 86785 → 89781 持续增长）；`quota` / `hw` 两卡开启后 DOM 字段齐全、硬件数据真实（GPU 81°C / CPU 2801MHz / 100Hz / 3440×1440 / 电池 95% / ping 2ms，CPU 温度与风扇如实为 `--`）；审批链路 `pending → allow-once → decided` 走通；`/keys` 三条隐私说明齐全。
+
 ## v1.13 → v1.14 · 2026-11-28
 
 只有一个修正，但性质重要：**测试脚本会把人工取证覆盖掉**。

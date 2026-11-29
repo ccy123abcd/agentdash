@@ -9,7 +9,7 @@
 
 ---
 
-## 当前版本：v1.14
+## 当前版本：v1.15
 
 **2026-11-19 起全项目单线**：只有本仓库 `E:/Projects/agentdash`，只有一个版本号。
 老仓库 `E:/Projects/agent-dashboard`（原自用版）**冻结归档、不再改动**，仅作回退参考。
@@ -31,8 +31,9 @@
 | v1.10 | 麦克风采样率 48k→44.1k→16k 自适应、三音源非静音探测、免提失败回退；APK↔PC 协议版本门控；APK 侧载自更新；token 占位 | 27/27 静态+等效测试完成，tag/zip/exe/APK 已交 LABOR；**真机三项未测**（两台不同采样率上限设备出声、协议不匹配提示、APK 拉起安装） |
 | v1.11 | 本 README 进度章节 + 发版记录 | 文档-only，无新增功能 |
 | v1.12 | 「手机网络共享」三态设置（自动/总是/从不，默认自动）；修 v1.09 遗留 `do_GET` 局部 `path` 遮蔽导致首页/设置页断连 | 39/39 测试 + HTTP 全接口 200 已验；**watchdog 需下次开机/重启才加载三态逻辑**；未设 `never` 为默认、未关现有 RNDIS |
-| v1.14 | 修 `test_v113_approval.py` 重跑覆盖真机取证的问题（`phone` 段改为只读保留）；v1.13 自动化条数更正为 153 | 重跑验证：`tap_evidence` / `known_limitation` 完整保留，`rows` 39/39 | 仅工具与文档改动，**未改任何运行代码**，8865 无需重启 |
 | v1.13 | ①AI 审批弹窗（手机三按钮 + 电脑端同源代理）；②AI 额度面板（用户自填 key 查 DeepSeek/OpenRouter 余额）+ 电脑端 `/keys` 账户页；③硬件详情卡（GPU 温度/CPU 频率/刷新率/电池/ping） | 153 条自动化全过；Pixel 3 XL 真机点按已验；三块测试记录已交 LABOR；**Labor 额度等 Morty 加只读代理**；quota/hw 两卡默认关，需在设置页手动开启 |
+| v1.14 | 修 `test_v113_approval.py` 重跑覆盖真机取证的问题（`phone` 段改为只读保留）；v1.13 自动化条数更正为 153 | 重跑验证：`tap_evidence` / `known_limitation` 完整保留，`rows` 39/39 | 仅工具与文档改动，**未改任何运行代码**，8865 无需重启 |
+| v1.15 | ①改 API key 后额度面板立刻重查（不再干等 5 分钟，清空后旧余额也不残留）；②修 `test_v113_quota.py` 写用户真实 `apps.json` 的问题（「假 key 复活」真正根源） | 159 条全过（39+37+39+44）；重启后七接口 200、mic 自动重连（86785→89781）；两卡渲染与审批链路均已实测 | 动了 `server.py`，**必须重启 8865 才生效**（已重启并验证） |
 
 ### v1.13 续开发注意
 
@@ -40,7 +41,8 @@
 - **AI 额度**：`dashboard/quota_core.py` 读 `apps.json` 的 `api_keys`。**key 绝不能出现在任何前端回包**（`/api/config` 只回 `api_keys_configured` 布尔），也不能进包（`package_pc.py` 有拦截）。用户自填，不设默认值、不做内置 key。
 - **硬件数据**：`dashboard/hwdata.py` 的 `NOTES` 说明每项为什么读不到（本机 CPU 温度/风扇是 WMI 占位符）。新增指标前先在目标机 `psutil`/WMI 实测，读不到就留 `null` + 原因，**不许填估算值**。
 - 新增块（`hw` / `quota`）都在 `ALL_BLOCKS` 里但**不在出厂 `blocks`**，默认不出现在看板。
-- ⚠️ **别直接手改 `dashboard/apps.json` 来清配置**：运行中的 server 把配置持有在内存里，任何一次 `save_cfg` 都会把内存态整份写回磁盘，手改的内容会被覆盖回去（v1.13 踩过：测试写入的假 key 手删后又复活）。要改配置一律走 `POST /api/config`（传空串即清除），或先停服务再改文件。
+- ⚠️ **改配置一律走 `POST /api/config`，别手改 `dashboard/apps.json`**：运行中的 server 把配置持在内存里，任何一次 `save_config` 都会把内存态整份写回磁盘，手改的内容会被覆盖回去。传空串即清除某项。
+- ⚠️ **写测试时一定要重定向 `server.CONFIG_PATH`**：只要测试里调了 `server.apply_config()`，它内部就会 `save_config()` 写**真实**配置文件。`test_v113_quota.py` 就因为这个把假 key 塞进用户 `apps.json`，一度被误判成「server 内存覆盖磁盘」。v1.15 已修，照抄它的写法：`import server` 后立刻把 `CONFIG_PATH` 指向临时目录，测完还原，并断言跑测试前后真实文件 sha256 不变。
 - ⚠️ **测试脚本不许覆盖人工取证**：`test_v113_*.py` 会写 `tools/v1xx-*-test-record.json`。凡是**真机点按、人工确认**这类不能再生的内容，都放在 `phone` / 人工段里，脚本重跑只能改写 `rows`、`summary` 这些机器可再生的字段（v1.14 踩过：`test_v113_approval.py` 每次重跑把 Pixel 真机取证冲成「待验证」，导致本地显示"未测"、交给 LABOR 的却是已测版本）。新增测试脚本时照这个规矩写。
 - **跑测试用 `runtime/python/python.exe`**：系统 Python 没装 `psutil`，`test_v113_hw/approval/quota` 会直接 `ModuleNotFoundError`，别误判成测试坏了。
 

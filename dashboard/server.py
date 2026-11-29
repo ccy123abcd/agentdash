@@ -1093,8 +1093,23 @@ def _norm_app(a, idx):
     return item
 
 
+def _refresh_quota_async():
+    """v1.15：后台重查 AI 额度，不阻塞保存响应。
+
+    为什么要它：quota_core 有 5 分钟缓存，用户在 /keys 填完 key 要干等 5 分钟
+    才看到余额；清空 key 后旧余额还会挂 5 分钟（既不准也难看）。改 key 即触发重查。
+    失败一律吞掉 —— 额度是锦上添花，绝不能影响配置保存。
+    """
+    try:
+        import quota_core
+        threading.Thread(target=quota_core.refresh, daemon=True).start()
+    except Exception:
+        pass
+
+
 def apply_config(body):
     global FOLDER, BLOCKS, APPS
+    keys_changed = False          # v1.15：key 改过就作废额度缓存
     try:
         if "blocks" in body:
             bl = [b for b in body["blocks"] if b in ALL_BLOCKS]
@@ -1143,6 +1158,7 @@ def apply_config(body):
                     else:
                         ks.pop(prov, None)   # 传空 = 清除
             CONFIG["api_keys"] = ks
+            keys_changed = True
         # v1.12：手机网络共享三态，只收 auto/always/never，坏值回落 auto（不改旧行为）
         if "usb_tether" in body:
             CONFIG["usb_tether"] = (body["usb_tether"]
@@ -1176,6 +1192,12 @@ def apply_config(body):
             if sizes:
                 CONFIG["block_sizes"] = sizes
         save_config()
+        # v1.15：key 一改就让额度缓存立刻作废并后台重查。
+        # 必须放在 save_config() 之后 —— quota_core.refresh() 读的是磁盘文件，
+        # 提前跑会读到还没写入的旧配置。异步跑，不阻塞保存响应。
+        # 清空 key 时尤其要快：不能还挂着 5 分钟前的旧余额。
+        if keys_changed:
+            _refresh_quota_async()
         return True, _L("已保存", "Saved")
     except ValueError as e:
         return False, str(e)

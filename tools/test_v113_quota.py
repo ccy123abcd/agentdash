@@ -123,6 +123,13 @@ Q._get = _orig_get   # 还原
 print("\n== 4. 服务端回包不含 key（红线） ==")
 import server
 
+# ⚠️ 必须先重定向配置路径！下面 apply_config() 内部会真的调 save_config()，
+# 若用真实路径就会把测试用的假 key 写进用户的 dashboard/apps.json。
+# v1.13 期间「假 key 删了又复活」的根源就在这里（当时误判成 server 内存覆盖磁盘）。
+_srv_tmp = os.path.join(tempfile.mkdtemp(), "apps.json")
+_orig_cfg_path = server.CONFIG_PATH
+server.CONFIG_PATH = _srv_tmp
+
 server.CONFIG["api_keys"] = {"deepseek": "sk-SECRET-ds-123", "openrouter": "sk-or-SECRET-456"}
 c = server.CONFIG
 resp = {"haptic": c.get("haptic", True),
@@ -148,6 +155,7 @@ ok, msg = server.apply_config({"api_keys": "not-a-dict"})
 ck(ok, "api_keys 传非字典不崩（忽略）")
 
 server.CONFIG["api_keys"] = {}   # 收尾：别把测试 key 留在运行配置
+server.CONFIG_PATH = _orig_cfg_path   # 还原真实路径（第 7 节会再单独重定向一次）
 
 # --------------------------------------------------------------------------
 print("\n== 5. 前端说明文案（用户 2026-11-28 明确要求） ==")
@@ -176,6 +184,50 @@ os.chdir(ROOT)
 src = open(os.path.join(ROOT, "package_pc.py"), encoding="utf-8").read()
 ck('"api_keys": {}' in src, "分发包出厂配置 api_keys 为空对象")
 ck("出厂配置里带了 API key" in src, "打包脚本有 key 泄漏拦截")
+
+# --------------------------------------------------------------------------
+print("\n== 7. 改 key 立刻作废额度缓存（v1.15）==")
+# 背景：quota_core 有 5 分钟缓存。用户在 /keys 填完 key 要干等 5 分钟才见余额，
+# 清空 key 后旧余额还会挂 5 分钟。v1.15 让 apply_config 改完 key 立刻后台重查。
+import time as _time
+import server as S
+
+_srv_cfg = os.path.join(tempfile.mkdtemp(), "srv_apps.json")
+_old_cfg = S.CONFIG_PATH
+S.CONFIG_PATH = _srv_cfg                    # 别碰真实 apps.json
+if not isinstance(S.CONFIG.get("api_keys"), dict):
+    S.CONFIG["api_keys"] = {}
+
+_calls = []
+_orig = Q.refresh
+Q.refresh = lambda: _calls.append(1)
+try:
+    ok, _ = S.apply_config({"api_keys": {"deepseek": "sk-trigger-only"}})
+    _time.sleep(0.4)                        # 异步线程，给一点时间
+    ck(ok, "保存 key 返回成功")
+    ck(len(_calls) >= 1, "保存 key 后触发了额度重查")
+
+    _calls.clear()
+    ok, _ = S.apply_config({"api_keys": {"deepseek": ""}})
+    _time.sleep(0.4)
+    ck(ok and len(_calls) >= 1, "清空 key 后也立刻重查（旧余额不残留）")
+
+    _calls.clear()
+    ok, _ = S.apply_config({"lang": "zh"})
+    _time.sleep(0.4)
+    ck(ok and len(_calls) == 0, "改无关配置不触发额度重查")
+finally:
+    Q.refresh = _orig
+    S.CONFIG_PATH = _old_cfg
+    S.CONFIG["api_keys"] = {}
+
+# 静态确认顺序：必须在 save_config() 之后，否则读到还没写盘的旧配置
+_src = open(os.path.join(ROOT, "dashboard", "server.py"), encoding="utf-8").read()
+ck("keys_changed = True" in _src, "apply_config 标记了 key 变更")
+_save_at = _src.find("        save_config()")
+_refresh_at = _src.find("_refresh_quota_async()\n        return True")
+ck(_save_at > 0 and _refresh_at > _save_at,
+   "额度重查在 save_config() 之后（避免读到旧配置）")
 
 # --------------------------------------------------------------------------
 print("\n" + "=" * 56)
