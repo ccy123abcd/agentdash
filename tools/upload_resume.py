@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """LABOR 附件断点续传（8MB/片）。
 
-用法：python tools/upload_resume.py v109 | v110
+ python tools/upload_resume.py v109 | v110
 已成功上传的片（manifest 里有 file_id）自动跳过，失败即停，不重试等价命令。
 """
 import hashlib
@@ -43,6 +43,27 @@ SETS = {
             ("tools/v110-test-record.json", "AgentDash-v1.10-test-record.json"),
             ("installer/AgentDash-Setup-v1.10.iss", "AgentDash-Setup-v1.10.iss"),
             ("dist/latest.json", "AgentDash-v1.10-latest.json"),
+        ],
+    },
+    "v113": {
+        "task": "t_c5cfb1f481be",
+        "manifest": "tools/v113-upload-manifest.json",
+        "files": [
+            ("dist/AgentDash-PC-v1.13.zip", "AgentDash-PC-v1.13.zip"),
+            ("installer/AgentDash-Setup-v1.13.iss", "AgentDash-Setup-v1.13.iss"),
+            ("dist/latest.json", "AgentDash-v1.13-latest.json"),
+        ],
+    },
+    # v1.15 重打：v1.13 包里的 server.py 缺「改 key 立刻重查」的修复，已被本版取代。
+    # 先传小件、再传 zip、最后传 exe（最大），中途 D1 满了就停下报 Morty。
+    "v115": {
+        "task": "t_c5cfb1f481be",
+        "manifest": "tools/v115-upload-manifest.json",
+        "files": [
+            ("installer/AgentDash-Setup-v1.15.iss", "AgentDash-Setup-v1.15.iss"),
+            ("dist/latest.json", "AgentDash-v1.15-latest.json"),
+            ("dist/AgentDash-PC-v1.15.zip", "AgentDash-PC-v1.15.zip"),
+            ("installer/output/AgentDash-Setup-v1.15.exe", "AgentDash-Setup-v1.15.exe"),
         ],
     },
 }
@@ -87,11 +108,23 @@ def main(which):
                    "sha256": hashlib.sha256(blob).hexdigest(), "parts": []}
         for i, part in enumerate(parts):
             pname = ("%s.part%02d" % (name, i)) if len(parts) > 1 else name
-            done = next((p for p in entry.get("parts", [])
-                         if p.get("name") == pname and p.get("file_id")), None)
-            if done and (len(parts) == 1 or entry.get("name") == name):
-                print("  SKIP %s (fid=%s)" % (pname, done["file_id"]), flush=True)
-                continue
+            # 断点续传：分卷看 parts[].file_id，单件看 entry["file_id"]。
+            # ⚠️ 单件以前漏了这层判断（只查空的 parts 列表），导致每跑一次就把
+            # .iss / latest.json 之类的小件重传一遍，在 LABOR 堆一堆孤儿附件，
+            # 白白吃 D1 空间 —— 也是库反复满的推手之一。v1.15 修。
+            # 比 sha256 而不是只比文件名：文件内容变了要允许重传。
+            _cur = hashlib.sha256(part).hexdigest()
+            if len(parts) == 1:
+                if (entry.get("file_id") and not entry.get("failed")
+                        and entry.get("sha256") == _cur):
+                    print("  SKIP %s (fid=%s)" % (pname, entry["file_id"]), flush=True)
+                    continue
+            else:
+                done = next((p for p in entry.get("parts", [])
+                             if p.get("name") == pname and p.get("file_id")), None)
+                if done and done.get("sha256") == _cur:
+                    print("  SKIP %s (fid=%s)" % (pname, done["file_id"]), flush=True)
+                    continue
             st, body = upload(pname, part, tid)
             fid = ""
             try:
@@ -134,5 +167,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115")
     raise SystemExit(main(sys.argv[1]))
