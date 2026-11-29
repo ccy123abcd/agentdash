@@ -41,6 +41,8 @@
 - **硬件数据**：`dashboard/hwdata.py` 的 `NOTES` 说明每项为什么读不到（本机 CPU 温度/风扇是 WMI 占位符）。新增指标前先在目标机 `psutil`/WMI 实测，读不到就留 `null` + 原因，**不许填估算值**。
 - 新增块（`hw` / `quota`）都在 `ALL_BLOCKS` 里但**不在出厂 `blocks`**，默认不出现在看板。
 - ⚠️ **别直接手改 `dashboard/apps.json` 来清配置**：运行中的 server 把配置持有在内存里，任何一次 `save_cfg` 都会把内存态整份写回磁盘，手改的内容会被覆盖回去（v1.13 踩过：测试写入的假 key 手删后又复活）。要改配置一律走 `POST /api/config`（传空串即清除），或先停服务再改文件。
+- ⚠️ **测试脚本不许覆盖人工取证**：`test_v113_*.py` 会写 `tools/v1xx-*-test-record.json`。凡是**真机点按、人工确认**这类不能再生的内容，都放在 `phone` / 人工段里，脚本重跑只能改写 `rows`、`summary` 这些机器可再生的字段（v1.14 踩过：`test_v113_approval.py` 每次重跑把 Pixel 真机取证冲成「待验证」，导致本地显示"未测"、交给 LABOR 的却是已测版本）。新增测试脚本时照这个规矩写。
+- **跑测试用 `runtime/python/python.exe`**：系统 Python 没装 `psutil`，`test_v113_hw/approval/quota` 会直接 `ModuleNotFoundError`，别误判成测试坏了。
 
 ### 续开发必须先读
 
