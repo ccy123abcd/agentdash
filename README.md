@@ -39,6 +39,7 @@
 - **AI 额度**：`dashboard/quota_core.py` 读 `apps.json` 的 `api_keys`。**key 绝不能出现在任何前端回包**（`/api/config` 只回 `api_keys_configured` 布尔），也不能进包（`package_pc.py` 有拦截）。用户自填，不设默认值、不做内置 key。
 - **硬件数据**：`dashboard/hwdata.py` 的 `NOTES` 说明每项为什么读不到（本机 CPU 温度/风扇是 WMI 占位符）。新增指标前先在目标机 `psutil`/WMI 实测，读不到就留 `null` + 原因，**不许填估算值**。
 - 新增块（`hw` / `quota`）都在 `ALL_BLOCKS` 里但**不在出厂 `blocks`**，默认不出现在看板。
+- ⚠️ **别直接手改 `dashboard/apps.json` 来清配置**：运行中的 server 把配置持有在内存里，任何一次 `save_cfg` 都会把内存态整份写回磁盘，手改的内容会被覆盖回去（v1.13 踩过：测试写入的假 key 手删后又复活）。要改配置一律走 `POST /api/config`（传空串即清除），或先停服务再改文件。
 
 ### 续开发必须先读
 
