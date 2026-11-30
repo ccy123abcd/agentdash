@@ -65,10 +65,11 @@ BUNDLETOOL = os.path.join(DEV, "bundletool", "bundletool.jar")
 ENV = dict(os.environ, JAVA_HOME=JAVA_HOME, PATH=JAVA_HOME + "\\bin;" + os.environ["PATH"])
 
 
-def run(args, what):
+def run(args, what, cwd=None):
     print(f"\n>>> {what}", flush=True)
     print("    " + " ".join(args[:6]) + (" ..." if len(args) > 6 else ""), flush=True)
-    p = subprocess.run(args, capture_output=True, text=True, env=ENV, errors="replace")
+    p = subprocess.run(args, capture_output=True, text=True, env=ENV, errors="replace",
+                       cwd=cwd)
     out = (p.stdout or "") + (p.stderr or "")
     if p.returncode != 0:
         print(out[-3000:], flush=True)
@@ -148,20 +149,23 @@ def main():
           flush=True)
 
     # 1. 资源编译
+    # v1.31：cwd 设成 apk 目录、路径全部写相对 —— aapt2 会把**资源源路径**记进
+    # resources.pb / resources.arsc，用绝对路径就把 `E:\Projects\...` 一起打进包了
+    # （红线扫描抓到的第一处就是它）。相对路径记下来是 `res/...`，干净。
     res_zip = os.path.join(BUILD, "res.zip")
-    run([AAPT2, "compile", "--dir", os.path.join(APK_DIR, "res"), "-o", res_zip],
-        "aapt2 compile（资源）")
+    run([AAPT2, "compile", "--dir", "res", "-o", res_zip],
+        "aapt2 compile（资源）", cwd=APK_DIR)
 
     # 2. 链接资源 + 清单 → base.apk（还没有 dex）
     base_apk = os.path.join(BUILD, "base.apk")
     run([AAPT2, "link", "-o", base_apk,
          "-I", ANDROID_JAR,
-         "--manifest", os.path.join(APK_DIR, "AndroidManifest.xml"),
+         "--manifest", "AndroidManifest.xml",
          "--min-sdk-version", MIN_API,
          "--target-sdk-version", "34",
          "--auto-add-overlay",
          res_zip],
-        "aapt2 link（清单+资源打包）")
+        "aapt2 link（清单+资源打包）", cwd=APK_DIR)
 
     # 2b. v1.30：AAB 需要 proto 格式的清单/资源表，单独再 link 一份（普通 APK 用不上）
     proto_apk = None
@@ -169,12 +173,12 @@ def main():
         proto_apk = os.path.join(BUILD, "proto.apk")
         run([AAPT2, "link", "--proto-format", "-o", proto_apk,
              "-I", ANDROID_JAR,
-             "--manifest", os.path.join(APK_DIR, "AndroidManifest.xml"),
+             "--manifest", "AndroidManifest.xml",
              "--min-sdk-version", MIN_API,
              "--target-sdk-version", "34",
              "--auto-add-overlay",
              res_zip],
-            "aapt2 link --proto-format（AAB 用的 proto 资源）")
+            "aapt2 link --proto-format（AAB 用的 proto 资源）", cwd=APK_DIR)
 
     # 3. javac
     classes = os.path.join(BUILD, "classes")
@@ -228,6 +232,7 @@ def main():
     print(f"\n[OK] {out_apk}  {os.path.getsize(out_apk) / 1024:.0f} KB", flush=True)
 
     # 9. v1.30：Play 版额外产 AAB（上架 Google Play 用）
+    out_aab = None
     if proto_apk:
         out_aab = os.path.join(DIST, "agent-dash-play.aab")
         build_aab(proto_apk, dex, out_aab)
@@ -238,6 +243,15 @@ def main():
              "-keypass", "android", out_aab, "androiddebugkey"],
             "jarsigner（给 AAB 签名）")
         print(f"[OK] {out_aab}  {os.path.getsize(out_aab) / 1024:.0f} KB", flush=True)
+
+    # 10. v1.31：隐私红线闸门 —— 交付件里不许有开发机的 IP / 路径 / token。
+    # 用户 2026-11-30 定为红线：写死的 FALLBACK_IP 从 v0.06 一路发到 v1.29，
+    # 每个 APK 都带着开发机的 WLAN 地址。常量是编译进 dex 的，发出去收不回来，
+    # 所以只能在这里拦：命中就 sys.exit，不出包。
+    scanner = os.path.join(os.path.dirname(APK_DIR), "tools", "scan_private.py")
+    if os.path.isfile(scanner):
+        run([sys.executable, scanner, out_apk] + ([out_aab] if out_aab else []),
+            "隐私红线扫描（命中就不许发）")
 
 
 if __name__ == "__main__":

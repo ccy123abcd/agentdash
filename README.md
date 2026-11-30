@@ -56,6 +56,8 @@
 | v1.29 | fix(phone): Chrome91 不支持 100dvh 导致页面只有内容高、底部露黑；九宫格写死两行把 9 个图标挤到裁切；窗口底色对齐看板背景；APK 1.29 | 已提交 + tag；详见 CHANGELOG |
 | v1.30 | ①手机端新增 **Play 构建变体**（`apk/build.py --play`：UA 带 `play/1`、摘掉站外付费入口、手工拼 base 模块 + bundletool 校验 + jarsigner 签名）；②`RELEASE.md` 新增「普通版 / Play 版」双版本纪律；③补记：v1.30~v1.32 三个**纯文档 tag 已撤销**（内容都在本版之前的提交里） | 已提交 + tag；AAB 与普通版 APK **同为 versionName 1.29 / versionCode 129**；对外包仍 v1.29（本次只新增 Play 变体、未重打包） |
 
+| v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `E:\Projects\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
+
 ### v1.13 续开发注意
 
 - **AI 审批**：`dashboard/approval_core.py` 负责调 Worker，`server.py` 三条 `/api/approval/*` 是同源代理（手机不能直连，CORS 只放 `aivaultpro.com`）。只接受 `allow-once/allow-always/deny`，**绝不执行命令**。短信/弹窗都不要加"自动执行"路径。
@@ -124,6 +126,22 @@
   所以 Play 版装机签名与网站 APK 不同，**已装普通版的用户换 Play 版必须重装一次**（不能覆盖升级）。
 - **APK 本身不含网页**（57 KB 的 WebView 壳，页面从电脑端 8865 取），所以站外入口的收口在电脑端
   `server.py` + `index.html`。**Play 版必须连电脑端新版才生效**，老电脑端（不认识 `play/1`）会照旧显示入口。
+
+### v1.31 续开发注意（🚨 红线：包里不许有开发机的 IP / 路径 / 凭证）
+
+用户 2026-11-30 定死：**交付件命中一处就不许发**。完整条款见 `RELEASE.md` 〇章。
+
+- **事故**：`MainActivity` 写死 `FALLBACK_IP="192.168.1.103"`（开发机 WLAN 地址）+
+  `USB_FALLBACK={"10.44.74.158"}`，从 v0.06 发到 v1.29，**每个 APK 都带着**。
+  dex 里的常量编译期固化，发出去收不回来，只能换版本号重发。v1.31 清掉。
+- **闸门**：`apk/build.py` 结尾自动跑 `tools/scan_private.py`，命中即 `sys.exit` 不出包；
+  打 zip/exe、发任何附件之前也要单独跑一遍。自检 `--self-test` 必须能报出 v1.29 老包里的那两条地址。
+- **aapt2 会把资源源路径记进 `resources.pb` / `resources.arsc`** —— 必须 `cwd=apk` + 相对路径编译，
+  否则 `E:\Projects\...` 直接进包（v1.31 之前就是绝对路径，AAB 里被抓到）。
+- **别写死任何「只对开发机成立」的值**：地址靠自动发现、路径运行时算、凭证靠 `/api/pair`。
+  新装用户**不需要知道任何 IP**，首启会自动发现电脑（v1.31 已实测：卸载重装后 10 秒内连上）。
+- 白名单只有 `0.0.0.0` / `127.0.0.1` / `255.255.255.255` / `192.168.1.1`（通用占位）。
+  **往白名单里加东西 = 改红线，要用户点头。**
 
 ### 续开发必须先读
 

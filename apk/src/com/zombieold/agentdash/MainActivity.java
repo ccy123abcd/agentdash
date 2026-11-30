@@ -86,12 +86,16 @@ public class MainActivity extends Activity {
     /** 设置页「麦克风自动开启」，由页面的 setMicAutoStart() 写进来，默认开 */
     private static final String KEY_MIC_AUTO = "mic_auto_start";
 
-    /** 第一次装、还没记过地址时用这个。连不上会自动广播搜，所以写错也没关系 */
-    private static final String FALLBACK_IP = "192.168.1.103";
+    /** 第一次装、还没记过地址时的占位地址。连不上会自动广播搜，所以写错也没关系。
+     *  ⚠️ **这里只能写通用占位（路由器网关），绝不能写开发机自己的内网 IP。**
+     *  v1.31 之前这里写的是开发机的真实 WLAN 地址，跟着 APK 发到了每一个用户手上 ——
+     *  APK 里的常量是编译进 dex 的，改不回来，只能靠这一行注释挡住下一个人。 */
+    private static final String FALLBACK_IP = "192.168.1.1";
 
-    /** USB 网络共享兜底：广播不通时直接 TCP 试这些地址（手机自己当网关，
-     *  电脑一般从 Android 的 DHCP 拿到 10.194.163.168） */
-    private static final String[] USB_FALLBACK = {"10.44.74.158"};
+    /** USB 网络共享兜底：广播不通时直接 TCP 试这些地址（手机自己当网关）。
+     *  ⚠️ **保持为空**：候选地址由 candidateIps() 从各网卡推（同网段 `.1` / `.168`）+ UDP 广播得出。
+     *  原来写死的是开发机的 RNDIS 地址，既连不上（换网络就失效），又把开发者的网络信息打进包里。 */
+    private static final String[] USB_FALLBACK = {};
 
     private WebView web;
     private final Handler handler = new Handler(Looper.getMainLooper());
