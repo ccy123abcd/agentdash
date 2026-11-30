@@ -765,9 +765,11 @@ public class MicService extends Service {
                     closeSocket();
                     handshake = false;
                     noteLinkFail();             // v1.05：迟滞降级，避免边缘抖动反复放锁
-                    hostIdx = (hostIdx + 1) % hosts.length;
+                    // v1.16：先快照，避免 hosts 被主线程换掉后 %0 或越界
+                    String[] hs = hosts;
+                    if (hs.length > 0) hostIdx = (hostIdx + 1) % hs.length;
                     repreferAt = System.currentTimeMillis() + REPREFER_MS;
-                    msg = "failover -> " + hosts[hostIdx];
+                    msg = "failover -> " + (hs.length > 0 ? hs[hostIdx] : "");
                 }
             }
         }
@@ -857,11 +859,13 @@ public class MicService extends Service {
     }
 
     /** 把新发现的地址插到 hosts 最前，下次重试优先用它；已有的不重复加 */
-    private void addHost(String ip) {
-        for (String h : hosts) if (h.equals(ip)) return;
-        String[] nh = new String[hosts.length + 1];
+    private synchronized void addHost(String ip) {
+        // v1.16：hosts 是 volatile 引用，多次读可能拿到不同数组 → arraycopy 越界
+        String[] cur = hosts;
+        for (String h : cur) if (h.equals(ip)) return;
+        String[] nh = new String[cur.length + 1];
         nh[0] = ip;
-        System.arraycopy(hosts, 0, nh, 1, hosts.length);
+        System.arraycopy(cur, 0, nh, 1, cur.length);
         hosts = nh;
         hostIdx = 0;
     }
@@ -869,11 +873,17 @@ public class MicService extends Service {
     private boolean ensureSocket() {
         if (sock != null && !sock.isClosed() && sock.isConnected()) return true;
         closeSocket();
-        if (hosts.length == 0) return false;
-        int n = hosts.length;
+        // v1.16：hosts 会被主线程 setHosts() 整组替换，必须先快照再遍历。
+        // 原来读 hosts.length 后再读 hosts[i]，两次读的是不同数组 → ArrayIndexOutOfBounds
+        // 直接崩掉整个进程（2026-11-29 14:07 mic-send 线程崩过）。
+        String[] hs = hosts;
+        if (hs == null || hs.length == 0) return false;
+        int n = hs.length;
+        int start = (hostIdx >= 0 && hostIdx < n) ? hostIdx : 0;
         for (int k = 0; k < n; k++) {
-            int i = (hostIdx + k) % n;
-            String h = hosts[i];
+            int i = (start + k) % n;
+            String h = hs[i];
+            if (h == null || h.length() == 0) continue;
             try {
                 Socket s = new Socket();
                 s.connect(new InetSocketAddress(h, PORT), CONNECT_TIMEOUT_MS);
@@ -889,7 +899,7 @@ public class MicService extends Service {
             }
         }
         activeHost = "";
-        msg = "连不上电脑 " + hosts[hostIdx];
+        msg = "连不上电脑 " + hs[start];
         return false;
     }
 

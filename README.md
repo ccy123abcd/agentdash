@@ -9,7 +9,7 @@
 
 ---
 
-## 当前版本：v1.15
+## 当前版本：v1.16
 
 **2026-11-19 起全项目单线**：只有本仓库 `E:/Projects/agentdash`，只有一个版本号。
 老仓库 `E:/Projects/agent-dashboard`（原自用版）**冻结归档、不再改动**，仅作回退参考。
@@ -34,6 +34,7 @@
 | v1.13 | ①AI 审批弹窗（手机三按钮 + 电脑端同源代理）；②AI 额度面板（用户自填 key 查 DeepSeek/OpenRouter 余额）+ 电脑端 `/keys` 账户页；③硬件详情卡（GPU 温度/CPU 频率/刷新率/电池/ping） | 153 条自动化全过；Pixel 3 XL 真机点按已验；三块测试记录已交 LABOR；**Labor 额度等 Morty 加只读代理**；quota/hw 两卡默认关，需在设置页手动开启 |
 | v1.14 | 修 `test_v113_approval.py` 重跑覆盖真机取证的问题（`phone` 段改为只读保留）；v1.13 自动化条数更正为 153 | 重跑验证：`tap_evidence` / `known_limitation` 完整保留，`rows` 39/39 | 仅工具与文档改动，**未改任何运行代码**，8865 无需重启 |
 | v1.15 | ①改 API key 后额度面板立刻重查（不再干等 5 分钟，清空后旧余额也不残留）；②修 `test_v113_quota.py` 写用户真实 `apps.json` 的问题（「假 key 复活」真正根源） | 159 条全过（39+37+39+44）；重启后七接口 200、mic 自动重连（86785→89781）；两卡渲染与审批链路均已实测 | 动了 `server.py`，**必须重启 8865 才生效**（已重启并验证） |
+| v1.16 | ①修手机端 `hosts` 并发崩溃（`ensureSocket` 先快照，唤醒后不再「连不上、要手动重开」）；②设置页改分组卡片布局 + 快捷启动行/选择弹窗整体放大，窄屏叠单列；③APK 1.16 重编并装到真机 | 202 条全过（39+37+39+44+43）；APK 编译签名通过、真机装后 mic 自动恢复（383→666 递增） | **崩溃修复的真实场景（电脑睡眠唤醒）要等下次自然唤醒验证**，本轮不冒充已验；摄像头按用户决定不自动开启 |
 
 ### v1.13 续开发注意
 
@@ -45,6 +46,13 @@
 - ⚠️ **写测试时一定要重定向 `server.CONFIG_PATH`**：只要测试里调了 `server.apply_config()`，它内部就会 `save_config()` 写**真实**配置文件。`test_v113_quota.py` 就因为这个把假 key 塞进用户 `apps.json`，一度被误判成「server 内存覆盖磁盘」。v1.15 已修，照抄它的写法：`import server` 后立刻把 `CONFIG_PATH` 指向临时目录，测完还原，并断言跑测试前后真实文件 sha256 不变。
 - ⚠️ **测试脚本不许覆盖人工取证**：`test_v113_*.py` 会写 `tools/v1xx-*-test-record.json`。凡是**真机点按、人工确认**这类不能再生的内容，都放在 `phone` / 人工段里，脚本重跑只能改写 `rows`、`summary` 这些机器可再生的字段（v1.14 踩过：`test_v113_approval.py` 每次重跑把 Pixel 真机取证冲成「待验证」，导致本地显示"未测"、交给 LABOR 的却是已测版本）。新增测试脚本时照这个规矩写。
 - **跑测试用 `runtime/python/python.exe`**：系统 Python 没装 `psutil`，`test_v113_hw/approval/quota` 会直接 `ModuleNotFoundError`，别误判成测试坏了。
+
+### v1.16 续开发注意
+
+- ⚠️ **`hosts` 是 `volatile String[]`，主线程会整组替换，读它必须先快照**：`MicService` / `CamService` 的 `setHosts()` 在 `onStartCommand`（主线程）里执行，后台 `mic-send` / `cam-send` 线程同时在 `ensureSocket()` 里遍历。原来先读 `hosts.length` 再读 `hosts[i]`，两次读的是**不同数组**，电脑一推新地址就 `ArrayIndexOutOfBounds` 崩掉整个进程（v1.16 的真机堆栈）。**规矩**：任何遍历/取模/取 `[0]` 的地方，函数开头先 `String[] hs = hosts;`，之后只用 `hs`；`hostIdx` 要判 `0 <= i < hs.length`；`% hs.length` 前先判空。`addHost` 这类"读三次字段拼新数组"的写法一律改成读局部变量。
+- **摄像头不自动开启（用户 2026-11-29 拍板）**：不加 `cam_auto`、不做电脑端摄像头看护、不写 `cam_wanted` 意图。只允许用户在手机上明确点开。**别为了"自愈"偷偷加自动拉起**，隐私红线。
+- **设置页是分组卡片（`.setSec` / `.setSecHd`）**：新增设置项请放进对应卡片（模块 / 手机端 / 语言与显示 / 启动页按钮 / 网络 / 版本与更新 / 反馈与账户），别在列里平铺 `langRow`。窄屏靠 `@media (max-width:720px)` 叠单列，加控件时顺手在该断点下检查会不会溢出。
+- **APK 版本跟 PC 版本对齐**：改 Java 就要同步 `apk/AndroidManifest.xml` 的 `versionCode`（= 版本号去掉小数点，如 1.16 → 116）与 `versionName`，再 `runtime/python/python.exe apk/build.py`。装完必须 `adb shell am start -n com.zombieold.agentdash/.MainActivity` 把 App 拉起来，否则麦克风不会自己回来（`MicService` 要 MainActivity 启动）。
 
 ### 续开发必须先读
 

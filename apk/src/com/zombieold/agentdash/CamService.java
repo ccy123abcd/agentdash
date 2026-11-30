@@ -129,12 +129,14 @@ public class CamService extends Service {
             if (!list.contains(h)) list.add(h);
         }
         if (list.isEmpty()) return;
-        hosts = list.toArray(new String[0]);
-        host = hosts[0];
+        // v1.16：先建局部数组再赋值，避免读 hosts[0] 时字段已被别处换掉
+        String[] nh = list.toArray(new String[0]);
+        hosts = nh;
+        host = nh[0];
         hostIdx = 0;
         repreferAt = 0;
         activeHost = "";
-        msg = "hosts:" + hosts.length;
+        msg = "hosts:" + nh.length;
     }
 
     @Override
@@ -458,7 +460,9 @@ public class CamService extends Service {
                 if (hostIdx != 0 && nowMs >= repreferAt) {
                     closeSocket();
                     hostIdx = 0;
-                    host = hosts[0];
+                    // v1.16：hosts 可能已被主线程换空，别直接取 [0]
+                    String[] hsP = hosts;
+                    host = hsP.length > 0 ? hsP[0] : "";
                     msg = "retry preferred " + host;
                 }
 
@@ -486,8 +490,10 @@ public class CamService extends Service {
                 } catch (Exception e) {
                     // 这条链路断了：下一帧自动换下一个候选主机
                     closeSocket();
-                    hostIdx = (hostIdx + 1) % hosts.length;
-                    host = hosts[hostIdx];
+                    // v1.16：先快照，避免 hosts 被换掉后 %0 或越界
+                    String[] hs = hosts;
+                    if (hs.length > 0) hostIdx = (hostIdx + 1) % hs.length;
+                    host = hs.length > 0 ? hs[hostIdx] : "";
                     repreferAt = System.currentTimeMillis() + REPREFER_MS;
                     msg = "failover -> " + host;
                 }
@@ -499,11 +505,15 @@ public class CamService extends Service {
     private boolean ensureSocket() {
         if (sock != null && !sock.isClosed() && sock.isConnected()) return true;
         closeSocket();
-        if (hosts.length == 0) return false;
-        int n = hosts.length;
+        // v1.16：hosts 会被主线程 setHosts() 整组替换，必须先快照再遍历（同 MicService）
+        String[] hs = hosts;
+        if (hs == null || hs.length == 0) return false;
+        int n = hs.length;
+        int start = (hostIdx >= 0 && hostIdx < n) ? hostIdx : 0;
         for (int k = 0; k < n; k++) {
-            int i = (hostIdx + k) % n;
-            String h = hosts[i];
+            int i = (start + k) % n;
+            String h = hs[i];
+            if (h == null || h.length() == 0) continue;
             try {
                 Socket s = new Socket();
                 s.connect(new InetSocketAddress(h, PORT), CONNECT_TIMEOUT_MS);
@@ -521,7 +531,7 @@ public class CamService extends Service {
             }
         }
         activeHost = "";
-        msg = "连不上电脑 " + hosts[hostIdx];
+        msg = "连不上电脑 " + hs[start];
         return false;
     }
 

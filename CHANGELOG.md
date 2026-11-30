@@ -241,38 +241,6 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 - 验收：`tools/test_v112.py` **39/39**（mock 隔离真实 adb/RNDIS，不碰正在推的 USB 麦克风）；4 文件 py_compile 过；parity 四项空；重启后 `/`、`/api/config`、`/api/ping`、`/api/cam/status`、`/api/mic/status`、`/api/net`、`/api/stats`、`/api/voucher/status` 全 200，`/api/config` 回 `usb_tether=auto`、首页渲染 3 个选项，mic 全程 `on=true link=usb` 未断。
 - ⚠️ watchdog 是常驻进程（铁律三不从对话里起），**三态逻辑要下次开机/重启看门狗才加载**；本机没有把 `never` 设为默认，也没关过现有 RNDIS。
 
-## v1.14 → v1.15 · 2026-11-28
-
-全量验收 v1.13 时抓到两个真问题，都属于「数据/状态不一致」，不是界面小毛病。
-
-- **fix(server)：改 API key 后额度面板要干等 5 分钟**
-  - `quota_core` 有 5 分钟缓存（额度不是秒级变化，不想刷爆人家接口）。但用户在 `/keys` 填完 key，面板要等最多 5 分钟才显示余额；**清空 key 后旧余额还会继续挂 5 分钟**——既不准也难看。
-  - 现在 `apply_config()` 里检测到 `api_keys` 变更就后台异步重查：`keys_changed` 标记 → `save_config()` **之后**再触发 `_refresh_quota_async()`。
-  - 必须放在写盘之后：`quota_core.refresh()` 读的是磁盘文件，提前跑会读到还没写入的旧配置。
-  - 异步线程跑，保存响应不被网络请求拖住；刷新失败一律吞掉，绝不影响配置保存。
-  - 实测：改 key 后 `/api/quota` 的 `ts` 立即变新（1795934670 → 1795934700），不再等 5 分钟。
-- **fix(tools)：额度测试会写用户真实的 `dashboard/apps.json`**
-  - 这才是 v1.13 期间「假 key 删了又复活」的**真正根源**——我当时误判成"server 内存覆盖磁盘"。
-  - `test_v113_quota.py` 第 4 节调 `server.apply_config()`，它内部会 `save_config()`，写的是真实配置文件。于是每次跑测试都把 `sk-SECRET-ds-123` / 200 个 `x` 这类假 key 塞进用户配置；末尾 `server.CONFIG["api_keys"] = {}` 只清内存、不写盘，磁盘上就留下来了。
-  - 现在 `import server` 后立刻把 `server.CONFIG_PATH` 重定向到临时目录，测完还原。实测：跑测试前后真实 `apps.json` 的 sha256 完全一致，`api_keys` 保持 `{}`。
-  - 顺带清掉了本机配置里此前残留的假 key（走 `POST /api/config` 传空串，不手改文件）。
-- **fix(tools)：上传脚本每次重跑都把小件重传一遍**
-  - `tools/upload_resume.py` 原来只对**分卷**做续传跳过，单件查的是一个空的 `parts` 列表，永远命中不了 → 每跑一次就把 `.iss` / `latest.json` 之类重传一次，在 LABOR 堆出一串同内容的孤儿附件，白吃 D1 空间。**库反复满，这也是推手之一。**
-  - 现在单件比 `sha256` 决定是否跳过，内容变了仍会重传。实测重跑已 `SKIP` 掉两个小件。
-- 新增 6 条回归测试（额度套 38 → 44）：保存 key 触发重查、清空 key 也触发、改无关配置不触发、`keys_changed` 标记存在、重查在 `save_config()` 之后。
-- 验收结论：四套合计 **159 条全过**（39 + 37 + 39 + 44）；重启 8865 后七接口全 200、麦克风自动重连正常（frames 86785 → 89781 持续增长）；`quota` / `hw` 两卡开启后 DOM 字段齐全、硬件数据真实（GPU 81°C / CPU 2801MHz / 100Hz / 3440×1440 / 电池 95% / ping 2ms，CPU 温度与风扇如实为 `--`）；审批链路 `pending → allow-once → decided` 走通；`/keys` 三条隐私说明齐全。
-
-## v1.13 → v1.14 · 2026-11-28
-
-只有一个修正，但性质重要：**测试脚本会把人工取证覆盖掉**。
-
-- fix(tools): `tools/test_v113_approval.py` 每次运行都重建 `phone` 段为「待验证」，导致 v1.13 真机实测的 `manual_tap` / `tap_evidence`（Pixel 3 XL 点「允许一次」，`decided_at=1795932994`）被重跑一次就冲掉。
-  - 现存记录里的取证被覆盖后，**本地文件显示"未测"，而入包交 LABOR 的却是已测版本**，两边不一致，属于会误导终验的记录污染。
-  - 现在改为：脚本只改写 `rows` / `summary` 这些机器可再生的字段；`phone` 段若已有非「待…」开头的 `manual_tap`，一律原样保留，并在 `note` 里写明「本次重跑原样保留」。已实测：重跑后 `tap_evidence` / `known_limitation` 均完整。
-  - 记录里补 `_do_not_overwrite` 说明，防止以后又被当成可重新生成的段落。
-- fix(docs): v1.13 的自动化条数从「154 条」更正为 **153 条**（39 + 37 + 39 + 38）；原 154 是把审批记录的 40 当成通过数算错，实际 39 行 39 过。README 版本表同步。
-- 附注：`tools/test_v112.py`~`test_v113_quota.py` 需用随包 `runtime/python/python.exe` 跑，系统 Python 没装 `psutil` 会直接 `ModuleNotFoundError`。
-
 ## v1.12 → v1.13 · 2026-11-28
 
 三块新功能，全部可在设置页单独开关；默认都不参与现有布局，老用户升级后看板长得跟以前一样。
@@ -296,3 +264,65 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 - fix(server): 两处路由判断改用 `u.path`，避免 `do_GET` 内局部变量 `path` 遮蔽（v1.12 已修的同类坑）。
 - 验收：`tools/test_v112.py` 39/39、`tools/test_v113_hw.py` 37/37、`tools/test_v113_approval.py` 39/39、`tools/test_v113_quota.py` 38/38，合计 **153 条全过**（用随包 `runtime/python/python.exe` 跑，系统 Python 缺 `psutil`）；`check_parity()` 四项空；隔离端口 18771 端到端复验 `/keys`、`/api/quota`、`/api/approval/poll`、`/api/config`、`/api/stats` 全 200 且回包不含 key。
 - 三块测试记录已交 LABOR：硬件 `f_66a1f2i174q4`、审批 `f_343n4il2g173`、额度 `f_1j221k2e2cl4`。
+
+## v1.13 → v1.14 · 2026-11-28
+
+只有一个修正，但性质重要：**测试脚本会把人工取证覆盖掉**。
+
+- fix(tools): `tools/test_v113_approval.py` 每次运行都重建 `phone` 段为「待验证」，导致 v1.13 真机实测的 `manual_tap` / `tap_evidence`（Pixel 3 XL 点「允许一次」，`decided_at=1795932994`）被重跑一次就冲掉。
+  - 现存记录里的取证被覆盖后，**本地文件显示"未测"，而入包交 LABOR 的却是已测版本**，两边不一致，属于会误导终验的记录污染。
+  - 现在改为：脚本只改写 `rows` / `summary` 这些机器可再生的字段；`phone` 段若已有非「待…」开头的 `manual_tap`，一律原样保留，并在 `note` 里写明「本次重跑原样保留」。已实测：重跑后 `tap_evidence` / `known_limitation` 均完整。
+  - 记录里补 `_do_not_overwrite` 说明，防止以后又被当成可重新生成的段落。
+- fix(docs): v1.13 的自动化条数从「154 条」更正为 **153 条**（39 + 37 + 39 + 38）；原 154 是把审批记录的 40 当成通过数算错，实际 39 行 39 过。README 版本表同步。
+- 附注：`tools/test_v112.py`~`test_v113_quota.py` 需用随包 `runtime/python/python.exe` 跑，系统 Python 没装 `psutil` 会直接 `ModuleNotFoundError`。
+
+## v1.14 → v1.15 · 2026-11-28
+
+全量验收 v1.13 时抓到两个真问题，都属于「数据/状态不一致」，不是界面小毛病。
+
+- **fix(server)：改 API key 后额度面板要干等 5 分钟**
+  - `quota_core` 有 5 分钟缓存（额度不是秒级变化，不想刷爆人家接口）。但用户在 `/keys` 填完 key，面板要等最多 5 分钟才显示余额；**清空 key 后旧余额还会继续挂 5 分钟**——既不准也难看。
+  - 现在 `apply_config()` 里检测到 `api_keys` 变更就后台异步重查：`keys_changed` 标记 → `save_config()` **之后**再触发 `_refresh_quota_async()`。
+  - 必须放在写盘之后：`quota_core.refresh()` 读的是磁盘文件，提前跑会读到还没写入的旧配置。
+  - 异步线程跑，保存响应不被网络请求拖住；刷新失败一律吞掉，绝不影响配置保存。
+  - 实测：改 key 后 `/api/quota` 的 `ts` 立即变新（1795934670 → 1795934700），不再等 5 分钟。
+- **fix(tools)：额度测试会写用户真实的 `dashboard/apps.json`**
+  - 这才是 v1.13 期间「假 key 删了又复活」的**真正根源**——我当时误判成"server 内存覆盖磁盘"。
+  - `test_v113_quota.py` 第 4 节调 `server.apply_config()`，它内部会 `save_config()`，写的是真实配置文件。于是每次跑测试都把 `sk-SECRET-ds-123` / 200 个 `x` 这类假 key 塞进用户配置；末尾 `server.CONFIG["api_keys"] = {}` 只清内存、不写盘，磁盘上就留下来了。
+  - 现在 `import server` 后立刻把 `server.CONFIG_PATH` 重定向到临时目录，测完还原。实测：跑测试前后真实 `apps.json` 的 sha256 完全一致，`api_keys` 保持 `{}`。
+  - 顺带清掉了本机配置里此前残留的假 key（走 `POST /api/config` 传空串，不手改文件）。
+- **fix(tools)：上传脚本每次重跑都把小件重传一遍**
+  - `tools/upload_resume.py` 原来只对**分卷**做续传跳过，单件查的是一个空的 `parts` 列表，永远命中不了 → 每跑一次就把 `.iss` / `latest.json` 之类重传一次，在 LABOR 堆出一串同内容的孤儿附件，白吃 D1 空间。**库反复满，这也是推手之一。**
+  - 现在单件比 `sha256` 决定是否跳过，内容变了仍会重传。实测重跑已 `SKIP` 掉两个小件。
+- 新增 6 条回归测试（额度套 38 → 44）：保存 key 触发重查、清空 key 也触发、改无关配置不触发、`keys_changed` 标记存在、重查在 `save_config()` 之后。
+- 验收结论：四套合计 **159 条全过**（39 + 37 + 39 + 44）；重启 8865 后七接口全 200、麦克风自动重连正常（frames 86785 → 89781 持续增长）；`quota` / `hw` 两卡开启后 DOM 字段齐全、硬件数据真实（GPU 81°C / CPU 2801MHz / 100Hz / 3440×1440 / 电池 95% / ping 2ms，CPU 温度与风扇如实为 `--`）；审批链路 `pending → allow-once → decided` 走通；`/keys` 三条隐私说明齐全。
+
+## v1.15 → v1.16 · 2026-11-29
+
+- **fix(apk)：手机端 `hosts` 并发崩溃 —— 「电脑重启后连不上、要手动关掉重开」的真因**
+  - 真机崩溃堆栈（2026-11-29 14:07，手机时间）：
+    ```
+    FATAL EXCEPTION: mic-send
+    Process: com.zombieold.agentdash, PID: 30764
+    java.lang.ArrayIndexOutOfBoundsException: length=1; index=1
+        at MicService.ensureSocket(MicService.java:876)
+        at MicService$3.run(MicService.java:743)
+    ```
+  - 根因：`hosts` 是 `volatile String[]`，主线程 `setHosts()`（`onStartCommand` 收到电脑推来的新地址）会**整组替换**数组；后台 `mic-send` / `cam-send` 线程在 `ensureSocket()` 里先读 `hosts.length`、再读 `hosts[i]`，两次读的是**不同数组** → 越界，进程直接死，摄像头和麦克风一起没。电脑偏偏是"连不上才推地址"，所以每次唤醒几乎必然撞上。
+  - 修法：`ensureSocket()` 开头先 `String[] hs = hosts;` 快照，全程只用快照；起始下标 `hostIdx` 做越界兜底；失败文案也改用快照。`MicService` / `CamService` 同一处代码同样处理。
+  - 连带修：`failover` 分支的 `(hostIdx + 1) % hosts.length` 在数组被换空时会 **除零**，改成先快照再判空；`CamService` 的 `retry preferred` 与 `setHosts` 里的 `hosts[0]` 同样改局部数组；`MicService.addHost` 三处读 `hosts` 改成读局部 `cur` 并加 `synchronized`（原来 `arraycopy` 的长度可能来自另一个数组）。
+  - **按用户决定，摄像头不自动开启**：不加 `cam_auto`、不做电脑端摄像头看护、不写 `cam_wanted` 意图。只修崩溃，不动自动行为。隐私边界不变。
+
+- **feat(settings)：设置页改「分组卡片」布局，控件整体放大一档**
+  - 用户反馈「内容太多挤在一起，特别设置快捷启动的设置不能太小，不好设置了」。
+  - 左列三张卡：状态页模块 / 手机端 / 语言与显示；右列四张卡：启动页按钮 / 网络 / 版本与更新 / 反馈与账户。每张卡 `.setSec` 圆角 + 标题 `.setSecHd` + 小字提示，组间留白 12~14px（原 7px）。
+  - 快捷启动行：图标 24 → **30px**、名称 10.5 → **12px**、行内边距 5/8 → **8/10px**、删除键命中区 **22px**；输入框 9.5 → **11.5px** 字号、按钮 10.5 → **11px**；分段开关 9.5 → **10.5px**。
+  - 「选择要加进来的快捷方式」弹窗一起放大：固定 3 列改 `auto-fill minmax(158px)` 自适应，图标 20 → **28px**、文字 9.5 → **11.5px**。
+  - 窄屏（`max-width:720px`，手机 WebView ≈412px）自动叠成**单列纵向滚动**，可点区域再放大一档；电脑宽屏不受影响。
+  - 浅色主题同步：`.arow` 加入浅色底/边覆盖，`.setSec` 全走 `var(--card2)/var(--line)` 自动跟随。
+
+- **APK 1.16**：`apk/AndroidManifest.xml` 版本 `110/1.10` → **`116/1.16`**，用 `apk/build.py` 重编（JDK17 + build-tools 34，签名校验通过），已 `adb install -r` 装到 Pixel 3 XL；装完手动 `am start` 拉起 `MainActivity`，`MicService` 自动恢复（frames 383 → 666 递增），摄像头保持关闭（符合"不自动开启"）。
+
+- 验收：新增 `tools/test_v116.py` **43 条**（源码级钉住快照写法 + 设置页结构 + APK 版本 + 中英对齐）；五套合计 **202 条全过**（39 + 37 + 39 + 44 + 43）。
+
+- **未验证（如实记录）**：崩溃修复的**真实触发场景**要等电脑下一次睡眠唤醒才会自然出现，本轮没有重启电脑、没有制造 RNDIS 换网段，所以「唤醒后自动连上」属于**修完待验**，不冒充已验。用户已同意等下次真实唤醒时验证。
