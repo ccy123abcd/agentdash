@@ -176,7 +176,51 @@ versionName/versionCode 必须与同批普通版 APK 完全一致。
 - 对外包版本可以比仓库 tag 低一位（例如仓库 v1.30 只为新增 Play 变体，对外包仍是 v1.29），
   但必须在 README 进度表的状态列写明原因。
 
-## 五、验收
+## 五、回滚（每个版本都要能退回去）
+
+用户 2026-11-30 交代：「每次改动都要在之前基础上改动，而且做好版本管理可以回滚」。
+所以每版都必须同时留下**两条**回滚路径：源码能退、二进制也能退。
+
+### 1. 只做增量，不改历史
+
+- 每版都是在**上一个 tag 之上**加一个小 diff，不重写文件、不 `--amend`、不 `push --force`。
+  看增量：`git show --stat v1.32`，插入行数应该是几十到两三百，出现「整篇重写」就是出事了。
+- **CHANGELOG 只追加，不改旧小节**。要撤销某一版，就在旧小节标题下加一行「本小节已撤销 + 原因」，
+  不删原文。
+- 撤销 tag 属于改历史：**必须先得到用户点头**，并且要确认 `git diff 上一版 该tag -- dashboard apk` 为空
+  （即那一版确实没有运行代码改动）。
+
+### 2. 源码回滚
+
+```bash
+git log --oneline -10              # 先看清楚要退到哪
+git show --stat v1.31              # 看那一版改了什么
+git reset --hard v1.31             # 整个工作区退到那一版（会丢未提交改动，先 git stash）
+# 或者只退某些文件：
+git checkout v1.31 -- dashboard/ apk/
+```
+
+tag 在本地和裸仓库 `backup` 上都有：`git ls-remote --tags backup` 可核对。
+
+### 3. 二进制回滚（别只退代码，包也要退）
+
+| 文件 | 位置 |
+|---|---|
+| 手机端 APK / AAB | `dist/AgentDash-vX.YZ.apk`、`dist/AgentDash-vX.YZ.aab` |
+| Play 版自测 APK | `dist/_archive/AgentDash-vX.YZ-play.apk` |
+| PC 绿色版 / 安装器 | `dist/AgentDash-PC-vX.YZ.zip`、`installer/output/AgentDash-Setup-vX.YZ.exe` |
+| 早期只有 zip 的版本 | APK 在 zip 里：`AgentDash-vX.YZ/AgentDash.apk`（v1.29 就是这么补回 `dist/` 的） |
+| 已交 LABOR 的件 | 按 fid 从平台取回，`GET /api/files/<fid>` |
+
+⚠️ **回滚代码不会回滚已经发出去的包**：APK 里的常量是编译期固化进 dex 的，
+旧包里带着什么（比如 v1.29 的开发机内网地址）退回源码也消不掉，只能发新版本覆盖。
+
+### 4. 对外回滚
+
+`dist/latest.json` 的 `version` / `download_url` 由 Morty 侧更新；回滚要同时改下载页与
+`latest.json`，否则用户下的还是新版。
+
+## 六、验收
 
 
 - 静态：全量 `py_compile`、i18n `check_parity()` 四项全空、
