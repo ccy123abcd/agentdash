@@ -1,0 +1,31 @@
+[
+  {
+    "name": "AgentDash-Setup-v1.15.iss",
+    "size": 5196,
+    "sha256": "2c21d7e809ea2c5df2b9f349956ada90e6a5e64a5fa1d711862fd05d469aa799",
+    "parts": [],
+    "file_id": "f_4y50u506p26j"
+  },
+  {
+    "name": "AgentDash-v1.15-latest.json",
+    "size": 378,
+    "sha256": "75afe199186a0a14d195f212d1bc623b276779fe783291b86b34f1bec13c0a15",
+    "parts": [],
+    "file_id": "f_4012o5e30151"
+  },
+  {
+    "name": "AgentDash-PC-v1.15.zip",
+    "size": 49413508,
+    "sha256": "fa61c92df45ef6189000ce999068e9fe9a0e34cc2d7d1e2ce2fe2bb761d8bd0d",
+    "parts": [
+      {
+        "name": "AgentDash-PC-v1.15.zip.part00",
+        "size": 8388608,
+        "file_id": "f_351i6b5e5m2v",
+        "md5": "15f1e61d8794b527d56937d84f28f82e",
+        "sha256": "cd77c12ed9077c1086dd9e736a323aacba3a2e27e26858362433fbd0357d52cf"
+      }
+    ],
+    "failed": "AgentDash-PC-v1.15.zip.part01"
+  }
+]

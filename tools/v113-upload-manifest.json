@@ -1,0 +1,65 @@
+[
+  {
+    "name": "AgentDash-PC-v1.13.zip",
+    "size": 49412173,
+    "sha256": "f9acc1036300abaaa92786ec7635d4401a4378c68a1969bc14a1c252daca4e50",
+    "parts": [
+      {
+        "name": "AgentDash-PC-v1.13.zip.part00",
+        "size": 8388608,
+        "file_id": "f_1jh4m5d4m1w5",
+        "md5": "e2b2f8d324c177334a56a334715ff0e0",
+        "sha256": "808a5c936ae7bd12f74029950258d06f7582cb87bf875967ee90aa43bd505598"
+      },
+      {
+        "name": "AgentDash-PC-v1.13.zip.part01",
+        "size": 8388608,
+        "file_id": "f_03l11472p4n1",
+        "md5": "04becd30df9896e3eca6ed68abd9e23f",
+        "sha256": "54b8b45064de3bf8025fe4abe71762625f55488c4389c540a842c6d82336e89f"
+      },
+      {
+        "name": "AgentDash-PC-v1.13.zip.part02",
+        "size": 8388608,
+        "file_id": "f_6s2b2b4v2f4t",
+        "md5": "9c43eb0561e602061e911597816ff3db",
+        "sha256": "b8186c9af833d8b6bafc8b97e8acb58f7b73ee477dc9884230f08adef42819d2"
+      },
+      {
+        "name": "AgentDash-PC-v1.13.zip.part03",
+        "size": 8388608,
+        "file_id": "f_1iv49416o2s5",
+        "md5": "d5d25cfe9692db15746e0638590bdce0",
+        "sha256": "a687ae477df7272486d8d0b75235fe16c406b55ff99e42a875c0d3c1827cb992"
+      },
+      {
+        "name": "AgentDash-PC-v1.13.zip.part04",
+        "size": 8388608,
+        "file_id": "f_142c1m1k2t4s",
+        "md5": "2077597dadd2847507d74e9124588a9d",
+        "sha256": "474061d93f522ae823f8f159716750942b629f623f8fb9f31f589049ec3d8975"
+      },
+      {
+        "name": "AgentDash-PC-v1.13.zip.part05",
+        "size": 7469133,
+        "file_id": "f_5d4p4t6n6l1r",
+        "md5": "7c2c9eed0dd207f3329cbf7803be13c2",
+        "sha256": "31574c6c21eaf95496bb7d244f1d11303a3bb58c667e7d3fb19f14f4a48a2451"
+      }
+    ]
+  },
+  {
+    "name": "AgentDash-Setup-v1.13.iss",
+    "size": 5097,
+    "sha256": "0df0af76b25cc458f2682b022e407a0d66c4ad6252c2be578ae99567934d292e",
+    "parts": [],
+    "file_id": "f_5r2c6nt5j2q4"
+  },
+  {
+    "name": "AgentDash-v1.13-latest.json",
+    "size": 378,
+    "sha256": "ed15d4ae6e27a6e4daeebdc6999a3388237d93bb174e2174b2a622182eb3133f",
+    "parts": [],
+    "file_id": "f_2s3a73641e1o"
+  }
+]

@@ -17,6 +17,11 @@ dashboard/device_id.json*
 *.key
 *.pem
 *.bak
+# v1.19：`.bak` 只匹配精确后缀，`apps.json.bak-v115-2244` 这类带版本号的备份
+# 会漏网。这些备份里是真实 token + 私人目录 + 私人启动器清单，一条都不能进仓库。
+*.bak-*
+*.bak.*
+dashboard/apps.json.*
 *_code.txt
 *.pid
 # v1.09：兑换码明文清单绝不进仓库/包（包里只有哈希清单+公钥）

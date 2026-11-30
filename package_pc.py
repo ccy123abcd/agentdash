@@ -861,7 +861,16 @@ def sweep_staging():
     for base, _dirs, files in os.walk(OUT):
         for fn in files:
             low = fn.lower()
+            # v1.19：**真实事故**。`dashboard/apps.json.bak-v115-2244` 这种「带版本后缀的
+            # 备份」endswith(".bak") 为假，被原样复制进 staging、再打进 zip。里面有真实
+            # token、私人目录 `D:\Desktop\杂\A` 和 9 个私人启动器。主体 apps.json 后面会被
+            # 干净默认配置覆盖，唯独备份没被覆盖，于是成了漏网的唯一真配置。
+            # 规则收紧成「凡 apps.json 开头但不等于 apps.json 的，一律算配置备份」，
+            # 外加通用的 .bak- / .bak. 形态（.bak-v115-2244、.bak.2026-11-29 都能盖住）。
+            is_cfg_backup = low.startswith("apps.json") and low != "apps.json"
             if (low.endswith((".log", ".pid", ".tmp", ".bak"))
+                    or ".bak-" in low or ".bak." in low
+                    or is_cfg_backup
                     or low.startswith(("license_state.json", "device_id.json"))
                     # v1.09：明文码清单只用于生成签名清单，绝不进分发包。
                     or low in ("voucher_payload.json", "voucher_codes.txt")):
@@ -978,6 +987,11 @@ def main():
                    # 激活码，和状态档同等对待；`*.tmp` 一律不进包。
                    or low.startswith(("license_state.json.", "device_id.json."))
                    or low.endswith((".tmp", ".bak", "_code.txt"))
+                   # v1.19：同上，`.bak` 只盖住精确后缀；带版本号的备份会漏。
+                   or ".bak-" in low or ".bak." in low
+                   # v1.19：apps.json 的任何备份变体都算私有配置（真实 token /
+                   # 私人目录 / 私人启动器），主体 apps.json 允许存在。
+                   or (low.startswith("apps.json") and low != "apps.json")
                    # v1.09：兑换码明文清单绝不进包；只能有哈希清单+公钥。
                    or low == "voucher_payload.json"
                    or low == "voucher_codes.txt"
@@ -1022,6 +1036,31 @@ def main():
                 rel = os.path.relpath(full, OUT).replace(os.sep, "/")
                 z.write(full, top + "/" + rel)
     print("[OK]", ZIP, round(os.path.getsize(ZIP) / 1024 / 1024, 1), "MB")
+
+    # ---- v1.19：成品 zip 的最终隐私审计 --------------------------------
+    # 事故复盘：v1.15 / v1.18 的 zip 里都混进了 `dashboard/apps.json.bak-v115-2244`，
+    # 含真实 token、私人目录、私人启动器清单；v1.15 的 part00（前 8MB，泄漏文件在
+    # 偏移 82829）已经传到 LABOR。前面两道 os.walk 是「打包前清 staging」，
+    # 万一以后又出现别的复制路径绕过 staging，这道直接读**成品 zip**兜底。
+    with zipfile.ZipFile(ZIP) as _z:
+        _bad = []
+        for _n in _z.namelist():
+            _b = _n.rsplit("/", 1)[-1].lower()
+            if (_b.startswith("apps.json") and _b != "apps.json") or ".bak-" in _b or ".bak." in _b:
+                _bad.append(_n)
+        if _bad:
+            raise SystemExit("拒绝交付：成品 zip 里混进了配置备份 -> " + ", ".join(_bad))
+        # 再核一遍：包内 apps.json 必须没有任何真实凭据。
+        try:
+            _cfg = json.loads(_z.read(top + "/dashboard/apps.json").decode("utf-8"))
+        except KeyError:
+            raise SystemExit("拒绝交付：成品 zip 里找不到 dashboard/apps.json")
+        _tok = str(_cfg.get("token") or "").strip()
+        _keys = [k for k, v in (_cfg.get("api_keys") or {}).items() if str(v or "").strip()]
+        if _tok or _keys:
+            raise SystemExit("拒绝交付：成品 zip 的 apps.json 带凭据（token=%r, keys=%s）"
+                             % (bool(_tok), ",".join(_keys) or "-"))
+    print("  - zip privacy audit: 无配置备份、无 token、无 API key")
 
     # v1.04：给官网托管的小清单。**必须在 zip 生成后**才算得出 sha256/size。
     # download_url 留空是故意的：Morty 填真实直链之前，客户端 manifest() 校验失败，
