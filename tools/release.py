@@ -76,6 +76,43 @@ def dirty_files():
     return files
 
 
+def sync_readme_version(ver, msg, real):
+    """v1.27：README 进度表必须跟版本同步。
+
+    人工维护漏了 v1.19~v1.25 六版（CHANGELOG/VERSION 一直在更，README 停在 v1.18）。
+    这是用户明确要求的「版本都要同步更新，不能偷懒」——所以由发版脚本自动追加一行，
+    不再依赖人记得。表头找不到/已存在同版本行都安全跳过，不重写既有内容。
+    """
+    p = os.path.join(ROOT, "README.md")
+    if not os.path.isfile(p):
+        return
+    raw = open(p, "r", encoding="utf-8", newline="").read()
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    head = "| 版本 | 内容 | 状态 / 待办 |"
+    try:
+        h = next(i for i, l in enumerate(lines) if l.strip() == head)
+    except StopIteration:
+        print("README 版本表未找到，请人工检查（未自动同步）")
+        return
+    if any(l.startswith("| %s |" % ver) for l in lines):
+        print("README 版本表已有", ver, "，跳过追加")
+        return
+    last = h
+    k = h + 1
+    while k < len(lines) and lines[k].lstrip().startswith("|"):
+        if lines[k].startswith("| v"):
+            last = k
+        k += 1
+    safe_msg = (msg or "").strip().replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+    lines.insert(last + 1, "| %s | %s | 已提交 + tag；详见 CHANGELOG |" % (ver, safe_msg))
+    with open(p, "w", encoding="utf-8", newline="") as f:
+        f.write(nl.join(lines) + nl)
+    print("README 版本表追加", ver)
+    if "README.md" not in real:
+        real.append("README.md")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--msg", help="这次改动的描述（会拼成 [vX.YZ] <msg>）")
@@ -141,6 +178,9 @@ def main():
         print("VERSION 写入:", (old_v or "(空)"), "->", want)
         if "VERSION" not in real:
             real.append("VERSION")
+
+    # 1.6) v1.27：README 版本表与 tag 同步（用户硬性要求，不能靠人记）
+    sync_readme_version(ver, a.msg, real)
 
     # 2) 只提交真实改动，运行态一律跳过
     git("add", "--", *real)

@@ -49,6 +49,9 @@
 | v1.22 | `release.py` 补写包根 `VERSION`（连发三版后设置页版本仍显示 1.18） | 只动发版工具 + VERSION；未重打包 |
 | v1.23 | 英文模式 i18n 三处：手机 Pro 授权区块漏键名 `lic_state_active` / `lic_rebind_left` / `lic_fp` 且整块中文；`/desktop` 标题硬编码「灵枢」；`lic_hint` 指向手机上不存在的购买按钮 | 真机英文截图复核；zip 6 片 + exe 4 片已全部上传 LABOR，抽查下载 sha256 一致 |
 | v1.24 | 新增 promo3 / v123 上传集（语义化文件名 + 十片续传清单）、归档 v1.23 安装器 `.iss` | 只动上传工具与构建脚本；`v1.24` tag 已推 backup |
+| v1.25 | README 进度表补 v1.19~v1.24；修正安装器脚本号、上传集列表、`/api/*/status` 鉴权口径；FAQ 加 watchdog 静默断 | 文档-only；tag 已推 backup；对外包仍 v1.23 |
+| v1.26 | README 版本号改为指向 `VERSION` / git tag，不再硬编码 | 文档-only；tag 已推 backup；对外包仍 v1.23 |
+| v1.27 | fix(release): 自动同步 README 版本表（用户要求版本文档不偷懒）；补 v1.25/v1.26 行 | 已提交 + tag；详见 CHANGELOG |
 
 ### v1.13 续开发注意
 
