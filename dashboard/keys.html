@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="__AGENT_THEME__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -55,53 +55,74 @@ a.back:hover{color:var(--fg)}
 </head>
 <body>
 <div class="wrap">
-  <h1>AI 额度账户</h1>
-  <p class="sub">填入你自己的 API key，看板即可显示各家剩余额度。</p>
+  <h1 data-i18n="kp_title">AI 额度账户</h1>
+  <p class="sub" data-i18n="kp_sub">填入你自己的 API key，看板即可显示各家剩余额度。</p>
 
-  <!-- 用户 2026-11-28 明确要求：必须写清楚只查余额、纯本地、不上传 -->
+  <!-- 用户 2026-11-28 明确要求：必须写清楚只查余额、纯本地、不上传。
+       v1.18：整页加中英文案（英文模式下原来整页是中文）。 -->
   <div class="notice">
-    <b>关于你的 API key，请先看这三点</b>
+    <b data-i18n="kp_notice_hd">关于你的 API key，请先看这三点</b>
     <ul>
-      <li><b>只用来查询余额。</b> 本软件只调用服务商的「查余额」接口，不发起任何对话、不读你的使用记录、不扣你的额度。</li>
-      <li><b>只存在这台电脑上。</b> key 保存在本机运行配置里，和本机授权状态同一个位置；不写入安装包、不写日志、不出现在任何界面回显中。</li>
-      <li><b>不会上传给我们。</b> 本软件没有收集 key 的服务器。查询余额时 key 只在你电脑与官方接口（DeepSeek / OpenRouter）之间传递，走 HTTPS；我们的服务器完全不参与。</li>
+      <li><b data-i18n="kp_n1_t">只用来查询余额。</b> <span data-i18n="kp_n1_d">本软件只调用服务商的「查余额」接口，不发起任何对话、不读你的使用记录、不扣你的额度。</span></li>
+      <li><b data-i18n="kp_n2_t">只存在这台电脑上。</b> <span data-i18n="kp_n2_d">key 保存在本机运行配置里，和本机授权状态同一个位置；不写入安装包、不写日志、不出现在任何界面回显中。</span></li>
+      <li><b data-i18n="kp_n3_t">不会上传给我们。</b> <span data-i18n="kp_n3_d">本软件没有收集 key 的服务器。查询余额时 key 只在你电脑与官方接口（DeepSeek / OpenRouter）之间传递，走 HTTPS；我们的服务器完全不参与。</span></li>
     </ul>
   </div>
 
   <div class="card">
     <div class="prv">
       <span class="nm">DeepSeek</span>
-      <span class="st" id="dsSt">未配置</span>
+      <span class="st" id="dsSt" data-i18n="kp_unset">未配置</span>
     </div>
     <div class="row">
-      <input id="dsKey" type="password" placeholder="sk-...（留空表示不用）" autocomplete="off" spellcheck="false">
-      <button class="ghost" data-eye="dsKey">显示</button>
+      <input id="dsKey" type="password" data-i18n-ph="kp_ds_ph" placeholder="sk-...（留空表示不用）" autocomplete="off" spellcheck="false">
+      <button class="ghost" data-eye="dsKey" data-i18n="kp_show">显示</button>
     </div>
-    <div class="hint">在 platform.deepseek.com 的「API keys」页面创建。查询地址 api.deepseek.com/user/balance。</div>
+    <div class="hint" data-i18n="kp_ds_hint">在 platform.deepseek.com 的「API keys」页面创建。查询地址 api.deepseek.com/user/balance。</div>
   </div>
 
   <div class="card">
     <div class="prv">
       <span class="nm">OpenRouter</span>
-      <span class="st" id="orSt">未配置</span>
+      <span class="st" id="orSt" data-i18n="kp_unset">未配置</span>
     </div>
     <div class="row">
-      <input id="orKey" type="password" placeholder="sk-or-...（留空表示不用）" autocomplete="off" spellcheck="false">
-      <button class="ghost" data-eye="orKey">显示</button>
+      <input id="orKey" type="password" data-i18n-ph="kp_or_ph" placeholder="sk-or-...（留空表示不用）" autocomplete="off" spellcheck="false">
+      <button class="ghost" data-eye="orKey" data-i18n="kp_show">显示</button>
     </div>
-    <div class="hint">在 openrouter.ai 的「Keys」页面创建。查询地址 openrouter.ai/api/v1/auth/key。</div>
+    <div class="hint" data-i18n="kp_or_hint">在 openrouter.ai 的「Keys」页面创建。查询地址 openrouter.ai/api/v1/auth/key。</div>
   </div>
 
   <div class="row" style="margin-top:18px">
-    <button id="save">保存并查询</button>
-    <button class="ghost" id="clear">清空全部</button>
-    <a class="back" href="/" style="margin-left:auto;align-self:center">← 返回看板</a>
+    <button id="save" data-i18n="kp_save">保存并查询</button>
+    <button class="ghost" id="clear" data-i18n="kp_clear">清空全部</button>
+    <a class="back" href="/" style="margin-left:auto;align-self:center" data-i18n="kp_back">← 返回看板</a>
   </div>
   <div class="hint" id="stat"></div>
 </div>
 <div class="toast" id="toast"></div>
 
 <script>
+// v1.18：文案表由服务端注入（跟 index.html 同一套），缺键保留页面里的中文。
+let STR = {};
+try { STR = __I18N__; } catch(_) { STR = {}; }
+function hasStr(k){ return !!(STR && STR[k] != null); }
+function T(k, p){
+  let s = hasStr(k) ? STR[k] : k;
+  if (p) for (const key in p) s = String(s).split('{' + key + '}').join(p[key]);
+  return s;
+}
+document.querySelectorAll('[data-i18n]').forEach(el => {
+  const k = el.getAttribute('data-i18n');
+  if (hasStr(k)) el.textContent = T(k);
+});
+document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+  const k = el.getAttribute('data-i18n-ph');
+  if (hasStr(k)) el.setAttribute('placeholder', T(k));
+});
+if (hasStr('kp_title')) document.title = T('kp_title') + ' · AgentDash';
+document.documentElement.lang = hasStr('kp_lang') ? T('kp_lang') : 'zh';
+
 // token 从当前页面地址的 ?k= 或本地存储取；桌面端由 index.html 跳转时带过来
 const Q = new URLSearchParams(location.search);
 const TOKEN = Q.get('k') || sessionStorage.getItem('ad_token') || '';
@@ -127,7 +148,7 @@ async function loadState(){
 }
 function setSt(id, on){
   const el = $(id);
-  el.textContent = on ? '已配置' : '未配置';
+  el.textContent = on ? T('kp_set') : T('kp_unset');
   el.className = 'st ' + (on ? 'on' : 'off');
 }
 
@@ -136,7 +157,7 @@ document.querySelectorAll('[data-eye]').forEach(b => {
     const i = $(b.dataset.eye);
     const show = i.type === 'password';
     i.type = show ? 'text' : 'password';
-    b.textContent = show ? '隐藏' : '显示';
+    b.textContent = show ? T('kp_hide') : T('kp_show');
   });
 });
 
@@ -146,9 +167,9 @@ $('save').addEventListener('click', async () => {
   // 只提交用户真的填了的字段；留空表示"不动已存的"，避免误清
   if (ds) body.api_keys.deepseek = ds;
   if (or) body.api_keys.openrouter = or;
-  if (!ds && !or){ toast('没有填新 key，未做改动'); return; }
+  if (!ds && !or){ toast(T('kp_nothing')); return; }
   $('save').disabled = true;
-  $('stat').textContent = '正在保存并查询…';
+  $('stat').textContent = T('kp_saving');
   try {
     const r = await fetch('/api/config', {
       method: 'POST', headers: Object.assign({'Content-Type': 'application/json'}, HDR),
@@ -163,40 +184,41 @@ $('save').addEventListener('click', async () => {
     for (const [k, label] of [['deepseek', 'DeepSeek'], ['openrouter', 'OpenRouter']]){
       const x = p[k] || {};
       if (!x.configured) continue;
-      if (!x.ok) lines.push(label + '：查询失败（' + (x.error || '未知') + '）');
+      if (!x.ok) lines.push(label + ' · ' + T('kp_query_fail', {e: x.error || T('kp_unknown')}));
       else if (k === 'deepseek'){
         const b = (x.balances || [])[0] || {};
-        lines.push(label + '：余额 ' + (b.total ?? '--') + ' ' + (b.currency || ''));
+        lines.push(label + ' · ' + T('kp_bal', {v: (b.total ?? '--'), c: (b.currency || '')}));
       } else {
-        lines.push(label + '：' + (x.unlimited ? '不限额（已用 $' + x.usage + '）'
-                                              : '剩余 $' + x.remaining));
+        lines.push(label + ' · ' + (x.unlimited
+          ? T('kp_unlimited', {u: x.usage})
+          : T('kp_left', {v: x.remaining})));
       }
     }
     $('stat').innerHTML = lines.map(s => '<span class="' +
-      (s.indexOf('失败') >= 0 ? 'err' : 'ok') + '">' + s + '</span>').join('<br>')
-      || '已保存。';
+      (s.indexOf(T('kp_query_fail', {e: ''})) >= 0 ? 'err' : 'ok') + '">' + s + '</span>').join('<br>')
+      || T('kp_saved');
     $('dsKey').value = ''; $('orKey').value = '';   // 输入框清空，不留明文在页面上
     loadState();
-    toast('已保存');
+    toast(T('kp_saved_toast'));
   } catch(e){
-    $('stat').innerHTML = '<span class="err">保存失败：' + e.message + '</span>';
+    $('stat').innerHTML = '<span class="err">' + T('kp_save_fail', {msg: e.message}) + '</span>';
   } finally {
     $('save').disabled = false;
   }
 });
 
 $('clear').addEventListener('click', async () => {
-  if (!confirm('清空本机保存的两个 API key？清空后额度卡会显示「未配置」。')) return;
+  if (!confirm(T('kp_clear_ask'))) return;
   try {
     const r = await fetch('/api/config', {
       method: 'POST', headers: Object.assign({'Content-Type': 'application/json'}, HDR),
       body: JSON.stringify({api_keys: {deepseek: '', openrouter: ''}})
     });
     if (!r.ok) throw new Error('http ' + r.status);
-    $('stat').textContent = '已清空本机保存的 key。';
+    $('stat').textContent = T('kp_cleared');
     loadState();
-    toast('已清空');
-  } catch(e){ $('stat').innerHTML = '<span class="err">清空失败</span>'; }
+    toast(T('kp_clear_toast'));
+  } catch(e){ $('stat').innerHTML = '<span class="err">' + T('kp_clear_fail') + '</span>'; }
 });
 
 loadState();
