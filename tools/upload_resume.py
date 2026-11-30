@@ -204,6 +204,15 @@ SETS = {
             ("dist/AgentDash-v1.31.aab", "AgentDash-v1.31.aab"),
         ],
     },
+    # v1.32：修 WebView 系统焦点高亮绿边（只重出手机端两件，说明见 LABOR 留言）
+    "v132": {
+        "task": "t_4e9f85fccd38",
+        "manifest": "tools/v132-upload-manifest.json",
+        "files": [
+            ("dist/AgentDash-v1.32.apk", "AgentDash-v1.32.apk"),
+            ("dist/AgentDash-v1.32.aab", "AgentDash-v1.32.aab"),
+        ],
+    },
     "v123": {
         "task": "t_a5c9e9b71bf3",
         "manifest": "tools/v123-upload-manifest.json",
@@ -315,5 +324,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131|v132")
     raise SystemExit(main(sys.argv[1]))
