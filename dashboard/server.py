@@ -339,7 +339,7 @@ def is_lan_ip(s):
 
     客户网络千奇百怪：公司网段、VPN、Tailscale(100.64/10)、link-local、
     虚拟网卡、IPv6 ULA……列白名单一定漏。实测这些地址的 is_global 全是
-    False，只有 8.8.8.8 / 公网 IPv6 是 True，所以反过来判更兼容；
+    False，只有真正的公网地址（公共 DNS 之类）是 True，所以反过来判更兼容；
     8865 本来就是只该在局域网暴露的端口，不新增任何端口。
     """
     try:

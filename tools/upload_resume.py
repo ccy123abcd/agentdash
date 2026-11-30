@@ -213,6 +213,18 @@ SETS = {
             ("dist/AgentDash-v1.32.aab", "AgentDash-v1.32.aab"),
         ],
     },
+    "v133": {
+        "task": "t_4e9f85fccd38",
+        "manifest": "tools/v133-upload-manifest.json",
+        "files": [
+            ("dist/AgentDash-v1.33.apk", "AgentDash-v1.33.apk"),
+            ("dist/AgentDash-v1.33.aab", "AgentDash-v1.33.aab"),
+            ("dist/AgentDash-PC-v1.33.zip", "AgentDash-PC-v1.33.zip"),
+            ("installer/output/AgentDash-Setup-v1.33.exe", "AgentDash-Setup-v1.33.exe"),
+            ("installer/AgentDash-Setup-v1.33.iss", "AgentDash-Setup-v1.33.iss"),
+            ("dist/latest.json", "AgentDash-v1.33-latest.json"),
+        ],
+    },
     "v123": {
         "task": "t_a5c9e9b71bf3",
         "manifest": "tools/v123-upload-manifest.json",
@@ -324,5 +336,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131|v132")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131|v132|v133")
     raise SystemExit(main(sys.argv[1]))

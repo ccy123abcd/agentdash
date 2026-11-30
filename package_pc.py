@@ -13,6 +13,7 @@
 绝不复制进分发包；这里另写一份干净默认配置。
 """
 import datetime
+import fnmatch
 import json
 import os
 import re
@@ -797,7 +798,11 @@ Please read README.txt (English, primary) one level up.
 # 客户拿到的是「干净的 5 天试用」状态，不会继承开发者自己那台机器的激活档。
 # v0.31：`license_state.json.<pid>.<tid>.tmp` 这种写盘残留也必须排掉 ——
 # 它们是进程被强杀时留下的状态副本，里面有完整激活码，之前漏进了 v0.30 包。
-IGNORE = shutil.ignore_patterns(
+# v1.33：模式清单单独拎出来，因为**复制和清理必须用同一份**。
+# `shutil.ignore_patterns` 只在 copytree 时生效，管不了复用的 staging 目录里
+# 上一轮已经躺着的文件（`dirs_exist_ok=True` 不删旧文件），所以 purge_excluded()
+# 要拿同一份清单再走一遍。
+IGNORE_PATTERNS = (
     "__pycache__", "*.pyc", "*.pyo", "*.log", "*.npy", "*.pid",
     "apps.json", "ui-preview.html", "test_launch.py", "selftest.py",
     # v1.33：开发期文档生成器，里面有开发机的目录结构（D:\Desktop\杂\A、E:\Projects\...），
@@ -809,28 +814,31 @@ IGNORE = shutil.ignore_patterns(
     # v1.09：兑换码明文清单只用于生成签名哈希清单，绝不进分发包。
     "voucher_payload.json", "voucher_codes.txt",
 )
+IGNORE = shutil.ignore_patterns(*IGNORE_PATTERNS)
 
 
-def purge_pyc():
-    """v1.33：把 staging 里所有 `__pycache__` / `*.pyc` / `*.pyo` 清干净。
+def purge_excluded():
+    """v1.33：把 staging 里所有命中 `IGNORE_PATTERNS` 的东西清干净。
 
     `IGNORE` 只管「复制时别带过来」，管不了**上一轮构建留在 staging 里的**：
-    `dist/AgentDash-PC` 是复用的暂存目录，早先跑过一次就留下 15 个 pyc，
-    每个 pyc 里都嵌着 `E:\\Projects\\agentdash\\...` 和 `C:\\Users\\<用户名>` 的
-    绝对源码路径 —— v1.32 的 zip 就是这样把用户名送出去的（红线扫描抓到的）。
-    这里按目录走一遍，见到就删，幂等。
+    `dist/AgentDash-PC` 是复用的暂存目录，`dirs_exist_ok=True` 不会删旧文件，
+    早先跑过一次就留下 15 个 pyc（每个都嵌着 `E:\\Projects\\agentdash\\...` 和
+    `C:\\Users\\<用户名>` 的绝对源码路径）和 `make_readme.py`（开发机目录结构）。
+    v1.32 的 zip 就是这样把用户名送出去的，v1.33 第一轮又漏了 make_readme.py ——
+    所以这里不能只清 pyc，必须**按同一份 IGNORE_PATTERNS 全量扫一遍**，幂等。
     """
     removed = []
     for base, dirs, files in os.walk(OUT, topdown=True):
         for d in list(dirs):
-            if d == "__pycache__":
+            if d in IGNORE_PATTERNS:
                 p = os.path.join(base, d)
-                for fn in os.listdir(p):
-                    removed.append(os.path.relpath(os.path.join(p, fn), OUT).replace(os.sep, "/"))
+                for root, _ds, fs in os.walk(p):
+                    for fn in fs:
+                        removed.append(os.path.relpath(os.path.join(root, fn), OUT).replace(os.sep, "/"))
                 shutil.rmtree(p, ignore_errors=True)
                 dirs.remove(d)
         for fn in files:
-            if fn.endswith((".pyc", ".pyo")):
+            if any(fnmatch.fnmatch(fn, pat) for pat in IGNORE_PATTERNS):
                 p = os.path.join(base, fn)
                 removed.append(os.path.relpath(p, OUT).replace(os.sep, "/"))
                 os.remove(p)
@@ -951,13 +959,13 @@ def main():
     if not post:
         print("  - 复制后清理: 无")
 
-    # v1.33：pyc 单独走一遍（sweep_private_files 只管配置/日志/密钥，不管字节码）。
-    # 上一轮 staging 遗留的 pyc 里嵌着开发机的绝对路径，会连用户名一起发出去。
-    pycs = purge_pyc()
-    if pycs:
-        print("  - 字节码清理: %d 个（含 %s）" % (len(pycs), pycs[0]))
+    # v1.33：排除项单独走一遍（sweep_private_files 只管配置/日志/密钥，不管字节码和
+    # 开发脚本）。上一轮 staging 遗留的 pyc 里嵌着开发机的绝对路径，会连用户名一起发出去。
+    stale = purge_excluded()
+    if stale:
+        print("  - 排除项清理: %d 个（含 %s）" % (len(stale), stale[0]))
     else:
-        print("  - 字节码清理: 无")
+        print("  - 排除项清理: 无")
 
     # v1.00：copy_dir 会把源码里的 icons/cache（图标缓存）一起带过来，复制完再清一次；
     # mic/ 不在 copy 列表里，但保险起见同一个函数再跑一遍（幂等）。
