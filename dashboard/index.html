@@ -21,7 +21,9 @@
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:var(--bg);overflow:hidden;
   font-family:-apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
-#app{width:100vw;height:100dvh;background:var(--bg);display:flex;overflow:hidden;color:var(--tx)}
+/* v1.29：本机 WebView 是 Chrome 91，不认 100dvh（Chrome 108+ 才有）。只写 dvh 会让
+   #app 高度整条失效 → 页面只剩内容高度、底部露黑、九宫格被挤。vh 兜底在前，dvh 在后。 */
+#app{width:100vw;height:100vh;height:100dvh;background:var(--bg);display:flex;overflow:hidden;color:var(--tx)}
 
 #rail{width:54px;flex:0 0 54px;background:var(--rail);border-right:1px solid var(--line);
   display:flex;flex-direction:column;align-items:center;padding:8px 0 7px;gap:6px}
@@ -266,7 +268,9 @@ html[data-theme="light"] .qval{color:#111}
 .strip .k{font-size:9px;color:var(--mu)}
 .strip .v{font-size:12.5px;font-weight:500;margin-top:1px}
 
-.apps{flex:1;display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:1fr 1fr;gap:8px;min-height:0}
+/* v1.29：行数不能写死两行 —— 启动器数量由用户在设置页增删（现为 9 个），写死 1fr 1fr
+   时第三行按内容高度走，卡片高度不齐、图标被 overflow 切掉。改成 auto-rows 均分。 */
+.apps{flex:1;display:grid;grid-template-columns:1fr 1fr 1fr;grid-auto-rows:1fr;gap:8px;min-height:0}
 .app{background:var(--card2);border:1px solid #161a20;border-radius:14px;padding:12px 13px;
   display:flex;flex-direction:column;justify-content:center;gap:9px;transition:.12s;
   min-height:0;overflow:hidden;cursor:pointer}
@@ -280,6 +284,13 @@ html[data-theme="light"] .qval{color:#111}
 .app.dead .st,.app.dead .st.run{color:var(--red)}
 .app .web{display:inline-block;font-size:8px;color:#8b949e;background:#12151a;border-radius:3px;
   padding:1px 4px;margin-left:4px;letter-spacing:.5px;vertical-align:1px}
+/* v1.29：横屏可用高度约 383 CSS px。启动器排到 3 行时每张卡只剩 ~95px，
+   38px 图标 + 两行文字会顶到 overflow:hidden 边缘被裁掉（用户报「图标不完整」）。
+   由 JS 按实际行数打 data-dense，只在 3 行以上收紧，6 个启动器时保持原尺寸。 */
+.apps[data-dense="1"] .app{padding:8px 10px;gap:6px;border-radius:12px}
+.apps[data-dense="1"] .app .icoWrap{width:32px;height:32px;border-radius:8px}
+.apps[data-dense="1"] .app .nm{font-size:12px}
+.apps[data-dense="1"] .app .st{font-size:9px;margin-top:1px}
 
 .ticker{flex:0 0 auto;background:var(--card);border-radius:10px;padding:6px 10px;margin-top:8px;
   display:flex;align-items:center;gap:7px;overflow:hidden}
@@ -1577,6 +1588,9 @@ function renderApps(d){
   const apps = d.apps || [];
   const sig = apps.map(a => a.id).join(',');
   if (sig !== appsBuilt){
+    // v1.29：3 列固定，行数随启动器数量变。行数 ≥3 时打 data-dense 收紧卡片，
+    // 否则矮屏上图标会被 overflow:hidden 裁掉（用户报「图标不完整」）。
+    $('apps').setAttribute('data-dense', Math.ceil(apps.length / 3) >= 3 ? '1' : '0');
     $('apps').innerHTML = apps.map(a => {
       const isWeb = a.type === 'url';
       const dead = a.exists === false;

@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.drawable.ColorDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -131,13 +132,17 @@ public class MainActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemUi();
+        // v1.29：横屏沉浸式下，WebView 的布局视口比窗口矮约 10dp（系统手势条区域），
+        // 窗口默认黑底 → 页面底部露出一条黑边，用户报「APP 没占满手机」。
+        // 把窗口底色设成看板背景色 #060709，这条区域与页面融为一体。
+        getWindow().setBackgroundDrawable(new ColorDrawable(0xFF060709));
 
         SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
         String ip = sp.getString(KEY_IP, FALLBACK_IP);
         base = "http://" + ip + ":" + PORT;
 
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0B0F14);
+        web.setBackgroundColor(0xFF060709);   // v1.29：与页面 --bg 一致，加载瞬间不闪色差
         Updater.init(this);   // v1.10：APK 自更新下载的落脚点
 
         WebSettings s = web.getSettings();
