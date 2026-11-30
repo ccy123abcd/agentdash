@@ -40,7 +40,7 @@
       "source": "psutil"
     },
     "ping_ms": {
-      "value": 2.0,
+      "value": 3.0,
       "readable": true,
       "source": "ping <phone client ip from mic_bridge>",
       "host": "10.218.251.113"
@@ -74,7 +74,7 @@
     {
       "item": "链路延迟数值合法",
       "expect": ">=0",
-      "actual": 2.0,
+      "actual": 3.0,
       "pass": true
     },
     {
@@ -110,7 +110,7 @@
     {
       "item": "启动即有链路 ping",
       "expect": "非 null",
-      "actual": 1.0,
+      "actual": 2.0,
       "pass": true
     },
     {

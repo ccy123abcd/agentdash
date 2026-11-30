@@ -1109,24 +1109,39 @@ const LS_KEY = 'agent_dash_token';
 // 显示文本走这里；TTS 播报文本由服务端按 kind 给 speak_text，二者彻底分开。
 let STR = {};
 try { STR = __I18N__; } catch(_) { STR = {}; }
+// v1.17：T() 返回"键名本身"= 文案表里没有这个键。以前会把键名直接写进页面，
+// 用户看到的就是 set_sec_look 这种"乱码"（真实踩过：改了 i18n.py 但没重启服务，
+// 服务端内存里还是旧文案表，页面上的新标题全变成键名）。
+// 现在：键缺失时**保留页面里写好的中文兜底**，只把真缺的键收集到 MISSING_I18N 便于排查。
+const MISSING_I18N = [];
+function hasStr(k){ return !!(STR && STR[k] != null); }
 function T(k, p){
-  let s = (STR && STR[k] != null) ? STR[k] : k;
+  let s = hasStr(k) ? STR[k] : k;
   if (p) for (const key in p) s = String(s).split('{' + key + '}').join(p[key]);
   return s;
 }
 function applyI18n(root){
   const r = root || document;
-  try { document.title = T('app_title'); } catch(_) {}
+  try { if (hasStr('app_title')) document.title = T('app_title'); } catch(_) {}
   r.querySelectorAll('[data-i18n]').forEach(el => {
-    const v = T(el.getAttribute('data-i18n'));
+    const k = el.getAttribute('data-i18n');
+    if (!hasStr(k)) { MISSING_I18N.push(k); return; }   // 缺键：保留原始中文，不写键名
+    const v = T(k);
     if (el.hasAttribute('data-i18n-html')) el.innerHTML = v; else el.textContent = v;
   });
   r.querySelectorAll('[data-i18n-ph]').forEach(el => {
-    el.setAttribute('placeholder', T(el.getAttribute('data-i18n-ph')));
+    const k = el.getAttribute('data-i18n-ph');
+    if (!hasStr(k)) { MISSING_I18N.push(k); return; }
+    el.setAttribute('placeholder', T(k));
   });
   r.querySelectorAll('[data-i18n-title]').forEach(el => {
-    el.setAttribute('title', T(el.getAttribute('data-i18n-title')));
+    const k = el.getAttribute('data-i18n-title');
+    if (!hasStr(k)) { MISSING_I18N.push(k); return; }
+    el.setAttribute('title', T(k));
   });
+  if (MISSING_I18N.length) {
+    console.warn('[i18n] 文案表缺键（已保留页面中文兜底）:', [...new Set(MISSING_I18N)]);
+  }
 }
 // ---- v0.28 / v1.09：授权面板按 UA 区分显示项 -----------------------------
 // 服务端按 User-Agent 注入 __AGENT_DESKTOP__。
