@@ -1,0 +1,44 @@
+[
+  {
+    "name": "AgentDash-AI-Permission-Popup.png",
+    "size": 205021,
+    "sha256": "156a101590691ca2cb01dd83aa00c393c1ffdbcb3aed0b4d481b00d30dc35626",
+    "parts": [],
+    "file_id": "f_5mw15f6615f5"
+  },
+  {
+    "name": "AgentDash-Settings.png",
+    "size": 289728,
+    "sha256": "7ea8149474d6afef9145f36f65a1588542d38f6a2e2f5863ac1961145da33554",
+    "parts": [],
+    "file_id": "f_2w63p1k5g5h4"
+  },
+  {
+    "name": "AgentDash-PC-Specs.png",
+    "size": 254073,
+    "sha256": "a4ee602d32c42a1a102d0fe1ab737428678b2c2c62b268845a95404363a5e9b1",
+    "parts": [],
+    "file_id": "f_1y2d1d56j512"
+  },
+  {
+    "name": "AgentDash-Launch-Buttons.png",
+    "size": 245482,
+    "sha256": "96be05287d2c469edb2e99a972f9fdc9f83c9f9e313bfac7825e25d58671ee7d",
+    "parts": [],
+    "file_id": "f_683c2k101g4c"
+  },
+  {
+    "name": "AgentDash-Media-Control.png",
+    "size": 140434,
+    "sha256": "5d2598055b0e7e3d7c08a552a7540bd81fb02f3038bc43ed7e6004cda578f147",
+    "parts": [],
+    "file_id": "f_5hw2o3k3a4a6"
+  },
+  {
+    "name": "AgentDash-Event-Log.png",
+    "size": 226808,
+    "sha256": "2d583c08d1ae804f87c09e492c021159d46df7a5557487369b2136c754be2444",
+    "parts": [],
+    "file_id": "f_5l3v722j645t"
+  }
+]

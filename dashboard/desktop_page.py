@@ -54,7 +54,7 @@ HTML = Template("""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AgentDash 灵枢 · $title</title>
+<title>$brand · $title</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f5f6f8;color:#1b2027;
@@ -102,7 +102,7 @@ code{background:#eef1f4;padding:2px 6px;border-radius:4px;font-size:12px;
 <div class="wrap">
   <div class="card">
     <span class="sw"><a href="$lang_zh">中文</a><span>|</span><a href="$lang_en">EN</a></span>
-    <h1>AgentDash 灵枢 · $title</h1>
+    <h1>$brand · $title</h1>
     <p class="muted">$sub</p>
     <div class="grid">
       <div class="mc"><p class="ml">$svc_l</p><p class="mv" id="svc">$running</p></div>
@@ -277,7 +277,8 @@ def render(lang="zh", token="", host="", addr=""):
     level_key = {"ok": "desk_os_ok", "warn": "desk_os_warn", "bad": "desk_os_bad"}[os_level]
 
     return HTML.substitute(
-        lang=lang, title=T("desk_title"), sub=T("desk_sub"),
+        lang=lang, brand=("AgentDash" if lang == "en" else "AgentDash 灵枢"),
+        title=T("desk_title"), sub=T("desk_sub"),
         menu_hint=T("desk_menu_hint"), status=T("desk_status"),
         svc_l=T("desk_service"), route_l=T("desk_route"),
         lic_l=T("desk_license"), sys_l=T("desk_system"),

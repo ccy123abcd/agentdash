@@ -1,0 +1,51 @@
+[
+  {
+    "name": "AgentDash-shots-INDEX.md",
+    "size": 2013,
+    "sha256": "be423177069cce68bb115edebfb33e85555406e7e7e840bc97b7b1e47586ae75",
+    "parts": [],
+    "file_id": "f_4o2k643y4a5e"
+  },
+  {
+    "name": "AgentDash-shot-06-pc-keys-en.png",
+    "size": 55450,
+    "sha256": "d18b36bab79131dea81c5865949b6e5b035abcc2a92a43450d1e3c1903c65972",
+    "parts": [],
+    "file_id": "f_2x1z1b6l6rv5"
+  },
+  {
+    "name": "AgentDash-shot-05-pc-keys-zh.png",
+    "size": 59556,
+    "sha256": "5116786aad202c0c71982c10e10df4b07e0d4f535e3dee3e0d141321500ebeb0",
+    "parts": [],
+    "file_id": "f_4z5j2w23y2i3"
+  },
+  {
+    "name": "AgentDash-shot-04-pc-settings-en.png",
+    "size": 106899,
+    "sha256": "7f554157f34fb6b2cd69faf86ce1cbd8f252feaee0237f81fa4e6ff9d328415d",
+    "parts": [],
+    "file_id": "f_294i3y1t3y1r"
+  },
+  {
+    "name": "AgentDash-shot-03-pc-settings-zh.png",
+    "size": 108031,
+    "sha256": "e9ec806a903f02269e80cd07f6aad9afb9a684905e48bf4e6f28bacec5dd0fb6",
+    "parts": [],
+    "file_id": "f_4l3w3a3n6v3q"
+  },
+  {
+    "name": "AgentDash-shot-01-phone-approval-popup.png",
+    "size": 298823,
+    "sha256": "e30893e858d6bbd00129d6237ebfb88143b3278853e5deb00152e6e77be19611",
+    "parts": [],
+    "file_id": "f_5i13c615a18a"
+  },
+  {
+    "name": "AgentDash-shot-02-phone-after-deny.png",
+    "size": 324770,
+    "sha256": "21dc9b6baf2d046b1259396738f9247220a81ba7684940df6f2fe97a19d505fb",
+    "parts": [],
+    "file_id": "f_r6h3r6o3y501"
+  }
+]

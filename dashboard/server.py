@@ -1800,11 +1800,12 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                     loc = q.get("lang", [None])[0] or current_locale()
                     strings = i18n.ui_strings(loc)
                     if not desktop:
-                        # 手机 APK 只保留「已锁定」那行状态提示要用的两个键；
-                        # 购买 / 激活 / 设备码这类文案连字符串表都不下发。
+                        # v1.09（方案 B）手机端保留输码框，所以 lic_* 文案必须下发，
+                        # 否则前端 T() 拿不到译文会直接显示键名（v1.23 实测：
+                        # 设置页出现 lic_state_active / lic_rebind_left / lic_fp）。
+                        # 只挡掉「购买入口」那一句，按钮本身前端按 DESKTOP=false 隐藏。
                         strings = {k: v for k, v in strings.items()
-                                   if not k.startswith("lic_")
-                                   or k in ("lic_gate", "lic_gate_msg")}
+                                   if k != "lic_buy"}
                     data = data.replace(
                         b"__I18N__",
                         json.dumps(strings, ensure_ascii=False).encode("utf-8"))

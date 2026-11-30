@@ -116,6 +116,59 @@ SETS = {
             ("tools/v121-approval-evidence.json", "AgentDash-v1.21-approval-evidence.json"),
         ],
     },
+    # v1.21/v1.22 验收截图（Morty 要的视觉证据）。小件优先，D1 满的时候也尽量先过。
+    "shots": {
+        "task": "t_c5cfb1f481be",
+        "manifest": "tools/shots-upload-manifest.json",
+        "files": [
+            ("dist/screenshots-v1.22/00-INDEX.md", "AgentDash-shots-INDEX.md"),
+            ("dist/screenshots-v1.22/06-pc-keys-en.png", "AgentDash-shot-06-pc-keys-en.png"),
+            ("dist/screenshots-v1.22/05-pc-keys-zh.png", "AgentDash-shot-05-pc-keys-zh.png"),
+            ("dist/screenshots-v1.22/04-pc-settings-en.png", "AgentDash-shot-04-pc-settings-en.png"),
+            ("dist/screenshots-v1.22/03-pc-settings-zh.png", "AgentDash-shot-03-pc-settings-zh.png"),
+            ("dist/screenshots-v1.22/01-phone-approval-popup.png", "AgentDash-shot-01-phone-approval-popup.png"),
+            ("dist/screenshots-v1.22/02-phone-after-deny.png", "AgentDash-shot-02-phone-after-deny.png"),
+        ],
+    },
+    # t_a5c9e9b71bf3：r/hermesagent 推广用手机端英文截图（图 1 摄像头缺，等用户摆机位）
+    "promo": {
+        "task": "t_a5c9e9b71bf3",
+        "manifest": "tools/promo-upload-manifest.json",
+        "files": [
+            ("dist/shots-promo/00-INDEX.md", "AgentDash-promo-INDEX.md"),
+            ("dist/shots-promo/03-phone-launch.png", "AgentDash-promo-3-launch.png"),
+            ("dist/shots-promo/04-phone-media.png", "AgentDash-promo-4-media.png"),
+            ("dist/shots-promo/05-phone-speak.png", "AgentDash-promo-5-speak.png"),
+            ("dist/shots-promo/02-phone-dashboard.png", "AgentDash-promo-2-dashboard.png"),
+            ("dist/shots-promo/06-demo.mp4", "AgentDash-promo-demo.mp4"),
+        ],
+    },
+    "promo2": {
+        "task": "t_a5c9e9b71bf3",
+        "manifest": "tools/promo2-upload-manifest.json",
+        "files": [
+            ("dist/shots-promo-v2/00-INDEX.md", "AgentDash-promo-v2-INDEX.md"),
+            ("dist/shots-promo-v2/02-phone-hardware.png", "AgentDash-promo-v2-2-hardware.png"),
+            ("dist/shots-promo-v2/03-phone-launch.png", "AgentDash-promo-v2-3-launch.png"),
+            ("dist/shots-promo-v2/04-phone-media.png", "AgentDash-promo-v2-4-media.png"),
+            ("dist/shots-promo-v2/05-phone-log.png", "AgentDash-promo-v2-5-speak.png"),
+            ("dist/shots-promo-v2/06-demo.mp4", "AgentDash-promo-v2-demo.mp4"),
+            ("dist/shots-promo-v2/07-ai-permission.png", "AgentDash-promo-v2-7-ai-permission.png"),
+            ("dist/shots-promo-v2/08-settings.png", "AgentDash-promo-v2-8-settings.png"),
+        ],
+    },
+    "promo3": {
+        "task": "t_a5c9e9b71bf3",
+        "manifest": "tools/promo3-upload-manifest.json",
+        "files": [
+            ("dist/shots-promo-v2/07-ai-permission.png", "AgentDash-AI-Permission-Popup.png"),
+            ("dist/shots-promo-v2/08-settings.png", "AgentDash-Settings.png"),
+            ("dist/shots-promo-v2/02-phone-hardware.png", "AgentDash-PC-Specs.png"),
+            ("dist/shots-promo-v2/03-phone-launch.png", "AgentDash-Launch-Buttons.png"),
+            ("dist/shots-promo-v2/04-phone-media.png", "AgentDash-Media-Control.png"),
+            ("dist/shots-promo-v2/05-phone-log.png", "AgentDash-Event-Log.png"),
+        ],
+    },
 }
 
 
@@ -217,5 +270,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2")
     raise SystemExit(main(sys.argv[1]))
