@@ -109,11 +109,19 @@ def save_icon(exe, out, size=256, final=128):
     return True, f"{img.size[0]}x{img.size[1]}"
 
 
+# v1.33：这里原来写死了开发机的用户目录（`C:\Users\<用户名>\AppData\...`）和两个 E: 盘路径，
+# 这个文件随分发包一起发出去 —— 等于把开发机的用户名和安装位置送给了每个用户。
+# 这段只给 main() 这个开发期小工具用（运行时只用 save_icon / hicon_to_image），
+# 改成按环境变量算，别人机器上照样能跑，包里也不再带任何私人路径。
+_LOCAL = os.path.expandvars(r"%LOCALAPPDATA%")
+_ROAM = os.path.expandvars(r"%APPDATA%")
+_PF = os.path.expandvars(r"%ProgramFiles%")
 APPS = {
-    "hermes": r"C:\Users\27826\AppData\Local\hermes\hermes-agent\apps\desktop\release\win-unpacked\Hermes.exe",
-    "obs": r"E:\Testsoftware\obs-studio\bin\64bit\obs64.exe",
-    "zoom": r"C:\Users\27826\AppData\Roaming\Zoom\bin\Zoom.exe",
-    "wechat": r"E:\Weixin\Weixin.exe",
+    "hermes": os.path.join(_LOCAL, "hermes", "hermes-agent", "apps", "desktop",
+                           "release", "win-unpacked", "Hermes.exe"),
+    "obs": os.path.join(_PF, "obs-studio", "bin", "64bit", "obs64.exe"),
+    "zoom": os.path.join(_ROAM, "Zoom", "bin", "Zoom.exe"),
+    "wechat": os.path.join(_PF, "Tencent", "Weixin", "Weixin.exe"),
 }
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")

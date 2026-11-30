@@ -535,3 +535,31 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 - 触屏用户本来不会遇到：本次是 WB 用 `adb input text` 输开机密码时触发的，不是产品缺陷；
   但插了蓝牙键盘就会看到，所以还是关掉。
 - 产物：APK 与 Play AAB **同为 1.32 / 132**，红线扫描零命中；实测同一套键盘解锁流程下绿框不再出现。
+
+## v1.32 → v1.33 · 2026-11-30
+
+### 红线续：分发包里还藏着 25 处开发机信息（打 v1.32 zip 时扫出来的）
+
+- **`dashboard/__pycache__/` 15 个 pyc**：每个都嵌着 `E://Projects//agentdash//...` 和
+  `C://Users//<用户名>`。staging 是复用目录，上一轮遗留的 pyc 没被清掉 —— `IGNORE` 只管
+  「复制时别带过来」，管不了「已经在那儿的」。新增 `purge_pyc()`：复制后按目录走一遍，
+  见到 `__pycache__` / `*.pyc` / `*.pyo` 就删，幂等。
+- **`dashboard/extract_icons.py`**：`APPS` 里写死 `C://Users//<用户名>//AppData//...` 和两个 E: 盘路径。
+  这个文件**不能删**（`icons_dyn` 运行时要 import 它的 `save_icon`），改成
+  `%LOCALAPPDATA%` / `%APPDATA%` / `%ProgramFiles%` 展开。
+- **`dashboard/make_readme.py`**：开发期文档生成器，里面有 `D://Desktop//杂//A`、`E://Projects//agent-dash`；
+  没有任何模块 import 它 → 加进 `IGNORE`，不进包。
+- **注释里的开发机 RNDIS 网段**：`netinfo.py` / `server.py` 的 `10.194.163.x` → 通用示例 `192.168.42.x`
+  （代码本身按网卡实时探测，不依赖这个例子）。
+- **`tools/scan_private.py` 加目录白名单**（`runtime/python/`、`platform-tools/`、`_vendor/`）：
+  这些是 Python 标准库 / 官方二进制里本来就有的示例 IP 和构建机路径，不放行会淹掉真问题。
+  白名单只按目录放行，加项目自己的目录 = 改红线。
+- **`apk/build.py` 不再整个清空 `apk/dist`**：原来每次编译开头都 `rmtree`，把上一版产物一起删掉
+  （v1.29 的 APK 就是这样只剩 zip 里那一份，回滚差点没料）。现在只清中间目录，输出按名覆盖。
+
+### 验收
+
+- `scan_private.py` 扫 `dist/AgentDash-PC-v1.33.zip` + `installer/output/AgentDash-Setup-v1.33.exe`：**零命中**。
+- 包内 `VERSION` = v1.33；包内 `AgentDash.apk` 与 `dist/AgentDash-v1.33.apk` 同一份（sha256 一致）。
+- 出厂 `apps.json`：`token` 空、`folder` 空、`apps` 空。
+- 四个产物同号：APK / AAB / zip / exe 全部 **1.33（versionCode 133）**。

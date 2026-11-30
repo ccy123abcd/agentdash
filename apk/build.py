@@ -139,9 +139,12 @@ def main():
     ap.add_argument("--no-aab", action="store_true",
                     help="Play 版只出 APK（装机自测用），不拼 AAB")
     a = ap.parse_args()
-    for d in (BUILD, DIST):
-        shutil.rmtree(d, ignore_errors=True)
-        os.makedirs(d, exist_ok=True)
+    # v1.33：**不再整个清空 dist**。原来每次编译都 `rmtree(apk/dist)`，把上一版产物一起删掉 ——
+    # 今天 v1.29 的 APK 就是这样只剩 zip 里那一份，回滚差点没料（用户问「你怎么一直删东西」就是这来的）。
+    # 现在只清中间目录，输出文件按名覆盖：旧产物原样留着，随时能回退。
+    shutil.rmtree(BUILD, ignore_errors=True)
+    os.makedirs(BUILD, exist_ok=True)
+    os.makedirs(DIST, exist_ok=True)
 
     # 0. v1.30：按构建变体生成 BuildFlags.java —— 普通版/Play 版唯一的代码差异
     flags = write_build_flags(a.play)

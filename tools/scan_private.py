@@ -42,6 +42,29 @@ RE_PRIVATE_IP = re.compile(
 RE_ANY_IP = re.compile(rb"(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![\d.])")
 RE_SECRET = re.compile(rb"(sk-[A-Za-z0-9]{16,}|api[_-]?key\s*[=:]\s*[\"']?[A-Za-z0-9]{8,})", re.I)
 
+# 这些目录里出现的 IP / 路径**不是我们的信息**，扫了只会淹掉真问题：
+#   · runtime/python/Lib  —— Python 标准库与第三方包自带示例（ipaddress.py、psutil、pip 里的 10.x）
+#   · runtime/python/DLLs、runtime/python/*.exe|dll —— 官方解释器二进制里的构建机路径
+#   · _vendor/            —— 项目自带的第三方（segno 等）
+#   · platform-tools/     —— adb 官方二进制
+# ⚠️ 白名单只按**目录**放行，不按单个文件名 —— 往这里加项目自己的目录 = 改红线。
+SKIP_PREFIX = (
+    "runtime/python/",
+    "platform-tools/",
+    "_vendor/",
+)
+
+
+def _skip(name):
+    n = name.replace("\\", "/")
+    while n.startswith("./"):
+        n = n[2:]
+    # 去掉打包时的顶层目录（AgentDash-vX.YZ/）
+    parts = n.split("/", 1)
+    if len(parts) == 2 and parts[0].startswith("AgentDash"):
+        n = parts[1]
+    return any(n.startswith(p) or ("/" + p) in n for p in SKIP_PREFIX)
+
 
 def local_ips():
     """本机真实 IPv4（socket 探测 + ipconfig 兜底），命中等同于把开发机地址打进包。"""
@@ -89,6 +112,8 @@ def scan(path, ips, token):
     for s in ("E:\\Projects", "D:\\Desktop", "C:\\Users", os.path.expanduser("~")):
         pats.append(("本机路径", s.encode("utf-8", "replace")))
     for name, blob in entries(path):
+        if _skip(name):
+            continue
         for label, pat in pats:
             if pat and pat in blob:
                 bad.append((label, name, pat.decode("utf-8", "replace")))

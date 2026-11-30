@@ -2073,7 +2073,7 @@ def discover_loop():
             data, addr = s.recvfrom(512)
             if not data.strip().upper().startswith(DISCOVER_REQ):
                 continue
-            # USB 网络共享优先：手机自己就是 10.194.163.0/24 的网关，
+            # USB 网络共享优先：手机自己就是 RNDIS 网段的网关（v1.33：注释里的具体网段换通用示例），
             # 只要共享开着就一定连得上，比 WiFi 稳得多。共享没开才退回按路由选。
             ip = netinfo.info()["usb"] or local_ip_for(addr[0])
             if not ip:

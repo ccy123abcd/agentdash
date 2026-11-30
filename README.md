@@ -60,6 +60,8 @@
 
 | v1.32 | 关掉 WebView 的系统焦点高亮框 —— 用键盘/遥控器/adb input 操作时，整个 WebView 外圈会被系统画一圈绿边（用户报「APP 多了个绿色边框」）；`setDefaultFocusHighlightEnabled(false)` | 已提交 + tag；APK 与 Play AAB 同为 **1.32 / 132**、扫描零命中；zip/exe 仍 v1.29 |
 
+| v1.33 | 🚨 分发包红线续：清掉 staging 遗留 pyc（嵌着 `C:\Users\<用户名>`）、`extract_icons.py` 写死的用户目录、`make_readme.py` 里的开发机路径、注释里的 RNDIS 网段；扫描器加目录白名单；`build.py` 不再清空 `apk/dist`（会删掉上一版产物） | 已提交 + tag；四个产物同号 **1.33 / 133**，zip 与 exe 扫描零命中 |
+
 ### v1.13 续开发注意
 
 - **AI 审批**：`dashboard/approval_core.py` 负责调 Worker，`server.py` 三条 `/api/approval/*` 是同源代理（手机不能直连，CORS 只放 `aivaultpro.com`）。只接受 `allow-once/allow-always/deny`，**绝不执行命令**。短信/弹窗都不要加"自动执行"路径。
