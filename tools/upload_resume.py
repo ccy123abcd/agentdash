@@ -183,6 +183,17 @@ SETS = {
             ("installer/output/AgentDash-Setup-v1.29.exe", "AgentDash-Setup-v1.29.exe"),
         ],
     },
+    # v1.30：Play 版交付件（AAB + 改动说明 + 测试记录），都是小件，
+    # D1 满时也基本能过；普通版 APK/zip/exe 不重传（已交付的那批没动）。
+    "play": {
+        "task": "t_4e9f85fccd38",
+        "manifest": "tools/play-upload-manifest.json",
+        "files": [
+            ("dist/AgentDash-v1.29-play-changes.md", "AgentDash-v1.29-play-changes.md"),
+            ("dist/AgentDash-v1.29-play-test-record.md", "AgentDash-v1.29-play-test-record.md"),
+            ("dist/AgentDash-v1.29.aab", "AgentDash-v1.29.aab"),
+        ],
+    },
     "v123": {
         "task": "t_a5c9e9b71bf3",
         "manifest": "tools/v123-upload-manifest.json",
@@ -294,5 +305,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play")
     raise SystemExit(main(sys.argv[1]))
