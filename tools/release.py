@@ -175,7 +175,7 @@ def main():
         print("   ·", f)
 
     if not a.msg:
-        print("\n[只检查，未改动] 加 --msg \"fix(scope): 一句话\" 执行收尾五步。")
+        print("\n[只检查，未改动] 加 --msg \"fix(scope): 一句话\" 执行收尾六步。")
         print("别忘了：改了代码要重打分发包 → runtime/python/python.exe package_pc.py")
         return 0
 
@@ -238,6 +238,15 @@ def main():
     print("  未提交   :", left or "无（运行态文件不计）")
     if left:
         print("  ⚠ 还有真实改动没进这一版，补一个版本或 --amend")
+
+    # 5) v1.33：第 6 步「回写规范」——用户 2026-11-30 原话「规范和规矩也要慢慢更新」。
+    # 规范不能靠记性维护：这一版踩的坑必须在同一个收尾里写进 RELEASE.md，
+    # 否则下个会话的人（包括我自己）还会再踩一次。
+    print("\n第 6 步 · 回写规范（有新坑就必须写，没新坑回一句「本版无新坑」）：")
+    print("  会被发出去的（隐私/红线/包内容）→ RELEASE.md 〇章")
+    print("  做事方式上的（恢复运行态/虚报/乱删）→ RELEASE.md 〇·二章")
+    print("  具体实现细节（坐标/参数/兼容性）  → 记忆 MEMORY-details.md + README「续开发注意」")
+    print("  写完在 RELEASE.md「规范变更记录」追加一行（日期/加了什么/起因）")
     return 0
 
 
