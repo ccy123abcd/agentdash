@@ -8,10 +8,10 @@
   },
   {
     "name": "AgentDash-Settings.png",
-    "size": 289728,
-    "sha256": "7ea8149474d6afef9145f36f65a1588542d38f6a2e2f5863ac1961145da33554",
+    "size": 304916,
+    "sha256": "bd29371d1293be2cade0571b4aca515e54a739afde7c9eed5a2a3ab0cc498990",
     "parts": [],
-    "file_id": "f_2w63p1k5g5h4"
+    "file_id": "f_c04f1u6e2tn3"
   },
   {
     "name": "AgentDash-PC-Specs.png",
@@ -40,5 +40,12 @@
     "sha256": "2d583c08d1ae804f87c09e492c021159d46df7a5557487369b2136c754be2444",
     "parts": [],
     "file_id": "f_5l3v722j645t"
+  },
+  {
+    "name": "AgentDash-Pro-License.png",
+    "size": 100860,
+    "sha256": "babb47057d658635daa6ec3881bea23a13d927e9c3bde831e420f0979a55a3ea",
+    "parts": [],
+    "file_id": "f_1064374p2415"
   }
 ]

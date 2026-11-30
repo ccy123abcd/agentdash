@@ -167,6 +167,17 @@ SETS = {
             ("dist/shots-promo-v2/03-phone-launch.png", "AgentDash-Launch-Buttons.png"),
             ("dist/shots-promo-v2/04-phone-media.png", "AgentDash-Media-Control.png"),
             ("dist/shots-promo-v2/05-phone-log.png", "AgentDash-Event-Log.png"),
+            ("dist/shots-promo-v2/09-pro-license.png", "AgentDash-Pro-License.png"),
+        ],
+    },
+    "v123": {
+        "task": "t_a5c9e9b71bf3",
+        "manifest": "tools/v123-upload-manifest.json",
+        "files": [
+            ("dist/latest.json", "AgentDash-v1.23-latest.json"),
+            ("installer/AgentDash-Setup-v1.23.iss", "AgentDash-Setup-v1.23.iss"),
+            ("dist/AgentDash-PC-v1.23.zip", "AgentDash-PC-v1.23.zip"),
+            ("installer/output/AgentDash-Setup-v1.23.exe", "AgentDash-Setup-v1.23.exe"),
         ],
     },
 }
@@ -270,5 +281,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123")
     raise SystemExit(main(sys.argv[1]))
