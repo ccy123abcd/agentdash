@@ -194,6 +194,16 @@ SETS = {
             ("dist/AgentDash-v1.29.aab", "AgentDash-v1.29.aab"),
         ],
     },
+    # v1.31：红线清理版（手机端两件 + 补丁说明）。v1.29 那两个包带着开发机内网地址，已作废。
+    "v131": {
+        "task": "t_4e9f85fccd38",
+        "manifest": "tools/v131-upload-manifest.json",
+        "files": [
+            ("dist/AgentDash-v1.31-patch-note.md", "AgentDash-v1.31-patch-note.md"),
+            ("dist/AgentDash-v1.31.apk", "AgentDash-v1.31.apk"),
+            ("dist/AgentDash-v1.31.aab", "AgentDash-v1.31.aab"),
+        ],
+    },
     "v123": {
         "task": "t_a5c9e9b71bf3",
         "manifest": "tools/v123-upload-manifest.json",
@@ -305,5 +315,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131")
     raise SystemExit(main(sys.argv[1]))
