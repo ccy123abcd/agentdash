@@ -54,6 +54,7 @@
 | v1.27 | fix(release): 自动同步 README 版本表（用户要求版本文档不偷懒）；补 v1.25/v1.26 行 | 已提交 + tag；详见 CHANGELOG |
 | v1.28 | docs(release): 权威发版文档去掉已废止的 F 后缀写法；写明 README 版本表与续开发注意必须同步 | 已提交 + tag；详见 CHANGELOG |
 | v1.29 | fix(phone): Chrome91 不支持 100dvh 导致页面只有内容高、底部露黑；九宫格写死两行把 9 个图标挤到裁切；窗口底色对齐看板背景；APK 1.29 | 已提交 + tag；详见 CHANGELOG |
+| v1.30 | chore(release): 归档 v1.29 安装器 .iss；CHANGELOG 补两个手机端 bug 的根因与验收；README 记 WebView Chrome91 兼容基线 | 已提交 + tag；详见 CHANGELOG |
 
 ### v1.13 续开发注意
 
@@ -95,13 +96,26 @@
 - **LABOR 大附件用 `tools/upload_resume.py v123`**（8 MB 分片续传，`v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123`）：`D1_ERROR: Exceeded maximum DB size` 表示平台库满，小文件可能仍可传；平台**没有删除接口**（`DELETE /api/files/<id>` 返回 404），清空间只能找 Morty。下结论前先做梯度探测，别凭一次 500 就说配额墙。
 - **待办（用户 2026-11-30 拍板延后到下个版本）**：`watchdog.py --loop` 会静默死亡且无人拉起，手机重启后 RNDIS 不会自动开、麦克风静默断。方案与验收标准见项目记忆 `MEMORY-details.md` 的 **C 补**章节（托盘启动段加 `ensure_watchdog()`）。
 
+### v1.29 续开发注意（手机端 CSS 的兼容基线是 Chrome 91）
+
+- ⚠️ **不要用 `dvh` / `svh` / `lvh`，也不要 `:has()`**：ROOT 后这台 Pixel 3 XL 的系统 WebView
+  是出厂 **Chrome 91.0.4472.114**（`dumpsys webviewupdate` 可查），`dvh` 要 108+、`:has()` 要 105+。
+  写成 `height:100dvh` 会**整条声明失效**，`#app` 没有高度 → 页面只按内容撑开、底部露黑。
+  需要满屏就写 `height:100vh; height:100dvh;` 双份，老的走 vh。
+- **启动器网格的行数不能写死**：`.apps` 用 `grid-auto-rows:1fr`，行数随启动器数量均分；
+  3 行以上由 JS 打 `data-dense` 收紧卡片（图标 38→32px），否则矮屏上 `overflow:hidden` 会裁掉图标。
+- **APK 与 PC 版本号对齐**：改 Java 要同步 `apk/AndroidManifest.xml` 的 `versionCode`/`versionName`
+  （1.29 → 129），再 `runtime/python/python.exe apk/build.py`，装完必须 `am start` 拉起。
+- **全新安装验证姿势**：`adb uninstall` → `adb install` → 首启会自动发现电脑并弹麦克风授权；
+  卸载会清掉 `apps.json`/`license_state.json`，所以重装后是干净状态。
+
 ### 续开发必须先读
 
 1. **开会话先看 LABOR**：`python ~/.workbuddy-ai/tools/labor.py tasks`。铁律在用户级 `MEMORY.md`，手册 `~/.workbuddy-ai/workbench.md`。
 2. **动手机端前**：读 `README.md` 的常亮/唤醒锁约定、`apk/src/com/zombieold/agentdash/MainActivity.java` 头注释。常亮 + 前台服务 + WakeLock 是设计特性，不是耗电 bug。
 3. **动授权/兑换前**：`dashboard/license_core.py`、`dashboard/voucher_core.py`、`tools/voucher_tool.py`。红线：私钥永不进包/仓库/附件；包内只有码哈希清单 + 公钥。
 4. **动协议/自更新前**：`dashboard/server.py` 的 `PROTOCOL_VERSION` / `_protocol_reject()` / `/api/apk/*`，以及 APK 的 `Updater.java`、`AgentFileProvider.java`、`MicService.java`。
-5. **发版收尾**：`runtime/python/python.exe tools/release.py --msg "..."`（版本 +0.01 → CHANGELOG → commit → tag → push），再 `package_pc.py`；安装器脚本按版号从最新的 `installer/AgentDash-Setup-v1.23.iss` 复制，exe 用 `ISCC.exe` 编译。顺序固定：**先 tag，再打包**（`detect_version()` 从 git tag 读版本）。**没 tag 不算做完。**
+5. **发版收尾**：`runtime/python/python.exe tools/release.py --msg "..."`（版本 +0.01 → CHANGELOG → commit → tag → push），再 `package_pc.py`；安装器脚本按版号从最新的 `installer/AgentDash-Setup-v1.29.iss` 复制，exe 用 `ISCC.exe` 编译。顺序固定：**先 tag，再打包**（`detect_version()` 从 git tag 读版本）。**没 tag 不算做完。**
 
 ### 已知边界与坑
 

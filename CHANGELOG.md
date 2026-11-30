@@ -406,3 +406,36 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 ## v1.28 → v1.29 · 2026-11-30
 
 - fix(phone): Chrome91 不支持 100dvh 导致页面只有内容高、底部露黑；九宫格写死两行把 9 个图标挤到裁切；窗口底色对齐看板背景；APK 1.29
+
+### 用户报的两个现象与根因
+
+1. **「整个 APP 没占满手机，底下还有一部分空白」**
+   - 根因：`#app{height:100dvh}`。`dvh` 要 Chrome 108+，本机 ROOT 后系统 WebView 回到出厂
+     **91.0.4472.114**，这条声明整条失效 → `#app` 没有高度，只按内容撑开（实测 1268px），
+     窗口 1440px，底部露 **172px 纯黑**。
+   - 修法：`height:100vh; height:100dvh;` 双写，老 WebView 走 vh。修后页面铺到 1403px，
+     只剩约 37px 的系统手势条区域（系统绘制，非页面留白）。
+2. **「快捷启动图标不完整」**
+   - 根因：`.apps{grid-template-rows:1fr 1fr}` 写死两行。启动器由用户在设置页增删，现在是
+     **9 个**（3 行），第三行按内容高度走 → 卡片高度不齐，矮的那行 `overflow:hidden` 把图标裁掉。
+   - 修法：改 `grid-auto-rows:1fr`（行数随数量均分）；再由 JS 按 `ceil(n/3)>=3` 打
+     `data-dense`，只在 3 行以上把图标收到 32px、内边距收紧 —— 6 个启动器时保持原尺寸。
+3. APK：`MainActivity` 窗口底色与 WebView 底色统一成 `#060709`（原来 #0B0F14 与页面 --bg 不一致，
+   加载瞬间有色差）；版本 1.16 → **1.29**（versionCode 129）。
+
+### 验收（真机 Pixel 3 XL）
+
+- 全新安装 APK 1.29（先 uninstall 再 install）：首启自动发现并连上电脑，看板有实时数据；
+  麦克风授权后 frames 持续增长（3699 → 后续），`client=192.168.254.49`（USB RNDIS）。
+- 启动页 9 个图标完整、三行等高、无文字截断；底部黑边从 172px 降到 37px（系统手势条）。
+- PC 侧：`package_pc.py` 出 47.1 MB 干净包（隐私审计通过）；Inno Setup 编译
+  `AgentDash-Setup-v1.29.exe` 32.8 MB，静默安装到临时目录 → 132.2 MB / 3110 文件、
+  出厂 `apps.json` 无 token、无 license/device 档；静默卸载后目录与开始菜单项均清空。
+- **手动激活码全链路实测**：移走 `license_state.json` → 状态 `expired`（试用锚点仍在，符合
+  防重置设计）→ `sign_license.py --fp E965…` 签 AD3 码 → `POST /api/license/activate`
+  返回 `activated` + 四项权益 → `license_core.allowed()` 四项全 True → 恢复原授权档
+  （cid 658B42CA2A7C），麦克风 20 秒后自动重连。
+
+## v1.29 → v1.30 · 2026-11-30
+
+- chore(release): 归档 v1.29 安装器 .iss；CHANGELOG 补两个手机端 bug 的根因与验收；README 记 WebView Chrome91 兼容基线
