@@ -858,6 +858,24 @@ def sweep_staging():
     # autoinstall*.json / setup_hint.json 全都不匹配 .log/.pid 后缀，被原样
     # 带进了交付包 —— usage.jsonl 里含启动记录与请求路径，绝不能外发。
     removed.extend(purge_runtime_dirs())
+    removed.extend(sweep_private_files())
+    for rel in removed:
+        print("  - staging 残留:", rel)
+    if not removed:
+        print("  - staging 残留: 无")
+    return removed
+
+
+def sweep_private_files(quiet=True):
+    """v1.19：按文件名清 staging 里的运行态 / 私有配置文件。
+
+    ⚠️ **顺序很关键**：这个函数必须在 `copy_dir()` **之后**再跑一次。
+    原来只在 copy 之前跑，而 copy 会把源码 `dashboard/` 里的同名文件重新
+    复制过来 —— 也就是说源码目录里存在什么，包里就一定有什么，之前那道
+    清理对「源码里本来就有的文件」完全无效（`apps.json.bak-v115-2244`
+    就是这样漏出去的：它在源码 dashboard/ 里，每次复制都会带进 staging）。
+    """
+    removed = []
     for base, _dirs, files in os.walk(OUT):
         for fn in files:
             low = fn.lower()
@@ -877,10 +895,9 @@ def sweep_staging():
                 p = os.path.join(base, fn)
                 os.remove(p)
                 removed.append(os.path.relpath(p, OUT).replace(os.sep, "/"))
-    for rel in removed:
-        print("  - staging 残留:", rel)
-    if not removed:
-        print("  - staging 残留: 无")
+    if not quiet:
+        for rel in removed:
+            print("  - 复制后清理:", rel)
     return removed
 
 
@@ -897,6 +914,13 @@ def main():
     copy_dir("runtime/python")
     copy_dir("platform-tools")
     copy_dir("zoomcam")
+
+    # v1.19：**复制完必须再清一次**。sweep_staging() 在 copy 之前跑，只能清掉
+    # 上一轮构建的残留；源码 dashboard/ 里本来就有的私有配置（apps.json.bak-*）
+    # 会被 copy_dir 重新带回来。这一步才是真正决定「包里有没有」的那道闸。
+    post = sweep_private_files(quiet=False)
+    if not post:
+        print("  - 复制后清理: 无")
 
     # v1.00：copy_dir 会把源码里的 icons/cache（图标缓存）一起带过来，复制完再清一次；
     # mic/ 不在 copy 列表里，但保险起见同一个函数再跑一遍（幂等）。
