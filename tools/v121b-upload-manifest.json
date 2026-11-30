@@ -1,0 +1,30 @@
+[
+  {
+    "name": "AgentDash-v1.21-handoff.md",
+    "size": 2922,
+    "sha256": "3f2b2a8ac88e84117c14bce454405b2ce6fe56f19b976caa72fe32c15a10844f",
+    "parts": [],
+    "file_id": "f_5o4o3b3g6g5a"
+  },
+  {
+    "name": "AgentDash-v1.21-test-record.json",
+    "size": 2530,
+    "sha256": "92c9245eb2bc558cedb77f0fa82f092d2dbde9068a749407aab66630bef2b712",
+    "parts": [],
+    "file_id": "f_1n2n3v472714"
+  },
+  {
+    "name": "AgentDash-v1.21-CHANGELOG.txt",
+    "size": 12090,
+    "sha256": "851494172cb5c3c25e105fdc7b8bec833bb30da336b98f3e64bc2c3840883d28",
+    "parts": [],
+    "file_id": "f_3sb5s2z2f176"
+  },
+  {
+    "name": "AgentDash-v1.21-approval-evidence.json",
+    "size": 3245,
+    "sha256": "f67eb0b5d792362adb8afc13b1c239365c2a07bbe216e28e2d491e055bcf00da",
+    "parts": [],
+    "file_id": "f_153u5w3d3w5q"
+  }
+]

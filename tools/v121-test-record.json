@@ -1,0 +1,87 @@
+{
+  "version": "v1.21",
+  "collected_at": 1796015721,
+  "collected_at_iso": "2026-11-29 21:15:21",
+  "repo": {
+    "path": "E:\\Projects\\agentdash",
+    "head": "9620d1a [v1.21] fix(approval): 手机端审批队列按 id 去重 + 按服务端状态剪枝（已决的会被重新弹出、队列堆重复项，点了只 409 卡死）；新增 test_v121",
+    "tag": "v1.21",
+    "version_file": "1.18"
+  },
+  "suites": [
+    {
+      "name": "test_v112",
+      "passed": 39,
+      "failed": 0
+    },
+    {
+      "name": "test_v113_hw",
+      "passed": 37,
+      "failed": 0
+    },
+    {
+      "name": "test_v113_approval",
+      "passed": 39,
+      "failed": 0
+    },
+    {
+      "name": "test_v113_quota",
+      "passed": 44,
+      "failed": 0
+    },
+    {
+      "name": "test_v116",
+      "passed": 43,
+      "failed": 0
+    },
+    {
+      "name": "test_v117",
+      "passed": 15,
+      "failed": 0
+    },
+    {
+      "name": "test_v118",
+      "passed": 18,
+      "failed": 0
+    },
+    {
+      "name": "test_v121",
+      "passed": 19,
+      "failed": 0
+    }
+  ],
+  "total_checks": 254,
+  "runtime": {
+    "endpoints": {
+      "/": 200,
+      "/keys": 200,
+      "/api/stats": 200,
+      "/api/mic/status": 200,
+      "/api/cam/status": 200,
+      "/api/quota": 200
+    },
+    "mic_on": true,
+    "mic_frames": 357314,
+    "note": "8865 为当前运行实例；mic 帧数在增长说明手机 MicService 正常推流"
+  },
+  "package": {
+    "file": "E:\\Projects\\agentdash\\dist\\AgentDash-PC-v1.21.zip",
+    "size": 49415110,
+    "sha256": "dbd10c174c4709d3460db9cf13b8519687ceca6fecd7c9997f586b5bc82b447e",
+    "audit": "无 apps.json 备份变体；包内 apps.json token 空 / folder 空 / apps 0 / api_keys 空；全包原始字节搜真实 token 与私人路径零命中"
+  },
+  "apk": {
+    "file": "apk/dist/agent-dash.apk",
+    "size": 57830,
+    "versionCode": 116,
+    "versionName": "1.16",
+    "minSdk": 24,
+    "targetSdk": 34,
+    "note": "纯 WebView 壳；v1.17~v1.21 未改 Java，沿用 1.16"
+  },
+  "known_gaps": [
+    "崩溃修复（hosts 并发）的真实触发场景未验：需等电脑自然睡眠→唤醒，看进程是否不重启、/api/mic/status 是否自愈、dumpsys dropbox 有无新 ArrayIndexOutOfBounds",
+    "AgentDash-Setup-v1.21.exe 上传可能仍被 503 Error 1102 挡住（平台侧），Morty 已定不作为关单条件",
+    "latest.json 的 download_url 仍为空，等 Morty 托管"
+  ]
+}

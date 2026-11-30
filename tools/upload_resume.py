@@ -94,6 +94,28 @@ SETS = {
             ("tools/v120-approval-evidence.json", "AgentDash-v1.20-approval-evidence.json"),
         ],
     },
+    # v1.21：审批弹窗去重/剪枝（真机取证时抓到）。包、安装器、文档全部按 1.21 重出。
+    "v121": {
+        "task": "t_c5cfb1f481be",
+        "manifest": "tools/v121-upload-manifest.json",
+        "files": [
+            ("dist/latest.json", "AgentDash-v1.21-latest.json"),
+            ("apk/dist/agent-dash.apk", "AgentDash-v1.16.apk"),
+            ("installer/AgentDash-Setup-v1.21.iss", "AgentDash-Setup-v1.21.iss"),
+            ("dist/AgentDash-PC-v1.21.zip", "AgentDash-PC-v1.21.zip"),
+            ("installer/output/AgentDash-Setup-v1.21.exe", "AgentDash-Setup-v1.21.exe"),
+        ],
+    },
+    "v121b": {
+        "task": "t_c5cfb1f481be",
+        "manifest": "tools/v121b-upload-manifest.json",
+        "files": [
+            ("tools/v121-handoff.md", "AgentDash-v1.21-handoff.md"),
+            ("tools/v121-test-record.json", "AgentDash-v1.21-test-record.json"),
+            ("dist/AgentDash-v1.21-CHANGELOG.txt", "AgentDash-v1.21-CHANGELOG.txt"),
+            ("tools/v121-approval-evidence.json", "AgentDash-v1.21-approval-evidence.json"),
+        ],
+    },
 }
 
 

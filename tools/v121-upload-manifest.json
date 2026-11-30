@@ -1,0 +1,66 @@
+[
+  {
+    "name": "AgentDash-v1.21-latest.json",
+    "size": 378,
+    "sha256": "7469f1e7988d8da25cb7095cede3b21287640c23c2646493ed13430e841499a0",
+    "parts": [],
+    "file_id": "f_cv62253k1r96"
+  },
+  {
+    "name": "AgentDash-v1.16.apk",
+    "size": 57830,
+    "sha256": "c0db18b692a83674f93b7ccd747a64fb135b8d565294c7a3ef356d80cc1dacec",
+    "parts": [],
+    "file_id": "f_5v3c3lz2z1g5"
+  },
+  {
+    "name": "AgentDash-Setup-v1.21.iss",
+    "size": 5220,
+    "sha256": "d5aebbc7e70dd33956420c3783f5c902d88a00820e5a9024313230cee863ba98",
+    "parts": [],
+    "file_id": "f_6q1cpa3d2nce"
+  },
+  {
+    "name": "AgentDash-PC-v1.21.zip",
+    "size": 49415110,
+    "sha256": "dbd10c174c4709d3460db9cf13b8519687ceca6fecd7c9997f586b5bc82b447e",
+    "parts": [
+      {
+        "name": "AgentDash-PC-v1.21.zip.part00",
+        "size": 8388608,
+        "file_id": "f_1334e69r1674",
+        "md5": "6c5c09d6167109e29205f4f7e1ec4b3f",
+        "sha256": "2975a0a2ad7b0720f5cd92dcb3cc633bebfc79480758daa70580fd4bd420eb38"
+      },
+      {
+        "name": "AgentDash-PC-v1.21.zip.part01",
+        "size": 8388608,
+        "file_id": "f_2p3j174da4f5",
+        "md5": "f73e88fe513e8730215fc1e49614bd1b",
+        "sha256": "a08ee0e49b285f15bad8d5f518c1b41c47a636990e58b86e1fb7833ad60a95e2"
+      },
+      {
+        "name": "AgentDash-PC-v1.21.zip.part02",
+        "size": 8388608,
+        "file_id": "f_n4s163e4b5e5",
+        "md5": "f88cbd58bbcd0d73a5f702d3da43b080",
+        "sha256": "b4451c19a52c4a724e819ad300b105fedb2c19f14f557b86d58c38767d590f7f"
+      },
+      {
+        "name": "AgentDash-PC-v1.21.zip.part03",
+        "size": 8388608,
+        "file_id": "f_5tm4ot2n5q3z",
+        "md5": "bf5b1fa5be080f8ba9c61c3bdc024381",
+        "sha256": "75a768102660799b729758ed66e5fb36b2296e5f119051fe1a360196a5c7e869"
+      },
+      {
+        "name": "AgentDash-PC-v1.21.zip.part04",
+        "size": 8388608,
+        "file_id": "f_5c62234q6a21",
+        "md5": "f1d5254a7721ad0c075507634dcf3b87",
+        "sha256": "63aa0063470374c3655a57caf4bebb821cd19c75bc72db70b22eb3d15d014d0d"
+      }
+    ],
+    "failed": "AgentDash-PC-v1.21.zip.part05"
+  }
+]

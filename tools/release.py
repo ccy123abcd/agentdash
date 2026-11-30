@@ -124,6 +124,24 @@ def main():
         if "CHANGELOG.md" not in real:
             real.append("CHANGELOG.md")
 
+    # 1.5) v1.22：写包根 VERSION —— 这里原来**漏了**，导致连发 v1.19/v1.20/v1.21 三版，
+    # VERSION 还停在 1.18。`desktop_page.package_version()` 就是读这个文件，
+    # 所以自用版跑仓库时设置页「版本」一直显示旧号（截图取证时当场撞见）。
+    # 版本单一信源必须跟 tag 同步：包内 VERSION 由 package_pc.py 从 tag 写，
+    # 仓库里的 VERSION 就由这里写，两边同一个来源。
+    vp = os.path.join(ROOT, "VERSION")
+    try:
+        old_v = open(vp, encoding="utf-8").read().strip()
+    except OSError:
+        old_v = ""
+    want = ver.lstrip("v")
+    if old_v != want:
+        with open(vp, "w", encoding="utf-8", newline="") as f:
+            f.write(want)
+        print("VERSION 写入:", (old_v or "(空)"), "->", want)
+        if "VERSION" not in real:
+            real.append("VERSION")
+
     # 2) 只提交真实改动，运行态一律跳过
     git("add", "--", *real)
     git("commit", "-m", "[%s] %s" % (ver, a.msg))
