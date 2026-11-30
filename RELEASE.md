@@ -14,12 +14,16 @@
 
 ## 一、两条铁律
 
-1. **每次改动都要打标签**：版本号 +0.01 → CHANGELOG 加节 → commit `[vX.YZ]` →
-   `git tag -a vX.YZ` → push。**没打 tag 不算做完**；
-   tag 必须指向包含该改动的最后一个提交（打完又补提交就 `git tag -f` 移动）。
-   **版本文档同步（v1.27 起硬性要求）**：`VERSION` / `CHANGELOG.md` / `README.md` 进度表必须同时跟上。
-   进度表已由 `tools/release.py` 的 `sync_readme_version()` 自动追加；但**新的坑要人工补 README 的
-   「续开发注意」小节**，纯工具/文档版不重打包时要在状态列写明对外包版本差一位的原因。
+1. **软件主体改动才升版本**（2026-11-30 用户拍板：「软件主体有小改动就 +0.01，其它文件打包发布时统一」）：
+   - 改了**运行代码**（`dashboard/`、`apk/`、`zoomcam/`）→ 版本 +0.01 → CHANGELOG 加节 →
+     commit `[vX.YZ]` → `git tag -a vX.YZ` → push。**没打 tag 不算做完**；
+     tag 必须指向包含该改动的最后一个提交（打完又补提交就 `git tag -f` 移动）。
+   - **纯文档/纯工具**（README、CHANGELOG、`installer/*.iss`、`tools/*`）→ 用
+     `tools/release.py --msg "..." --docs`：只提交并推送，**不升版本、不打 tag**。
+     这些改动随下一个代码版本一起进包。
+   - 这样版本号只有一条线：**仓库 tag = 对外包版本**，不会再出现「仓库 v1.32 / 对外包 v1.29」并存。
+   **版本文档同步**：升版本时 `VERSION` / `CHANGELOG.md` / `README.md` 进度表必须同时跟上
+   （进度表由 `sync_readme_version()` 自动追加）；**新的坑要人工补 README 的「续开发注意」小节**。
 2. **（v0.52 起废止）自用版与产品版互不覆盖**：两个仓库各有独立的 `backup` 裸仓库，
    只从自用版**复制**源码到产品版，绝不反向写回自用版 `E:/Projects/agent-dashboard`。
    → 自用版已退役，现在只有 `E:/Projects/agentdash` 一个仓库；本条只作历史记录保留。
@@ -30,8 +34,11 @@
 # 1) 改代码（端口用 8865/8866/8868/8869，不要写回 876x）
 # 2) CHANGELOG.md 追加一节：
 #    ## v上一版 → v本版 · YYYY-MM-DD（改了什么 / 怎么验收 / 怎么回退）
-# 3) 一条命令完成提交+打 tag+推送：
+# 3) 改了运行代码：一条命令完成提交+打 tag+推送：
 runtime/python/python.exe tools/release.py --msg "fix(scope): 一句话"
+
+#    只改文档/工具（不升版本、不打 tag）：
+runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 ```
 
 - 裸仓库：`E:/Projects/_backup/agentdash.git`（remote 名 `backup`），**禁止推公网**。

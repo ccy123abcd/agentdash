@@ -117,7 +117,7 @@
 2. **动手机端前**：读 `README.md` 的常亮/唤醒锁约定、`apk/src/com/zombieold/agentdash/MainActivity.java` 头注释。常亮 + 前台服务 + WakeLock 是设计特性，不是耗电 bug。
 3. **动授权/兑换前**：`dashboard/license_core.py`、`dashboard/voucher_core.py`、`tools/voucher_tool.py`。红线：私钥永不进包/仓库/附件；包内只有码哈希清单 + 公钥。
 4. **动协议/自更新前**：`dashboard/server.py` 的 `PROTOCOL_VERSION` / `_protocol_reject()` / `/api/apk/*`，以及 APK 的 `Updater.java`、`AgentFileProvider.java`、`MicService.java`。
-5. **发版收尾**：`runtime/python/python.exe tools/release.py --msg "..."`（版本 +0.01 → CHANGELOG → commit → tag → push），再 `package_pc.py`；安装器脚本按版号从最新的 `installer/AgentDash-Setup-v1.29.iss` 复制，exe 用 `ISCC.exe` 编译。顺序固定：**先 tag，再打包**（`detect_version()` 从 git tag 读版本）。**没 tag 不算做完。**
+5. **发版收尾**：`runtime/python/python.exe tools/release.py --msg "..."`（版本 +0.01 → CHANGELOG → commit → tag → push），再 `package_pc.py`；**只改文档/工具时加 `--docs`**（只提交推送，不升版本不打 tag，随下一个代码版本进包 —— 版本号只跟软件主体走）；安装器脚本按版号从最新的 `installer/AgentDash-Setup-v1.29.iss` 复制，exe 用 `ISCC.exe` 编译。顺序固定：**先 tag，再打包**（`detect_version()` 从 git tag 读版本）。**没 tag 不算做完。**
 
 ### 已知边界与坑
 

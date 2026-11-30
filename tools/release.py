@@ -113,6 +113,34 @@ def sync_readme_version(ver, msg, real):
         real.append("README.md")
 
 
+def commit_docs(msg, no_push):
+    """纯文档/工具改动：只提交 + 推送，不升版本、不打 tag。
+
+    v1.33 用户拍板：「软件主体有小改动就 +0.01，其它文件打包发布时统一」。
+    文档/工具的改动随下一个代码版本一起进包，避免出现「仓库 v1.32 / 对外包 v1.29」
+    这种两个数字并存、用户不知道以哪个为准的情况。
+    """
+    if not msg:
+        sys.exit("--docs 需要配合 --msg 说明改了什么")
+    files = dirty_files()
+    real = [f for f in files if f not in RUNTIME]
+    if not real:
+        sys.exit("没有可提交的改动，别造空提交")
+    print("模式     : docs（不升版本、不打 tag）")
+    print("待提交   :", len(real), "个文件")
+    for f in real:
+        print("   ·", f)
+    git("add", "--", *real)
+    git("commit", "-m", msg)
+    print("已提交 :", git("log", "--oneline", "-1"))
+    if not no_push:
+        git("push", "backup", "main")
+        print("已推裸仓库 backup（未打 tag）")
+    left = [f for f in dirty_files() if f not in RUNTIME]
+    print("未提交 :", left or "无（运行态文件不计）")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--msg", help="这次改动的描述（会拼成 [vX.YZ] <msg>）")
@@ -120,7 +148,15 @@ def main():
     # v0.52：合并成单线时要从 v0.49F 直接跳到 v0.52（避开自用线已用过的 v0.50/v0.51），
     # 自动 +0.01 推不出来，所以给一个显式覆盖；平时不用传。
     ap.add_argument("--version", help="显式指定版本号（如 v0.52），不给则按上一 tag +0.01")
+    # v1.33：用户拍板「软件主体有小改动就 +0.01，其它文件打包发布时统一」。
+    # 纯文档/纯工具改动不该占版本号（否则仓库 v1.32 / 对外包 v1.29 会长期对不上），
+    # 用 --docs 只提交、不升版本、不打 tag；这些改动随下一个代码版本一起进包。
+    ap.add_argument("--docs", action="store_true",
+                    help="纯文档/工具改动：只提交并推送，不 +0.01、不打 tag")
     a = ap.parse_args()
+
+    if a.docs:
+        return commit_docs(a.msg, a.no_push)
 
     tag = latest_tag()
     ver = a.version or next_version(tag)
