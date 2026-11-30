@@ -1161,6 +1161,11 @@ function applyI18n(root){
 // 手机端依然没有任何购买入口。file:// 直开时落到 false（安全默认：不显示电脑专属项）。
 let DESKTOP = false;
 try { DESKTOP = __AGENT_DESKTOP__; } catch(_) { DESKTOP = false; }
+// v1.30：Play 版开关。APK 构建变体在 UA 里带 play/1，服务端注入 true。
+// 唯一区别：Play 版没有站外付费入口（Buy Pro 外链 + 「在电脑上开通」导流按钮），
+// 其余功能、界面、兑换码、试用全部一致。禁止改两份代码 —— 只认这个开关。
+let PLAY = false;
+try { PLAY = __AGENT_PLAY__; } catch(_) { PLAY = false; }
 if (!DESKTOP) {
   // 只隐藏电脑专属项，不删整个面板（手机要能输码）
   ['licBuy', 'licRebind', 'licCopy'].forEach(function(id){
@@ -1169,6 +1174,13 @@ if (!DESKTOP) {
   });
   const fpRow = document.querySelector('.licFpRow');
   if (fpRow) fpRow.style.display = 'none';
+}
+if (PLAY) {
+  // 站外付费入口在 Play 版里连 DOM 都不留（Google 政策：上架应用不许有站外购买链接）
+  ['licBuy', 'upsellBtn'].forEach(function(id){
+    const el = document.getElementById(id);
+    if (el && el.parentElement) el.parentElement.removeChild(el);
+  });
 }
 applyI18n();
 
@@ -2513,7 +2525,7 @@ function licErr(code, fallback){
 // /license/redeem 完成一键激活。链接由 Morty 侧配置成功页跳转。
 const LIC_BUY_URL = 'https://buy.stripe.com/3cI9AU1KV1H22qB3zk2kw00';
 function licBuy(){
-  if (!DESKTOP || !LIC) return;
+  if (!DESKTOP || !LIC || PLAY) return;   // v1.30：Play 版不打开站外付款页
   const fp = String(LIC.fp || '').trim();
   const url = LIC_BUY_URL + (fp ? ('?client_reference_id=' + encodeURIComponent(fp)) : '');
   try { window.open(url, '_blank'); } catch(_) { location.href = url; }
@@ -2592,6 +2604,12 @@ function copyDeviceFp(){
 function renderProGate(lic){
   const el = $('proGate'); if (!el) return;
   if (!lic || lic.pro) { el.classList.remove('on'); el.innerHTML = ''; return; }
+  if (PLAY) {
+    // v1.30 Play 版：只说明为什么锁着、怎么用兑换码解锁，不给任何站外购买入口。
+    el.innerHTML = '<b>' + T('lic_gate') + '</b> · ' + T('lic_gate_msg');
+    el.classList.add('on');
+    return;
+  }
   el.innerHTML = '<b>' + T('lic_gate') + '</b> · ' + T('lic_gate_msg') +
     '<div class="upsell">' +
     '<span class="sbtn grn" id="upsellBtn">' + T('upsell_btn') + '</span>' +
@@ -2601,6 +2619,7 @@ function renderProGate(lic){
   if (b) b.addEventListener('click', openBuyOnPc);
 }
 function openBuyOnPc(){
+  if (PLAY) return;                        // v1.30：Play 版不允许把用户导去站外付款
   const b = $('upsellBtn'); if (!b) return;
   const back = b.textContent;
   b.textContent = T('reading');

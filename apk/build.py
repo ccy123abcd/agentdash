@@ -4,8 +4,13 @@
 依赖：
   E:\\AndroidDev\\jdk   —— Temurin JDK 17
   E:\\AndroidDev\\sdk   —— Android SDK（build-tools;34.0.0 + platforms;android-34）
+  E:\\AndroidDev\\bundletool\\bundletool.jar —— 只有 --play 出 AAB 时才需要
+用法：
+  python apk/build.py           普通版 → dist/agent-dash.apk
+  python apk/build.py --play    Play 版 → dist/agent-dash-play.apk + dist/agent-dash-play.aab
+  python apk/build.py --play --no-aab   只出 Play 版 APK（装机自测，不拼 AAB）
 产物：
-  E:\\Projects\\agentdash\\apk\\dist\\agent-dash.apk
+  E:\\Projects\\agentdash\\apk\\dist\\
 """
 import glob
 import os
@@ -51,6 +56,11 @@ AAPT2 = os.path.join(BT, "aapt2.exe")
 ZIPALIGN = os.path.join(BT, "zipalign.exe")
 APKSIGNER = os.path.join(BT, "apksigner.bat")
 D8 = os.path.join(BT, "d8.bat")
+JAVA = os.path.join(JAVA_HOME, "bin", "java.exe")
+JARSIGNER = os.path.join(JAVA_HOME, "bin", "jarsigner.exe")
+# v1.30：AAB 用 bundletool 组装/校验。本机没有 Gradle，只能手工拼 base 模块。
+# 放在 E:\AndroidDev 下（和 jdk/sdk 同级，不进仓库、不随包分发）。
+BUNDLETOOL = os.path.join(DEV, "bundletool", "bundletool.jar")
 
 ENV = dict(os.environ, JAVA_HOME=JAVA_HOME, PATH=JAVA_HOME + "\\bin;" + os.environ["PATH"])
 
@@ -67,10 +77,75 @@ def run(args, what):
         print("\n".join("    " + ln for ln in out.strip().splitlines()[-6:]), flush=True)
 
 
+def write_build_flags(play):
+    """v1.30：生成 BuildFlags.java —— 普通版 / Play 版**唯一**的代码差异来源。
+
+    用户要求「一处开关控制，禁止手动改两份代码」。所以 BuildFlags 不进仓库、
+    每次编译由脚本按 --play 生成；源码里只出现 BuildFlags.PLAY 这一个引用。
+    """
+    gen = os.path.join(BUILD, "gen", *PKG.split("."))
+    os.makedirs(gen, exist_ok=True)
+    path = os.path.join(gen, "BuildFlags.java")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("package %s;\n\n"
+                "public final class BuildFlags {\n"
+                "    private BuildFlags() {}\n"
+                "    /** true = Play 版（无站外付费入口）。由 apk/build.py 生成，勿手改。 */\n"
+                "    public static final boolean PLAY = %s;\n}\n"
+                % (PKG, "true" if play else "false"))
+    return path
+
+
+def build_aab(proto_apk, dex, out_aab):
+    """v1.30：手工组装 AAB 的 base 模块（本机没有 Gradle）。
+
+    AAB 里的 base 模块就是一个固定布局的 zip：
+        manifest/AndroidManifest.xml   ← aapt2 --proto-format 产出的 **proto 二进制**清单
+        resources.pb                   ← aapt2 --proto-format 产出的 **proto 二进制**资源表
+        res/...                        ← 资源文件原样
+        dex/classes.dex
+    这里只拼模块 zip，再交给 `bundletool build-bundle` 补 BundleConfig.pb 并套上
+    `base/` 前缀 —— 手写 BundleConfig.pb（protobuf 二进制）太容易错，不自己造。
+    """
+    if not os.path.exists(BUNDLETOOL):
+        sys.exit("[x] 找不到 bundletool：%s（AAB 需要它组装/校验）" % BUNDLETOOL)
+    module_zip = os.path.join(BUILD, "base-module.zip")
+    with zipfile.ZipFile(proto_apk) as zin, \
+            zipfile.ZipFile(module_zip, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            n = item.filename
+            if n == "AndroidManifest.xml":
+                zout.writestr("manifest/AndroidManifest.xml", zin.read(n))
+            elif n == "resources.pb":
+                zout.writestr("resources.pb", zin.read(n))
+            elif n.startswith("res/"):
+                zout.writestr(n, zin.read(n))
+        zout.write(dex, "dex/classes.dex")
+    run([JAVA, "-jar", BUNDLETOOL, "build-bundle",
+         "--modules", module_zip, "--output", out_aab],
+        "bundletool build-bundle（拼 AAB）")
+    # validate 会真解析一遍 proto 清单/资源表，比自己看文件大小靠谱
+    run([JAVA, "-jar", BUNDLETOOL, "validate", "--bundle=" + out_aab],
+        "bundletool validate（校验 AAB 结构）")
+    return out_aab
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--play", action="store_true",
+                    help="Play 版构建变体：UA 带 play/1，电脑端摘掉站外付费入口；同时产出 AAB")
+    ap.add_argument("--no-aab", action="store_true",
+                    help="Play 版只出 APK（装机自测用），不拼 AAB")
+    a = ap.parse_args()
     for d in (BUILD, DIST):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d, exist_ok=True)
+
+    # 0. v1.30：按构建变体生成 BuildFlags.java —— 普通版/Play 版唯一的代码差异
+    flags = write_build_flags(a.play)
+    print(f"\n>>> 构建变体  {'Play 版（UA 带 play/1，无站外付费入口）' if a.play else '普通版'}",
+          flush=True)
 
     # 1. 资源编译
     res_zip = os.path.join(BUILD, "res.zip")
@@ -88,10 +163,24 @@ def main():
          res_zip],
         "aapt2 link（清单+资源打包）")
 
+    # 2b. v1.30：AAB 需要 proto 格式的清单/资源表，单独再 link 一份（普通 APK 用不上）
+    proto_apk = None
+    if a.play and not a.no_aab:
+        proto_apk = os.path.join(BUILD, "proto.apk")
+        run([AAPT2, "link", "--proto-format", "-o", proto_apk,
+             "-I", ANDROID_JAR,
+             "--manifest", os.path.join(APK_DIR, "AndroidManifest.xml"),
+             "--min-sdk-version", MIN_API,
+             "--target-sdk-version", "34",
+             "--auto-add-overlay",
+             res_zip],
+            "aapt2 link --proto-format（AAB 用的 proto 资源）")
+
     # 3. javac
     classes = os.path.join(BUILD, "classes")
     os.makedirs(classes, exist_ok=True)
     srcs = glob.glob(os.path.join(APK_DIR, "src", "**", "*.java"), recursive=True)
+    srcs.append(flags)
     run([JAVAC, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-nowarn",
          "-bootclasspath", ANDROID_JAR, "-d", classes] + srcs,
         f"javac（{len(srcs)} 个源文件）")
@@ -130,13 +219,25 @@ def main():
             "keytool（生成签名证书）")
 
     # 8. 签名
-    out_apk = os.path.join(DIST, "agent-dash.apk")
+    out_apk = os.path.join(DIST, "agent-dash-play.apk" if a.play else "agent-dash.apk")
     run([APKSIGNER, "sign", "--ks", ks, "--ks-pass", "pass:android",
          "--key-pass", "pass:android", "--out", out_apk, aligned],
         "apksigner（签名）")
     run([APKSIGNER, "verify", out_apk], "apksigner verify（校验）")
 
     print(f"\n[OK] {out_apk}  {os.path.getsize(out_apk) / 1024:.0f} KB", flush=True)
+
+    # 9. v1.30：Play 版额外产 AAB（上架 Google Play 用）
+    if proto_apk:
+        out_aab = os.path.join(DIST, "agent-dash-play.aab")
+        build_aab(proto_apk, dex, out_aab)
+        # AAB 必须用 jarsigner 做 JAR 签名才能传 Play；bundletool 只负责结构不负责签名。
+        # 这里用和 APK 同一把 debug 证书 —— 上架后 Play App Signing 会用 Google 自己的钥匙
+        # 重签，所以最终装机签名与网站 APK 必然不同（换版要重装一次，见交付说明）。
+        run([JARSIGNER, "-keystore", ks, "-storepass", "android",
+             "-keypass", "android", out_aab, "androiddebugkey"],
+            "jarsigner（给 AAB 签名）")
+        print(f"[OK] {out_aab}  {os.path.getsize(out_aab) / 1024:.0f} KB", flush=True)
 
 
 if __name__ == "__main__":

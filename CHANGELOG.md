@@ -437,13 +437,50 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
   （cid 658B42CA2A7C），麦克风 20 秒后自动重连。
 
 ## v1.29 → v1.30 · 2026-11-30
+> ⚠️ **本小节已撤销（2026-11-30 记）**：这一版是纯文档/工具改动。按用户新定的版本政策（只有软件主体 `dashboard/` `apk/` `zoomcam/` 改动才 +0.01），v1.30 / v1.31 / v1.32 三个 tag 已删除，内容保留在提交历史里。**真正的 v1.30 见文末「Play 构建变体」那一节。**
 
 - chore(release): 归档 v1.29 安装器 .iss；CHANGELOG 补两个手机端 bug 的根因与验收；README 记 WebView Chrome91 兼容基线
 
 ## v1.30 → v1.31 · 2026-11-30
+> ⚠️ **本小节已撤销（2026-11-30 记）**：这一版是纯文档/工具改动。按用户新定的版本政策（只有软件主体 `dashboard/` `apk/` `zoomcam/` 改动才 +0.01），v1.30 / v1.31 / v1.32 三个 tag 已删除，内容保留在提交历史里。**真正的 v1.30 见文末「Play 构建变体」那一节。**
 
 - style(changelog): 统一换行符为 CRLF（v1.29 编辑时被整篇转成 LF，产生 719 行噪音 diff）；此后 release.py 追加的也是 CRLF
 
 ## v1.31 → v1.32 · 2026-11-30
+> ⚠️ **本小节已撤销（2026-11-30 记）**：这一版是纯文档/工具改动。按用户新定的版本政策（只有软件主体 `dashboard/` `apk/` `zoomcam/` 改动才 +0.01），v1.30 / v1.31 / v1.32 三个 tag 已删除，内容保留在提交历史里。**真正的 v1.30 见文末「Play 构建变体」那一节。**
 
 - chore(upload): 新增 v129 上传集（latest/iss/apk/zip 6 片/exe 4 片，13 件已交 LABOR）
+
+## v1.29 → v1.30 · 2026-11-30
+
+### 手机端双版本：普通版 / Play 版（LABOR t_4e9f85fccd38）
+
+- **新增 Play 构建变体**：`apk/build.py --play` 生成 `BuildFlags.java`（`PLAY=true`，不进仓库），
+  `MainActivity` 在 UA 尾部加 ` play/1`，`server.py` 据此把 HTML 里的 `__AGENT_PLAY__` 换成 `true`，
+  `index.html` 的 `PLAY` 开关摘掉 `#licBuy` / `#upsellBtn` 两个节点、`licBuy()` / `openBuyOnPc()` 直接 return、
+  `renderProGate()` 只输出「去设置里输激活码 / 兑换码」。**一份源码，禁止两份代码、禁止分叉。**
+- **AAB 本机自造**：本机无 Gradle，用 `aapt2 link --proto-format` 出 proto 清单 + `resources.pb`，
+  手工拼 base 模块 zip，交 `bundletool build-bundle` 补 `BundleConfig.pb`，`bundletool validate` 校验，
+  `jarsigner` 签名（bundletool 不负责签名）。bundletool 放 `E://AndroidDev//bundletool//`，不进仓库。
+- **版本号**：AAB 与普通版 APK 同为 `versionName 1.29` / `versionCode 129`（单里确认按 v1.29 做，不另立 v1.24）。
+  仓库 tag 走到 v1.30 是因为源码有改动；**对外包仍是 v1.29，本次未重打包**。
+- **`RELEASE.md` 新增四章「普通版 / Play 版」**：开关链路、AAB 打法与校验姿势、两版同号政策、禁止两份代码。
+- **`README.md` 新增 v1.30 续开发注意**：四步开关链路、AAB 必须 jarsigner 签名、Play 版装机签名与网站 APK
+  不同所以换版要重装、APK 本身不含网页所以必须配新版电脑端才生效。
+- 顺手修正 README 进度表：v1.30~v1.32 三个**纯文档 tag 已撤销**（内容都在本版之前的提交里），
+  合并成一行说明，不再留三个假版本号。
+
+### 验收（实测，不是推演）
+
+- **服务端注入**：同一条 URL 只换 UA —— 普通 UA 得 `PLAY = false`，`play/1` UA 得 `PLAY = true`。
+- **DOM 差异**：无头 Edge 用两种 UA 各 dump 一次 DOM —— 普通版 `id="licBuy"` 存在 1 个，Play 版 0 个（节点被摘掉）。
+- **锁定提示**：把 `renderProGate` 抽到 node 里用假 DOM 跑 —— 普通版 innerHTML 含 `<span ... id="upsellBtn">`，
+  Play 版只有一行文字、没有任何按钮。
+- **真机**：Play APK（56 KB）装上后读回 `versionCode=129 / versionName=1.29`；页面正常、九宫格 9 个图标完整、
+  底部无黑边；测完装回普通版，麦克风 12 秒内重连（frames 递增、`sink_ok=true`）。
+- **AAB**：`bundletool build-apks --mode=universal` 抽出的 APK 读回 `versionCode=129 versionName=1.29`，
+  `apksigner verify` 证书与普通版 APK 同一把（debug 证书 SHA-256 `3a8b0bf5…`）。
+
+### 回退
+
+- 普通版 APK / zip / exe 全部留在 v1.29，不受影响；Play 版只是新增构建变体，去掉 `--play` 就是原来的构建。

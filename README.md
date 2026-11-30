@@ -54,9 +54,7 @@
 | v1.27 | fix(release): 自动同步 README 版本表（用户要求版本文档不偷懒）；补 v1.25/v1.26 行 | 已提交 + tag；详见 CHANGELOG |
 | v1.28 | docs(release): 权威发版文档去掉已废止的 F 后缀写法；写明 README 版本表与续开发注意必须同步 | 已提交 + tag；详见 CHANGELOG |
 | v1.29 | fix(phone): Chrome91 不支持 100dvh 导致页面只有内容高、底部露黑；九宫格写死两行把 9 个图标挤到裁切；窗口底色对齐看板背景；APK 1.29 | 已提交 + tag；详见 CHANGELOG |
-| v1.30 | chore(release): 归档 v1.29 安装器 .iss；CHANGELOG 补两个手机端 bug 的根因与验收；README 记 WebView Chrome91 兼容基线 | 已提交 + tag；详见 CHANGELOG |
-| v1.31 | style(changelog): 统一换行符为 CRLF（v1.29 编辑时被整篇转成 LF，产生 719 行噪音 diff）；此后 release.py 追加的也是 CRLF | 已提交 + tag；详见 CHANGELOG |
-| v1.32 | chore(upload): 新增 v129 上传集（latest/iss/apk/zip 6 片/exe 4 片，13 件已交 LABOR） | 已提交 + tag；详见 CHANGELOG |
+| v1.30 | ①手机端新增 **Play 构建变体**（`apk/build.py --play`：UA 带 `play/1`、摘掉站外付费入口、手工拼 base 模块 + bundletool 校验 + jarsigner 签名）；②`RELEASE.md` 新增「普通版 / Play 版」双版本纪律；③补记：v1.30~v1.32 三个**纯文档 tag 已撤销**（内容都在本版之前的提交里） | 已提交 + tag；AAB 与普通版 APK **同为 versionName 1.29 / versionCode 129**；对外包仍 v1.29（本次只新增 Play 变体、未重打包） |
 
 ### v1.13 续开发注意
 
@@ -110,6 +108,22 @@
   （1.29 → 129），再 `runtime/python/python.exe apk/build.py`，装完必须 `am start` 拉起。
 - **全新安装验证姿势**：`adb uninstall` → `adb install` → 首启会自动发现电脑并弹麦克风授权；
   卸载会清掉 `apps.json`/`license_state.json`，所以重装后是干净状态。
+
+### v1.30 续开发注意（双版本：普通版 / Play 版，两个都要保留）
+
+- **两个版本都维护，同一份源码、同一个版本号**。区别只有一个：Play 版没有站外付费入口。
+  详细纪律见 `RELEASE.md` 四章，别在这里重复写一遍。
+- **开关链路**（改之前先把这四步走通，别在中间加第五步）：
+  `apk/build.py --play` 生成 `BuildFlags.java`（`PLAY=true`，不进仓库）→ `MainActivity` 在 UA 尾部加
+  ` play/1` → `server.py` 把 HTML 里的 `__AGENT_PLAY__` 换成 `true` → `index.html` 的 `PLAY` 收口。
+- ⚠️ **别把开关改成 URL 参数**：WebView 的每个子请求都要带，还得跟 `?k=` / `?lang=` 打架。
+- **AAB 必须 jarsigner 签名**：`bundletool build-bundle` 只拼结构不签名，没签名的 AAB 传不了 Play。
+  校验要用 `bundletool build-apks --mode=universal` 抽出 APK，再 `aapt2 dump badging` 读回版本号 +
+  `apksigner verify` 验签 —— 只看文件大小不算验过。
+- **AAB 与 APK 必须同 versionName / versionCode**。上架后 Play App Signing 会重签，
+  所以 Play 版装机签名与网站 APK 不同，**已装普通版的用户换 Play 版必须重装一次**（不能覆盖升级）。
+- **APK 本身不含网页**（57 KB 的 WebView 壳，页面从电脑端 8865 取），所以站外入口的收口在电脑端
+  `server.py` + `index.html`。**Play 版必须连电脑端新版才生效**，老电脑端（不认识 `play/1`）会照旧显示入口。
 
 ### 续开发必须先读
 

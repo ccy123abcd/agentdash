@@ -87,7 +87,60 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 `/desktop` 只读官网 `latest.json` 比版本，给跳转按钮，
 **不下载、不替换、不停进程**。桌面只放一个 zip，包内 `CHANGELOG.txt` 自包含。
 
-## 四、验收
+## 四、普通版 / Play 版（同一份源码，一个开关）
+
+Google Play 不许应用里出现站外购买入口（内购必须走 Play Billing），所以出两个构建变体。
+**两个版本都要保留、都要维护**：同一份源码、同一条版本号、同一批交付。
+
+| | 普通版（网站下载） | Play 版（Google Play） |
+|---|---|---|
+| 构建命令 | `python apk/build.py` | `python apk/build.py --play` |
+| 产物 | `apk/dist/agent-dash.apk` | `apk/dist/agent-dash-play.apk` + `dist/AgentDash-vX.YZ.aab` |
+| 站外付费入口 | 有（Buy Pro Stripe 外链、「在电脑上开通」） | **无**，连 DOM 节点都不留 |
+| 兑换码 / 试用 / 功能 / 界面 | 完全一致 | 完全一致 |
+| 签名 | 本机 debug 证书 | 上传时同一把证书，**上架后由 Google App Signing 重签** |
+
+### 1. 差异只有一个开关，禁止两份代码
+
+1. `apk/build.py --play` 生成 `apk/build/gen/com/zombieold/agentdash/BuildFlags.java`，
+   里面只有一行 `public static final boolean PLAY = true;`。
+   **这个文件不进仓库**（在 `apk/build/` 下，已被 gitignore），每次编译按变体重写。
+2. `MainActivity` 在 UA 末尾追加 ` play/1`（普通版什么都不加）。
+3. `dashboard/server.py` 发现 UA 里有 `play/1`，把 HTML 里的 `__AGENT_PLAY__` 换成 `true`。
+4. `dashboard/index.html` 的 `PLAY` 开关据此收口：
+   `#licBuy` / `#upsellBtn` 两个节点直接从 DOM 摘掉，`licBuy()` / `openBuyOnPc()` 直接 return，
+   `renderProGate()` 只输出一句「去设置里输激活码/兑换码」，不生成任何按钮。
+
+⚠️ **禁止手改两份代码、禁止拉分支分叉、禁止两个版本各写一套。** 新功能只写一遍，两版自动同步。
+⚠️ **开关不要走 URL 参数**（`?play=1` 之类）：WebView 的每个子请求都得带，还会跟 `?k=` / `?lang=` 打架；
+UA 天然每个请求都带，所以选 UA。判断用 `"play/1" in ua`（UA 已 lowercase）。
+
+### 2. AAB 怎么打（本机没有 Gradle）
+
+本机只有 `build-tools;34.0.0`（aapt2/d8/zipalign/apksigner）+ JDK 17，**没有 Gradle**，
+所以 `apk/build.py --play` 手工拼 base 模块再交给 bundletool：
+
+1. `aapt2 link --proto-format` 另出一份 proto 清单 + `resources.pb`（普通 APK 用不上这份）；
+2. 拼模块 zip：`manifest/AndroidManifest.xml`、`resources.pb`、`res/...`、`dex/classes.dex`；
+3. `java -jar E:\AndroidDev\bundletool\bundletool.jar build-bundle --modules base-module.zip --output x.aab`
+   —— BundleConfig.pb 由 bundletool 补，**不要手写 protobuf**；
+4. `bundletool validate --bundle=x.aab` 真解析一遍；
+5. `jarsigner` 给 AAB 签名（bundletool 只管结构不管签名，**没签名的 AAB 传不了 Play**）。
+
+校验姿势（别只看文件大小）：`bundletool build-apks --mode=universal` 抽出 `universal.apk`，
+`aapt2 dump badging` 读回 versionName/versionCode，`apksigner verify` 验签 ——
+versionName/versionCode 必须与同批普通版 APK 完全一致。
+
+### 3. 版本号政策（两版同号）
+
+- **AAB 与 APK 用同一个 versionName、同一个 versionCode**，不许两边各定各的。
+- 改 `apk/AndroidManifest.xml` 的 `versionCode`/`versionName` 后，两版都要重编。
+- 只改文档/工具：`release.py --docs`，不升版本、不打 tag。
+- 对外包版本可以比仓库 tag 低一位（例如仓库 v1.30 只为新增 Play 变体，对外包仍是 v1.29），
+  但必须在 README 进度表的状态列写明原因。
+
+## 五、验收
+
 
 - 静态：全量 `py_compile`、i18n `check_parity()` 四项全空、
   敏感信息与端口残留扫描、APK 用 JDK17 编译通过。

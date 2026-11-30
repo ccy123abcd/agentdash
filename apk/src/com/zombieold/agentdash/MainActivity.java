@@ -153,8 +153,11 @@ public class MainActivity extends Activity {
             String apkVer = getPackageManager()
                     .getPackageInfo(getPackageName(), 0).versionName;
             if (apkVer == null || apkVer.length() == 0) apkVer = "1.10";
+            // v1.30：Play 版构建变体多带一个 play/1 标记，电脑端据此摘掉站外付费入口。
+            // 普通版不带，行为与之前完全一致（服务端只认这个标记，不靠改两份代码）。
             s.setUserAgentString(s.getUserAgentString()
-                    + " AgentDashAndroid/" + apkVer + " proto/1");
+                    + " AgentDashAndroid/" + apkVer + " proto/1"
+                    + (BuildFlags.PLAY ? " play/1" : ""));
         } catch (Throwable ignored) {
         }
         s.setJavaScriptEnabled(true);

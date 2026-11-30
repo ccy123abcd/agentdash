@@ -1794,6 +1794,17 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                                         b"true" if desktop else b"false")
                 except Exception:
                     pass
+                # v1.30：Play 版开关。APK 构建变体在 UA 末尾带 `play/1`（build.py --play），
+                # 服务端据此注入 PLAY=true，前端把站外付费入口整个摘掉。
+                # 普通版不带这个标记 → false，行为与之前完全一致。
+                # 为什么走 UA 而不是 URL 参数：WebView 每个请求（含子资源）都带 UA，
+                # 不用改 URL 拼接、也不会和 ?k= / ?lang= 打架。
+                try:
+                    play = "play/1" in ua
+                    data = data.replace(b"__AGENT_PLAY__",
+                                        b"true" if play else b"false")
+                except Exception:
+                    pass
                 # v0.08：把当前语言的文案表直接写进页面，省一次请求、也不会闪烁
                 try:
                     q = parse_qs(u.query)
