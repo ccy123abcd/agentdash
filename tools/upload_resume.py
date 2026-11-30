@@ -225,6 +225,27 @@ SETS = {
             ("dist/latest.json", "AgentDash-v1.33-latest.json"),
         ],
     },
+    # v1.33b：重打版。第一版 zip/exe 打出来之后又补了包内 CHANGELOG（少了「规范补全」
+    # 和「第二轮去敏」两节，且里面写了敏感字面被闸门拦下），重打重传，以这一版为准。
+    "v133b": {
+        "task": "t_4e9f85fccd38",
+        "manifest": "tools/v133b-upload-manifest.json",
+        "files": [
+            ("dist/AgentDash-PC-v1.33.zip", "AgentDash-PC-v1.33.zip"),
+            ("installer/output/AgentDash-Setup-v1.33.exe", "AgentDash-Setup-v1.33.exe"),
+            ("dist/latest.json", "AgentDash-v1.33-latest.json"),
+        ],
+    },
+    # v1.33c：zip 的分卷被 Cloudflare 1102 卡住时，先把 exe 和 latest.json 送上去
+    # （大件失败即停会把后面的小件一起卡住 —— v1.20 那套就是这么拆开的）。
+    "v133c": {
+        "task": "t_4e9f85fccd38",
+        "manifest": "tools/v133c-upload-manifest.json",
+        "files": [
+            ("installer/output/AgentDash-Setup-v1.33.exe", "AgentDash-Setup-v1.33.exe"),
+            ("dist/latest.json", "AgentDash-v1.33-latest.json"),
+        ],
+    },
     "v123": {
         "task": "t_a5c9e9b71bf3",
         "manifest": "tools/v123-upload-manifest.json",
@@ -336,5 +357,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131|v132|v133")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131|v132|v133|v133b|v133c")
     raise SystemExit(main(sys.argv[1]))
