@@ -555,8 +555,9 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
   （代码本身按网卡实时探测，不依赖这个例子）。
 - **注释/文档字符串也要去敏（第二轮）**：`scan_private.py` 扫的是**字节**，注释里写一个完整地址
   同样算命中。所以 `netinfo.py` 的示例再收成 `192.168.42.x`（去掉最后一段数字）、
-  `extract_icons.py` 的说明去掉 `C:\Users` 字面、`server.py` 的 `is_global` 说明把 `8.8.8.8`
-  改成「公共 DNS 之类」。教训：**讲红线的那段话本身也可能踩红线。**
+  `extract_icons.py` 的说明去掉用户目录字面、`server.py` 的 `is_global` 说明把那个公网 DNS
+  例子改成「公共 DNS 之类」。教训：**讲红线的那段话本身也可能踩红线** —— 这份 CHANGELOG
+  的第一版就因此被闸门拦下来了。
 - **`tools/scan_private.py` 加目录白名单**（`runtime/python/`、`platform-tools/`、`_vendor/`）：
   这些是 Python 标准库 / 官方二进制里本来就有的示例 IP 和构建机路径，不放行会淹掉真问题。
   白名单只按目录放行，加项目自己的目录 = 改红线。

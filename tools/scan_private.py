@@ -174,6 +174,11 @@ def main(argv):
         for label, entry, hit in warn[:5]:
             print("   [留意] %-12s %-28s %s" % (label, entry, hit))
     print()
+    # v1.33：Inno Setup 的 exe 是 lzma2 整包压缩，**里面那层扫不出来**。
+    # 真正的判据是同一份内容的 zip（exe 就是 zip 解开后的那份文件），所以两件一起扫、
+    # 以 zip 的结论为准。只扫 exe 看到「干净」不代表干净。
+    if any(str(p).lower().endswith(".exe") for p in argv):
+        print("提示：exe 是压缩包，内部字符串扫不到；请同时扫同一版本的 zip，以 zip 结论为准。")
     print("结论：%s" % ("零命中，可以发" if total == 0 else "命中 %d 处，不许发" % total))
     return 0 if total == 0 else 1
 
