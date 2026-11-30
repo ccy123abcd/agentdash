@@ -136,6 +136,9 @@ def commit_docs(msg, no_push):
     if not no_push:
         git("push", "backup", "main")
         print("已推裸仓库 backup（未打 tag）")
+    # v1.33：docs 通道也要提醒 —— 纯文档改动往往就是「在改规范」，正是第 6 步本身。
+    print("\n第 6 步 · 回写规范（改了规范就顺手在「规范变更记录」补一行）：")
+    print("  RELEASE.md 〇章（红线）/ 〇·二章（行为）/ 记忆 MEMORY-details.md（实现细节）")
     left = [f for f in dirty_files() if f not in RUNTIME]
     print("未提交 :", left or "无（运行态文件不计）")
     return 0
