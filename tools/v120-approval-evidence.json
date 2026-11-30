@@ -1,0 +1,84 @@
+{
+  "collected_at": 1796015207,
+  "collected_at_iso": "2026-11-29 21:06:47",
+  "host": "127.0.0.1:8865 (PC 同源代理)",
+  "relay": "https://agentdash-license.ccy123abcd.workers.dev/api/agentdash/approvals",
+  "note": "经电脑端同源代理 /api/approval/* 发起，回执与回读均为中继服务端返回的原始 JSON。",
+  "cases": [
+    {
+      "label": "总是允许",
+      "decision": "allow-always",
+      "steps": [
+        {
+          "step": "POST /api/approval/test",
+          "http": 200,
+          "approval_id": "wb-test-1796015207-207865",
+          "status": "pending"
+        },
+        {
+          "step": "POST /api/approval/decide",
+          "http": 200,
+          "decision_sent": "allow-always",
+          "server_status": "decided",
+          "server_decision": "allow-always",
+          "decided_at": 1796015209
+        },
+        {
+          "step": "GET /api/approval/poll (服务端回读)",
+          "http": 200,
+          "record": {
+            "id": "wb-test-1796015207-207865",
+            "agent": "openclaw",
+            "title": "v1.20 取证·总是允许",
+            "description": "这是一条测试审批：请在手机上点「允许一次 / 总是允许 / 拒绝」验证链路。",
+            "status": "decided",
+            "decision": "allow-always",
+            "requested_at": 1796015207,
+            "expires_at": 1796015327,
+            "decided_at": 1796015209,
+            "created_at": 1796015240
+          }
+        }
+      ],
+      "pass": true
+    },
+    {
+      "label": "拒绝",
+      "decision": "deny",
+      "steps": [
+        {
+          "step": "POST /api/approval/test",
+          "http": 200,
+          "approval_id": "wb-test-1796015210-210992",
+          "status": "pending"
+        },
+        {
+          "step": "POST /api/approval/decide",
+          "http": 200,
+          "decision_sent": "deny",
+          "server_status": "decided",
+          "server_decision": "deny",
+          "decided_at": 1796015212
+        },
+        {
+          "step": "GET /api/approval/poll (服务端回读)",
+          "http": 200,
+          "record": {
+            "id": "wb-test-1796015210-210992",
+            "agent": "openclaw",
+            "title": "v1.20 取证·拒绝",
+            "description": "这是一条测试审批：请在手机上点「允许一次 / 总是允许 / 拒绝」验证链路。",
+            "status": "decided",
+            "decision": "deny",
+            "requested_at": 1796015210,
+            "expires_at": 1796015330,
+            "decided_at": 1796015212,
+            "created_at": 1796015243
+          }
+        }
+      ],
+      "pass": true
+    }
+  ],
+  "all_pass": true
+}

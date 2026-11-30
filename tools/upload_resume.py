@@ -66,6 +66,34 @@ SETS = {
             ("installer/output/AgentDash-Setup-v1.15.exe", "AgentDash-Setup-v1.15.exe"),
         ],
     },
+    # v1.20：v1.15/v1.18 的 zip 混进了 apps.json.bak-*（真实 token + 私人目录），
+    # 已作废重打。本套只传干净的三件 —— 安装器 exe 没有 v1.20 版本（output 里只到
+    # v1.09），先不传，等确认要不要重编 Inno Setup。
+    # 顺序：先小件探平台健康（上次 503 Error 1102 就是小件能过、8MB 分卷挂），
+    # 再 APK，最后 47MB 的 zip。
+    "v120": {
+        "task": "t_c5cfb1f481be",
+        "manifest": "tools/v120-upload-manifest.json",
+        "files": [
+            ("dist/latest.json", "AgentDash-v1.20-latest.json"),
+            ("apk/dist/agent-dash.apk", "AgentDash-v1.16.apk"),
+            ("installer/AgentDash-Setup-v1.20.iss", "AgentDash-Setup-v1.20.iss"),
+            ("dist/AgentDash-PC-v1.20.zip", "AgentDash-PC-v1.20.zip"),
+            ("installer/output/AgentDash-Setup-v1.20.exe", "AgentDash-Setup-v1.20.exe"),
+        ],
+    },
+    # v1.20 文档类交付（Morty 2026-11-29 点名要的 4 件）。单独一套是因为上面那套
+    # 末尾的 exe 会 503 中断，脚本「失败即停」会把后面的文件一起卡住。
+    "v120b": {
+        "task": "t_c5cfb1f481be",
+        "manifest": "tools/v120b-upload-manifest.json",
+        "files": [
+            ("tools/v120-handoff.md", "AgentDash-v1.20-handoff.md"),
+            ("tools/v120-test-record.json", "AgentDash-v1.20-test-record.json"),
+            ("dist/AgentDash-v1.20-CHANGELOG.txt", "AgentDash-v1.20-CHANGELOG.txt"),
+            ("tools/v120-approval-evidence.json", "AgentDash-v1.20-approval-evidence.json"),
+        ],
+    },
 }
 
 
@@ -167,5 +195,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120")
     raise SystemExit(main(sys.argv[1]))

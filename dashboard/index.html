@@ -2125,6 +2125,12 @@ let APPROVAL_QUEUE = [];
 let APPROVAL_BUSY = false;
 let APPROVAL_CURRENT = null;
 let APPROVAL_POLLING = false;
+// v1.21：记住「已经弹过 / 已经决过」的 id。中继是 D1，读有可能比写慢一拍，
+// 刚决完的那条会在下一次轮询里又返回 status=pending —— 没有这层去重，弹窗就会
+// 把已决的审批重新弹出来，用户再点只会一直 409，卡死在一条死单上。
+// 同时队列里也会堆同一 id 的副本（"还有 7 条待审批"其实是 1 条被复制出来的）。
+const APPROVAL_SEEN = new Set();
+const APPROVAL_MAX_QUEUE = 20;      // 防御：异常情况下队列不无限长
 
 async function pollApprovals(){
   if (APPROVAL_BUSY || !navigator.onLine) return;
@@ -2137,12 +2143,35 @@ async function pollApprovals(){
     const j = await r.json();
     if (!j || !j.ok) return;
     const now = Math.floor(Date.now() / 1000);
+    const byId = {};
     for (const a of (j.approvals || [])) {
       const created = Number(a.created_at) || 0;
       if (created > APPROVAL_CURSOR) APPROVAL_CURSOR = created;
+      byId[a.id] = a;
       // 只排队 pending 且未过期的；decided/expired 不弹
-      if (a.status === 'pending' && (Number(a.expires_at) || 0) > now)
-        APPROVAL_QUEUE.push(a);
+      if (a.status !== 'pending' || (Number(a.expires_at) || 0) <= now) continue;
+      // v1.21：按 id 去重 —— 弹过的、正在显示的一律不再入队
+      if (APPROVAL_SEEN.has(a.id)) continue;
+      if (APPROVAL_CURRENT && APPROVAL_CURRENT.id === a.id) continue;
+      if (APPROVAL_QUEUE.length >= APPROVAL_MAX_QUEUE) break;
+      APPROVAL_SEEN.add(a.id);
+      APPROVAL_QUEUE.push(a);
+    }
+    // v1.21：服务端已经判定（decided/expired）的，从队列和当前弹窗里剪掉，
+    // 不靠「点一下才消失」。
+    if (APPROVAL_QUEUE.length) {
+      APPROVAL_QUEUE = APPROVAL_QUEUE.filter(x => {
+        const s = byId[x.id] && byId[x.id].status;
+        return !s || s === 'pending';
+      });
+    }
+    if (APPROVAL_CURRENT) {
+      const s = byId[APPROVAL_CURRENT.id] && byId[APPROVAL_CURRENT.id].status;
+      if (s && s !== 'pending') {
+        clearTimeout(APPROVAL_CURRENT._timer);
+        APPROVAL_CURRENT = null;
+        $('appr').classList.remove('on');
+      }
     }
     if (!APPROVAL_CURRENT) showNextApproval();
   } catch(_){}

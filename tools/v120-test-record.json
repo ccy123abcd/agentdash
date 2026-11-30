@@ -1,0 +1,87 @@
+{
+  "version": "v1.20",
+  "collected_at": 1796015249,
+  "collected_at_iso": "2026-11-29 21:07:29",
+  "repo": {
+    "path": "E:/Projects/agentdash",
+    "head": "73435ba [v1.20] fix(package): 清理改到 copy_dir 之后执行（v1.19 只在复制前清，源码里的备份会被复制回来）；成品 zip 隐私审计兜底",
+    "tag": "v1.20",
+    "version_file": "1.18"
+  },
+  "suites": [
+    {
+      "name": "test_v112",
+      "passed": 39,
+      "failed": 0
+    },
+    {
+      "name": "test_v113_hw",
+      "passed": 37,
+      "failed": 0
+    },
+    {
+      "name": "test_v113_approval",
+      "passed": 39,
+      "failed": 0
+    },
+    {
+      "name": "test_v113_quota",
+      "passed": 44,
+      "failed": 0
+    },
+    {
+      "name": "test_v116",
+      "passed": 43,
+      "failed": 0
+    },
+    {
+      "name": "test_v117",
+      "passed": 15,
+      "failed": 0
+    },
+    {
+      "name": "test_v118",
+      "passed": 18,
+      "failed": 0
+    }
+  ],
+  "runtime": {
+    "endpoints": {
+      "/": 200,
+      "/keys": 200,
+      "/api/stats": 200,
+      "/api/mic/status": 200,
+      "/api/cam/status": 200,
+      "/api/quota": 200
+    },
+    "mic_on": true,
+    "mic_frames": 333705,
+    "token_rotated": {
+      "old_token_http": 403,
+      "new_token_http": 200,
+      "note": "旧 token 已轮换作废（泄漏处置），新 token 打 /api/stats 返回 200"
+    },
+    "phone_repair": "am start 拉到前台后看板数据实时刷新、左下「已连接」，/api/pair 自愈成功"
+  },
+  "package": {
+    "file": "dist/AgentDash-PC-v1.20.zip",
+    "size": 49414523,
+    "sha256": "6469ee0e10bc903cd4b2413707e6797b8db87a32d0e6735f8fcd75e299d55c6e",
+    "audit": "无 apps.json 备份变体；包内 apps.json token 空 / folder 空 / apps 0 / api_keys 空；全包原始字节搜真实 token 与私人路径零命中"
+  },
+  "apk": {
+    "file": "apk/dist/agent-dash.apk",
+    "size": 57830,
+    "versionCode": 116,
+    "versionName": "1.16",
+    "minSdk": 24,
+    "targetSdk": 34,
+    "note": "纯 WebView 壳；v1.17~v1.20 未改 Java，故沿用 1.16"
+  },
+  "known_gaps": [
+    "崩溃修复（hosts 并发）的真实触发场景未验：需等电脑自然睡眠→唤醒，看进程是否不重启、/api/mic/status 是否自愈、dumpsys dropbox 有无新 ArrayIndexOutOfBounds",
+    "AgentDash-Setup-v1.20.exe 32.8MB 上传被 503 Error 1102 挡住（平台侧），Morty 已定不作为关单条件",
+    "latest.json 的 download_url 仍为空，等 Morty 托管"
+  ],
+  "total_checks": 235
+}

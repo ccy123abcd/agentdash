@@ -33,7 +33,7 @@
     {
       "item": "返回 approval.id",
       "expect": "非空",
-      "actual": "wb-test-1796012097-097365",
+      "actual": "wb-test-1796015229-229046",
       "pass": true
     },
     {
@@ -44,7 +44,7 @@
     },
     {
       "item": "轮询能拉到新审批",
-      "expect": "含 wb-test-1796012097-097365",
+      "expect": "含 wb-test-1796015229-229046",
       "actual": true,
       "pass": true
     },
