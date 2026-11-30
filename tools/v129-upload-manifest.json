@@ -1,0 +1,107 @@
+[
+  {
+    "name": "AgentDash-v1.29-latest.json",
+    "size": 378,
+    "sha256": "c3aa926a25afacad81721c22a1dd513a31be5322345b94e6a7602fbcca3e54dc",
+    "parts": [],
+    "file_id": "f_3i6q4y2z6v23"
+  },
+  {
+    "name": "AgentDash-Setup-v1.29.iss",
+    "size": 5220,
+    "sha256": "15628c1fa96e01756989364d02b08a24b1c7afcf30f8586b01feec0385f919ba",
+    "parts": [],
+    "file_id": "f_305w4g6v5bh3"
+  },
+  {
+    "name": "AgentDash-v1.29.apk",
+    "size": 57830,
+    "sha256": "2e283799fb6ed2d88f2e1368d0b7a19ca4e08f623b2bb356a4b0e0edca757b1d",
+    "parts": [],
+    "file_id": "f_3r69uk991y3i"
+  },
+  {
+    "name": "AgentDash-PC-v1.29.zip",
+    "size": 49415908,
+    "sha256": "68f525c42420327014c3b22bfe2edb34efcdafa684d0fd38aee67b88593d48b1",
+    "parts": [
+      {
+        "name": "AgentDash-PC-v1.29.zip.part00",
+        "size": 8388608,
+        "file_id": "f_223k244h3f5q",
+        "md5": "bf9c8bba41cbcc9c0e7c25ea2fcb3d91",
+        "sha256": "2c3584b979c2a22384e1181aa32713673be66635634cd1cfd3038f019bbd8eec"
+      },
+      {
+        "name": "AgentDash-PC-v1.29.zip.part01",
+        "size": 8388608,
+        "file_id": "f_5j2r6d4u274x",
+        "md5": "2a397479ce4ae45a42fe46d9257c60f4",
+        "sha256": "06941e3b7d809fc04fbdedb32899d52ae2cd021c0d685695dcf185b607b03a98"
+      },
+      {
+        "name": "AgentDash-PC-v1.29.zip.part02",
+        "size": 8388608,
+        "file_id": "f_z1n23n1u4o44",
+        "md5": "42a0f35edee6d43df172f01840df21e5",
+        "sha256": "633257c9ab58ae2a4ea7586fe9a5b2937dcd4e6919af8f8ecadbaf35c0a856f4"
+      },
+      {
+        "name": "AgentDash-PC-v1.29.zip.part03",
+        "size": 8388608,
+        "file_id": "f_64p2c1j143vw",
+        "md5": "c3a9202118821e367f3a920d4c506d32",
+        "sha256": "35bcd6cf2425d60e603a3dd18221539546cc2939695c1f1bcc89f6b5810050d2"
+      },
+      {
+        "name": "AgentDash-PC-v1.29.zip.part04",
+        "size": 8388608,
+        "file_id": "f_67633n3b1i4c",
+        "md5": "02273a86da88ff200e3aba6fc24f0e20",
+        "sha256": "b782735295cabe671404fea60fa46343e95f75f867ba72dcd0cb9cf50ce3bfa0"
+      },
+      {
+        "name": "AgentDash-PC-v1.29.zip.part05",
+        "size": 7472868,
+        "file_id": "f_3y6y4a394r3m",
+        "md5": "91333a8b9c6036e381f04ec6ddca3563",
+        "sha256": "ad82b8524a639b850a7e341c711cd4be3ddbcd593e173041db77336eb493dc50"
+      }
+    ]
+  },
+  {
+    "name": "AgentDash-Setup-v1.29.exe",
+    "size": 32837223,
+    "sha256": "f3a7d0a5544e095ac3d3261b8a3c2f8d14535b71281869365197d53d8e4a3ce5",
+    "parts": [
+      {
+        "name": "AgentDash-Setup-v1.29.exe.part00",
+        "size": 8388608,
+        "file_id": "f_2j632q1d2m5u",
+        "md5": "ee0ce757df4f1040ece6d0449052350f",
+        "sha256": "59786566087818908e8a3957659292b1a12ec682a93ca9bcea893f0657727b48"
+      },
+      {
+        "name": "AgentDash-Setup-v1.29.exe.part01",
+        "size": 8388608,
+        "file_id": "f_3h136m5m2d25",
+        "md5": "17d65393d8420319ab29769bdb49bea5",
+        "sha256": "19cbd18409734d27dcf1fa254c332ca73284ae6adca0f6a64fa1fb33dfcc33ae"
+      },
+      {
+        "name": "AgentDash-Setup-v1.29.exe.part02",
+        "size": 8388608,
+        "file_id": "f_72y1n5d3e4h6",
+        "md5": "31bd207e293732ba45ce0c99398e44f7",
+        "sha256": "e14fb24f8444401ca5eaf821660ab735bd86e5d57cd9e428fcc4fe076e3865a3"
+      },
+      {
+        "name": "AgentDash-Setup-v1.29.exe.part03",
+        "size": 7671399,
+        "file_id": "f_1d13y5t1d3f2",
+        "md5": "5aac89c1138f737910e7e2a0eaaea5ba",
+        "sha256": "76d3f120526b73ad41d91c343da0b1a0767c0e8ffb576504eb33bffc920ed18a"
+      }
+    ]
+  }
+]

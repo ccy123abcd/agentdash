@@ -170,6 +170,19 @@ SETS = {
             ("dist/shots-promo-v2/09-pro-license.png", "AgentDash-Pro-License.png"),
         ],
     },
+    # v1.29：手机端 100dvh/九宫格两个 bug 的修复版。小件先探平台健康，
+    # 再 APK（57 KB），最后 47MB zip 和 32MB exe（D1 满时会在这一步停）。
+    "v129": {
+        "task": "t_a5c9e9b71bf3",
+        "manifest": "tools/v129-upload-manifest.json",
+        "files": [
+            ("dist/latest.json", "AgentDash-v1.29-latest.json"),
+            ("installer/AgentDash-Setup-v1.29.iss", "AgentDash-Setup-v1.29.iss"),
+            ("apk/dist/agent-dash.apk", "AgentDash-v1.29.apk"),
+            ("dist/AgentDash-PC-v1.29.zip", "AgentDash-PC-v1.29.zip"),
+            ("installer/output/AgentDash-Setup-v1.29.exe", "AgentDash-Setup-v1.29.exe"),
+        ],
+    },
     "v123": {
         "task": "t_a5c9e9b71bf3",
         "manifest": "tools/v123-upload-manifest.json",
@@ -281,5 +294,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129")
     raise SystemExit(main(sys.argv[1]))

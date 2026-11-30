@@ -56,6 +56,7 @@
 | v1.29 | fix(phone): Chrome91 不支持 100dvh 导致页面只有内容高、底部露黑；九宫格写死两行把 9 个图标挤到裁切；窗口底色对齐看板背景；APK 1.29 | 已提交 + tag；详见 CHANGELOG |
 | v1.30 | chore(release): 归档 v1.29 安装器 .iss；CHANGELOG 补两个手机端 bug 的根因与验收；README 记 WebView Chrome91 兼容基线 | 已提交 + tag；详见 CHANGELOG |
 | v1.31 | style(changelog): 统一换行符为 CRLF（v1.29 编辑时被整篇转成 LF，产生 719 行噪音 diff）；此后 release.py 追加的也是 CRLF | 已提交 + tag；详见 CHANGELOG |
+| v1.32 | chore(upload): 新增 v129 上传集（latest/iss/apk/zip 6 片/exe 4 片，13 件已交 LABOR） | 已提交 + tag；详见 CHANGELOG |
 
 ### v1.13 续开发注意
 

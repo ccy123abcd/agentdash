@@ -443,3 +443,7 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 ## v1.30 → v1.31 · 2026-11-30
 
 - style(changelog): 统一换行符为 CRLF（v1.29 编辑时被整篇转成 LF，产生 719 行噪音 diff）；此后 release.py 追加的也是 CRLF
+
+## v1.31 → v1.32 · 2026-11-30
+
+- chore(upload): 新增 v129 上传集（latest/iss/apk/zip 6 片/exe 4 片，13 件已交 LABOR）
