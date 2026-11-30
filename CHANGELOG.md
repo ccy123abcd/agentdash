@@ -439,3 +439,7 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 ## v1.29 → v1.30 · 2026-11-30
 
 - chore(release): 归档 v1.29 安装器 .iss；CHANGELOG 补两个手机端 bug 的根因与验收；README 记 WebView Chrome91 兼容基线
+
+## v1.30 → v1.31 · 2026-11-30
+
+- style(changelog): 统一换行符为 CRLF（v1.29 编辑时被整篇转成 LF，产生 719 行噪音 diff）；此后 release.py 追加的也是 CRLF
