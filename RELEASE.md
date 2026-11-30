@@ -14,9 +14,12 @@
 
 ## 一、两条铁律
 
-1. **每次改动都要打标签**：版本号 +0.01 → CHANGELOG 加节 → commit `[vX.YZF]` →
-   `git tag -a vX.YZF` → push。**没打 tag 不算做完**；
+1. **每次改动都要打标签**：版本号 +0.01 → CHANGELOG 加节 → commit `[vX.YZ]` →
+   `git tag -a vX.YZ` → push。**没打 tag 不算做完**；
    tag 必须指向包含该改动的最后一个提交（打完又补提交就 `git tag -f` 移动）。
+   **版本文档同步（v1.27 起硬性要求）**：`VERSION` / `CHANGELOG.md` / `README.md` 进度表必须同时跟上。
+   进度表已由 `tools/release.py` 的 `sync_readme_version()` 自动追加；但**新的坑要人工补 README 的
+   「续开发注意」小节**，纯工具/文档版不重打包时要在状态列写明对外包版本差一位的原因。
 2. **（v0.52 起废止）自用版与产品版互不覆盖**：两个仓库各有独立的 `backup` 裸仓库，
    只从自用版**复制**源码到产品版，绝不反向写回自用版 `E:/Projects/agent-dashboard`。
    → 自用版已退役，现在只有 `E:/Projects/agentdash` 一个仓库；本条只作历史记录保留。
@@ -32,9 +35,10 @@ runtime/python/python.exe tools/release.py --msg "fix(scope): 一句话"
 ```
 
 - 裸仓库：`E:/Projects/_backup/agentdash.git`（remote 名 `backup`），**禁止推公网**。
-- `tools/release.py` 已支持 `vX.YZF` 后缀，`next_version()` 从最新 tag 自动推下一版。
+- `tools/release.py` 的 `next_version()` 从最新 tag 自动推下一版；**当前线已取消 F 后缀**（v1.00 起正式版），
+  只有读老 tag 时才兼容 `vX.YZF`。
 - `package_pc.py` 的 `detect_version()` 从 git tag 读版本，无 git 时退读 CHANGELOG
-  箭头右侧；两种格式都兼容 F 后缀。**发版顺序：先 `release.py` 打 tag，再 `package_pc.py` 打包。**
+  箭头右侧；老 F 格式只为兼容历史产物。**发版顺序：先 `release.py` 打 tag，再 `package_pc.py` 打包。**
 
 ## 三、产品版专属边界
 

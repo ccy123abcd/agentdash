@@ -52,6 +52,7 @@
 | v1.25 | README 进度表补 v1.19~v1.24；修正安装器脚本号、上传集列表、`/api/*/status` 鉴权口径；FAQ 加 watchdog 静默断 | 文档-only；tag 已推 backup；对外包仍 v1.23 |
 | v1.26 | README 版本号改为指向 `VERSION` / git tag，不再硬编码 | 文档-only；tag 已推 backup；对外包仍 v1.23 |
 | v1.27 | fix(release): 自动同步 README 版本表（用户要求版本文档不偷懒）；补 v1.25/v1.26 行 | 已提交 + tag；详见 CHANGELOG |
+| v1.28 | docs(release): 权威发版文档去掉已废止的 F 后缀写法；写明 README 版本表与续开发注意必须同步 | 已提交 + tag；详见 CHANGELOG |
 
 ### v1.13 续开发注意
 
