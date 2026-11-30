@@ -9,7 +9,10 @@
 
 ---
 
-## 当前版本：v1.18
+## 当前版本：v1.24（对外发布包 v1.23）
+
+> 仓库版本 v1.24（`VERSION` + tag）与最新对外包 v1.23 差一位：v1.24 只动上传工具与安装器脚本，
+> 没有改运行代码，所以不重打包。对外看 `dist/latest.json` 的 `version`。
 
 **2026-11-19 起全项目单线**：只有本仓库 `E:/Projects/agentdash`，只有一个版本号。
 老仓库 `E:/Projects/agent-dashboard`（原自用版）**冻结归档、不再改动**，仅作回退参考。
@@ -18,9 +21,10 @@
 - 日常运行 = 本仓库源码；对外发布 = `package_pc.py` 打出的干净 zip
 - 发版纪律见 [`RELEASE.md`](RELEASE.md)，改动记录见 [`CHANGELOG.md`](CHANGELOG.md)
 
-## 当前进度与续开发要点（2026-11-28）
+## 当前进度与续开发要点（2026-11-30）
 
 > v1.09 / v1.10 已交 LABOR `in_review`；v1.11 仅补本文档与发版记录；v1.12 新增手机网络共享三态设置并修复 voucher 路由断连；v1.13 加 AI 审批弹窗、AI 额度面板、硬件详情卡。
+> v1.19~v1.24：修打包泄密、审批队列重复弹窗、包根 VERSION 漏写、英文模式 i18n，并补上传工具。
 > 每条版本的功能、验收与回退细节以 [`CHANGELOG.md`](CHANGELOG.md) 对应小节为准。
 
 ### 版本状态
@@ -37,6 +41,12 @@
 | v1.16 | ①修手机端 `hosts` 并发崩溃（`ensureSocket` 先快照，唤醒后不再「连不上、要手动重开」）；②设置页改分组卡片布局 + 快捷启动行/选择弹窗整体放大，窄屏叠单列；③APK 1.16 重编并装到真机 | 202 条全过（39+37+39+44+43）；APK 编译签名通过、真机装后 mic 自动恢复（383→666 递增） | **崩溃修复的真实场景（电脑睡眠唤醒）要等下次自然唤醒验证**，本轮不冒充已验；摄像头按用户决定不自动开启 |
 | v1.17 | ①设置页标题显示成 `set_sec_look` 键名（用户报「乱码」）—— 根因是 `i18n.py` 改了但 8865 没重启；②前端兜底：缺键时保留页面中文、不再把键名写进页面 | 217 条全过（39+37+39+44+43+15）；重启后四标题正确、七接口 200、mic 自动重连（108473→111466） | **改服务端模块必须重启 8865**，只刷页面不够（Python 不热加载）；已加 `test_v117.py` 在线上校验注入表 |
 | v1.18 | ①`/keys` 账户页整页中文 → 中英双语（35 个 `kp_*` 键；设置页「Set up」跳的就是这里）；②新增 `test_v118.py` 钉住页面双语 | 235 条全过（39+37+39+44+43+15+18）；`?lang=zh/en` 线上断言 + 浏览器渲染核对，英文页零中文 | 8865 已重启加载新文案；**`?lang=` 只影响静态注入，动态数据要真切配置才切** |
+| v1.19 | 修分发包混入 `apps.json.bak-*` 真实配置（token / 私人目录 / 启动器）；staging 与成品 zip 双重拦截 | 打包隐私审计已过；后续包不再含配置备份 |
+| v1.20 | 清理动作移到 `copy_dir` 之后（v1.19 只在复制前清，源码里的备份会被复制回来）+ 成品 zip 隐私审计兜底 | 47 MB 干净 zip 已交 LABOR |
+| v1.21 | 手机端 AI 审批队列按 id 去重 + 按服务端状态剪枝（已决的会被重新弹出、重复项点了只 409）；新增 `test_v121` | 真机/自动化已验；v1.21 包已交 LABOR |
+| v1.22 | `release.py` 补写包根 `VERSION`（连发三版后设置页版本仍显示 1.18） | 只动发版工具 + VERSION；未重打包 |
+| v1.23 | 英文模式 i18n 三处：手机 Pro 授权区块漏键名 `lic_state_active` / `lic_rebind_left` / `lic_fp` 且整块中文；`/desktop` 标题硬编码「灵枢」；`lic_hint` 指向手机上不存在的购买按钮 | 真机英文截图复核；zip 6 片 + exe 4 片已全部上传 LABOR，抽查下载 sha256 一致 |
+| v1.24 | 新增 promo3 / v123 上传集（语义化文件名 + 十片续传清单）、归档 v1.23 安装器 `.iss` | 只动上传工具与构建脚本；`v1.24` tag 已推 backup |
 
 ### v1.13 续开发注意
 
@@ -69,18 +79,27 @@
 - **测语言的正确姿势**：`?lang=en` 只影响**静态页面注入**；`/api/stats`、`/api/quota` 这些接口仍按 `apps.json` 的 `lang` 走。要验运行时长、电池状态这类**动态数据**的英文，必须真切 `lang` 再切回来，否则会误判成"英文没生效"（v1.18 踩过）。
 - **两种语言都要跑**：`python tools/test_v117.py`（主看板注入表）+ `python tools/test_v118.py`（`/keys` 页双语）。加文案/加页面后这两个都得绿。
 
+### v1.19~v1.24 续开发注意
+
+- ⚠️ **打包清理必须在 `copy_dir` 之后再做一遍**（v1.19 踩过）：只在复制前清源码里的 `apps.json.bak-*`，复制动作又把它带回 staging。`package_pc.py` 现在 staging 与成品 zip 双重隐私审计，别绕过；包内不许有配置备份、真实 token、API key、私钥。
+- **AI 审批队列要按 id 去重、按服务端状态剪枝**（v1.21）：已决定的请求会被重新弹出，队列堆重复项，点了只返回 409 卡死。改审批逻辑先看 `dashboard/approval_core.py` 与 `test_v121.py`。
+- **包根 `VERSION` 由 `release.py` 写**（v1.22）：漏写时设置页一直显示旧版本（读的是包根 VERSION，不是 git tag）。只发工具版不重打包时，仓库版本与对外包版本可以差一位，README 要写清楚差在哪。
+- ⚠️ **手机 UA 下不能整段过滤 `lic_*` 文案**（v1.23）：v1.09 改成手机端保留输码框后，旧过滤逻辑会让 `data-i18n` 回落中文、JS `T()` 直接打印键名。现在只挡 `lic_buy` 一条，购买按钮仍由前端按 `DESKTOP=false` 隐藏。加新键照旧走 `UI_ZH`/`UI_EN` + `check_parity()` 四项空 + **重启 8865**。
+- **LABOR 大附件用 `tools/upload_resume.py v123`**（8 MB 分片续传，`v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123`）：`D1_ERROR: Exceeded maximum DB size` 表示平台库满，小文件可能仍可传；平台**没有删除接口**（`DELETE /api/files/<id>` 返回 404），清空间只能找 Morty。下结论前先做梯度探测，别凭一次 500 就说配额墙。
+- **待办（用户 2026-11-30 拍板延后到下个版本）**：`watchdog.py --loop` 会静默死亡且无人拉起，手机重启后 RNDIS 不会自动开、麦克风静默断。方案与验收标准见项目记忆 `MEMORY-details.md` 的 **C 补**章节（托盘启动段加 `ensure_watchdog()`）。
+
 ### 续开发必须先读
 
 1. **开会话先看 LABOR**：`python ~/.workbuddy-ai/tools/labor.py tasks`。铁律在用户级 `MEMORY.md`，手册 `~/.workbuddy-ai/workbench.md`。
 2. **动手机端前**：读 `README.md` 的常亮/唤醒锁约定、`apk/src/com/zombieold/agentdash/MainActivity.java` 头注释。常亮 + 前台服务 + WakeLock 是设计特性，不是耗电 bug。
 3. **动授权/兑换前**：`dashboard/license_core.py`、`dashboard/voucher_core.py`、`tools/voucher_tool.py`。红线：私钥永不进包/仓库/附件；包内只有码哈希清单 + 公钥。
 4. **动协议/自更新前**：`dashboard/server.py` 的 `PROTOCOL_VERSION` / `_protocol_reject()` / `/api/apk/*`，以及 APK 的 `Updater.java`、`AgentFileProvider.java`、`MicService.java`。
-5. **发版收尾**：`runtime/python/python.exe tools/release.py --msg "..."`（版本 +0.01 → CHANGELOG → commit → tag → push），再 `package_pc.py`，安装器脚本按版号复制 `installer/AgentDash-Setup-v1.10.iss`。**没 tag 不算做完。**
+5. **发版收尾**：`runtime/python/python.exe tools/release.py --msg "..."`（版本 +0.01 → CHANGELOG → commit → tag → push），再 `package_pc.py`；安装器脚本按版号从最新的 `installer/AgentDash-Setup-v1.23.iss` 复制，exe 用 `ISCC.exe` 编译。顺序固定：**先 tag，再打包**（`detect_version()` 从 git tag 读版本）。**没 tag 不算做完。**
 
 ### 已知边界与坑
 
 - **LABOR 交活**：`labor.py done` 会报端点不匹配；直接 POST `/api/tasks/<id>/complete`，body 必须含 `{"handoff":{"done","next","files","blockers"}}`。
-- **LABOR 附件**：单次 ≤8MB，大文件用 `tools/upload_resume.py v109|v110` 分片续传；库曾满，Morty 清过一次。**传 `latest.json` 前先快照**，v1.09 曾被 v1.10 打包覆盖，已补 CORRECTED 版。
+- **LABOR 附件**：单次 ≤8MB，大文件用 `tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123` 分片续传；库曾满，Morty 清过一次，平台无删除接口。**传 `latest.json` 前先快照**，v1.09 曾被 v1.10 打包覆盖，已补 CORRECTED 版。
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
@@ -102,7 +121,8 @@ runtime\python\pythonw.exe dashboard\tray_v2.py
 
 > 接口鉴权：`/api/stats`、`/api/license/status` 这类只认请求头 `X-Token`；
 > `?k=` 查询参数只给图片类接口（`/api/cam/frame.jpg`）用。
-> `/api/mic/status`、`/api/cam/status` 免鉴权，方便手机侧看状态。
+> `/api/mic/status`、`/api/cam/status`、`/api/stats` **不检查 Pro 授权**（未激活也能看状态），
+> 但仍需 `X-Token` 鉴权；`?k=` 只给图片类接口（如 `/api/cam/frame.jpg`）用。
 
 ## 端口与单实例锁
 
@@ -155,6 +175,7 @@ package_pc.py    绿色分发包打包脚本（版本从 git tag 读）
 | 手机显示「待机中（电脑不在线，不录音）」 | 正常省电行为：连不上电脑就停采集、放唤醒锁，每 20 秒试连一次 |
 | 看板能开但麦克风/摄像头锁着 | 试用到期或未激活，见「授权模型」 |
 | 托盘图标在 Win11 看不到 | 被收进任务栏溢出区，点向上的小箭头 |
+| 手机重启后麦克风静默断、不会自愈 | 只有 `watchdog.py --loop` 会自动下发 `svc usb setFunctions rndis`；它可能被会话回收且无人拉起（待修，见 v1.19~v1.24 续开发注意）。临时恢复：手工下发 rndis 并重启手机 App；根治方案已记录待下个版本 |
 
 ## 第三方
 
