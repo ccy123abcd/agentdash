@@ -58,6 +58,8 @@
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `E:\Projects\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
+| v1.32 | 关掉 WebView 的系统焦点高亮框 —— 用键盘/遥控器/adb input 操作时，整个 WebView 外圈会被系统画一圈绿边（用户报「APP 多了个绿色边框」）；`setDefaultFocusHighlightEnabled(false)` | 已提交 + tag；APK 与 Play AAB 同为 **1.32 / 132**、扫描零命中；zip/exe 仍 v1.29 |
+
 ### v1.13 续开发注意
 
 - **AI 审批**：`dashboard/approval_core.py` 负责调 Worker，`server.py` 三条 `/api/approval/*` 是同源代理（手机不能直连，CORS 只放 `aivaultpro.com`）。只接受 `allow-once/allow-always/deny`，**绝不执行命令**。短信/弹窗都不要加"自动执行"路径。

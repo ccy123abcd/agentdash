@@ -147,6 +147,13 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         web.setBackgroundColor(0xFF060709);   // v1.29：与页面 --bg 一致，加载瞬间不闪色差
+        // v1.32：关掉系统默认的「焦点高亮框」。用键盘 / 遥控器 / adb input 操作时，
+        // WebView 会拿到 View 级焦点，系统就在**整个 WebView 外圈**画一圈绿色边框
+        // （用户报「APP 多了个绿色边框」）。触屏用户看不到，但插了键盘就会看到，
+        // 属于不该有的视觉噪音 —— 页面自己已经有完整的焦点样式。
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            web.setDefaultFocusHighlightEnabled(false);
+        }
         Updater.init(this);   // v1.10：APK 自更新下载的落脚点
 
         WebSettings s = web.getSettings();

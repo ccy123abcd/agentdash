@@ -520,3 +520,18 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 ### 回退
 
 - 手机端回退到 v1.29 会把那两条内网地址带回来，不建议；要回退就只回退功能不回退这次清理。
+
+## v1.31 → v1.32 · 2026-11-30
+
+- **修「APP 多了个绿色边框」**：用键盘 / 遥控器 / `adb shell input text` 操作时，WebView 会拿到
+  View 级焦点，系统就在**整个 WebView 外圈**画一圈绿色焦点高亮框
+  （`android:defaultFocusHighlightEnabled` 在 API 26+ 默认是开的）。
+  `MainActivity` 里加 `web.setDefaultFocusHighlightEnabled(false)`（带 SDK 判断）关掉，
+  页面自己的焦点样式不受影响。
+- **定位过程**（记下来省下次时间）：截图逐像素比对 → 绿框 bbox 正好等于 WebView 的 bounds
+  （171..2958 × 0..1432，让开摄像头挖孔和手势条，不是页面元素）→
+  `dumpsys activity top` 看到 `WebView{... .F......}` 处于 focused →
+  下拉通知栏让它失焦，绿框立刻消失 → 确认是**系统焦点高亮**，不是页面样式、也不是 v1.31 改出来的。
+- 触屏用户本来不会遇到：本次是 WB 用 `adb input text` 输开机密码时触发的，不是产品缺陷；
+  但插了蓝牙键盘就会看到，所以还是关掉。
+- 产物：APK 与 Play AAB **同为 1.32 / 132**，红线扫描零命中；实测同一套键盘解锁流程下绿框不再出现。
