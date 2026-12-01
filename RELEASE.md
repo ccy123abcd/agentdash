@@ -6,9 +6,9 @@
 
 > **2026-11-19 起：自用版退役，全项目单线。**
 > 用户拍板「从现在开始，没有什么自用版了，都是正式版」。
-> 唯一源码仓库 = `E:/Projects/agentdash`；本机日常也直接跑这个仓库
+> 唯一源码仓库 = `<项目根>`；本机日常也直接跑这个仓库
 > （8865 + 授权门控 + 本机已激活授权），发布时才用 `package_pc.py` 出干净 zip。
-> 老仓库 `E:/Projects/agent-dashboard` **冻结归档、不删**，只作回退参考，不再改动。
+> 老仓库 `<旧项目根>` **冻结归档、不删**，只作回退参考，不再改动。
 > 版本号统一从 **v0.52** 起、**取消 F 后缀**（`tools/release.py --version vX.YZ` 可显式指定）。
 > 下面第一节第 2 条（两库互不覆盖 / 只复制不反向写回）随之**废止**，其余条款继续有效。
 
@@ -20,8 +20,8 @@
 这条红线是有真实事故的：`MainActivity` 里写死了
 
 ```java
-private static final String FALLBACK_IP = "192.168.1.103";   // 开发机的 WLAN 地址
-private static final String[] USB_FALLBACK = {"10.44.74.158"}; // 旧的 RNDIS 地址
+private static final String FALLBACK_IP = "192.168.1.x";   // 开发机的 WLAN 地址
+private static final String[] USB_FALLBACK = {"192.168.42.x"}; // 旧的 RNDIS 地址
 ```
 
 从 **v0.06 一路发到 v1.29**，每一个发出去的 APK 里都有它们。**APK 里的常量是编译进 dex 的，
@@ -44,7 +44,7 @@ private static final String[] USB_FALLBACK = {"10.44.74.158"}; // 旧的 RNDIS �
 ### 已踩过的坑（写进来防复发）
 
 - `aapt2` 会把**资源源路径**记进 `resources.pb` / `resources.arsc`。用绝对路径编译就把
-  `E:\Projects\agentdash\...` 打进包里了 —— 现在 `build.py` 的 `aapt2` 步骤统一 `cwd=apk` 目录 + 相对路径。
+  `<项目根>\...` 打进包里了 —— 现在 `build.py` 的 `aapt2` 步骤统一 `cwd=apk` 目录 + 相对路径。
 - **dex 里的字符串是编译期固化的**，改源码不影响已经发出去的包；想清掉只能出新版本。
 - 白名单只有四个：`0.0.0.0`、`127.0.0.1`、`255.255.255.255`、`192.168.1.1`（通用占位）。
   往白名单里加东西 = 改红线，要用户点头。
@@ -85,8 +85,8 @@ private static final String[] USB_FALLBACK = {"10.44.74.158"}; // 旧的 RNDIS �
    **版本文档同步**：升版本时 `VERSION` / `CHANGELOG.md` / `README.md` 进度表必须同时跟上
    （进度表由 `sync_readme_version()` 自动追加）；**新的坑要人工补 README 的「续开发注意」小节**。
 2. **（v0.52 起废止）自用版与产品版互不覆盖**：两个仓库各有独立的 `backup` 裸仓库，
-   只从自用版**复制**源码到产品版，绝不反向写回自用版 `E:/Projects/agent-dashboard`。
-   → 自用版已退役，现在只有 `E:/Projects/agentdash` 一个仓库；本条只作历史记录保留。
+   只从自用版**复制**源码到产品版，绝不反向写回自用版 `<旧项目根>`。
+   → 自用版已退役，现在只有 `<项目根>` 一个仓库；本条只作历史记录保留。
 
 ## 二、收尾六步（缺一不可）
 
@@ -101,7 +101,7 @@ runtime/python/python.exe tools/release.py --msg "fix(scope): 一句话"
 runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 ```
 
-- 裸仓库：`E:/Projects/_backup/agentdash.git`（remote 名 `backup`），**禁止推公网**。
+- 裸仓库：`<裸仓库>`（remote 名 `backup`），**禁止推公网**。
 - `tools/release.py` 的 `next_version()` 从最新 tag 自动推下一版；**当前线已取消 F 后缀**（v1.00 起正式版），
   只有读老 tag 时才兼容 `vX.YZF`。
 - `package_pc.py` 的 `detect_version()` 从 git tag 读版本，无 git 时退读 CHANGELOG
@@ -209,7 +209,7 @@ UA 天然每个请求都带，所以选 UA。判断用 `"play/1" in ua`（UA 已
 
 1. `aapt2 link --proto-format` 另出一份 proto 清单 + `resources.pb`（普通 APK 用不上这份）；
 2. 拼模块 zip：`manifest/AndroidManifest.xml`、`resources.pb`、`res/...`、`dex/classes.dex`；
-3. `java -jar E:\AndroidDev\bundletool\bundletool.jar build-bundle --modules base-module.zip --output x.aab`
+3. `java -jar <工具链目录>\bundletool\bundletool.jar build-bundle --modules base-module.zip --output x.aab`
    —— BundleConfig.pb 由 bundletool 补，**不要手写 protobuf**；
 4. `bundletool validate --bundle=x.aab` 真解析一遍；
 5. `jarsigner` 给 AAB 签名（bundletool 只管结构不管签名，**没签名的 AAB 传不了 Play**）。

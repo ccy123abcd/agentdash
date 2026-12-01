@@ -7,7 +7,7 @@
 ## v0.01 · 2026-11-06
 
 - 产品定名 **AgentDash**，中文名 **灵枢**，副标题 `AGENTDASH: WEB CAM VIBE CODING`。
-- 项目目录由 `E:/Projects/droiddeck` 改名为 `E:/Projects/agentdash`，同步 3 份文档中的 4 处路径引用。
+- 项目目录由 `droiddeck` 改名为 `<项目根>`，同步 3 份文档中的 4 处路径引用。
 - 建立本地 git 仓库与本地裸仓库备份，具备版本管理、备份与回退能力。
 - 代码文件、`DD-` 激活码前缀、文档原有章节与内部版本号（v1.0 / v0.1 草案）**均未改动**。
 
@@ -20,7 +20,7 @@
 
 ## v0.02 → v0.46F · 2026-11-15
 
-- **代码首次移植**：把自用版 `E:/Projects/agent-dashboard` 的 `dashboard/`、
+- **代码首次移植**：把自用版 `<旧项目根>` 的 `dashboard/`、
   `apk/` 源码、`package_pc.py`、打包与授权工具、托盘/看门狗启动脚本
   共 75 个文件**复制**（非移动）进本仓库，原仓库一字未动。
 - **端口错开**：TCP 看板 8765→8865、UDP 发现 8766→8866、摄像头 8768→8868、
@@ -29,7 +29,7 @@
 - **出厂身份清理**：`dashboard/apps.json` 改为干净出厂配置（token 空、
   无私人启动器），首启每机随机 token + `/api/pair` 自动配对；
   源码里两处 legacy 兜底 token 换成产品版专用值，与自用版不同；
-  自用机 IP `192.168.1.103` 全部替换为通用示例 `192.168.1.1`。
+  自用机 IP `192.168.1.x` 全部替换为通用示例 `192.168.1.1`。
 - **文档**：新增 §15「自用版 v0.03→v0.46 已验证结论回填」，
   把授权、配对、分发、常亮设计、断线退避、USB 网络方案写进规划；
   README 修正端口表与目录结构、状态描述。
@@ -69,7 +69,7 @@
 **v1.00 = 第一个正式版。** 自用版退役，全项目单线；此后所有维护与改动都只在 v1.x 上进行。
 
 ### 单线合并
-- 唯一源码仓库 `E:/Projects/agentdash`；老仓库 `E:/Projects/agent-dashboard` **冻结归档、不删**，
+- 唯一源码仓库 `<项目根>`；老仓库 `<旧项目根>` **冻结归档、不删**，
   仅作回退参考（旧桌面快捷方式与坏掉的 `.lnk` 备份在它的 `backup/` 里）。
 - 版本线统一，**取消 F 后缀**，从 v1.00 起连续递增；`tools/release.py --version vX.YZ` 可显式指定。
 - 本机自启三项（`HKCU\...\Run` 的 AgentDash / ZoomCam / AgentDashWatchdog）与桌面入口全部改指本仓库。
@@ -426,7 +426,7 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 ### 验收（真机 Pixel 3 XL）
 
 - 全新安装 APK 1.29（先 uninstall 再 install）：首启自动发现并连上电脑，看板有实时数据；
-  麦克风授权后 frames 持续增长（3699 → 后续），`client=192.168.254.49`（USB RNDIS）。
+  麦克风授权后 frames 持续增长（3699 → 后续），`client=<USB 共享网段>`（USB RNDIS）。
 - 启动页 9 个图标完整、三行等高、无文字截断；底部黑边从 172px 降到 37px（系统手势条）。
 - PC 侧：`package_pc.py` 出 47.1 MB 干净包（隐私审计通过）；Inno Setup 编译
   `AgentDash-Setup-v1.29.exe` 32.8 MB，静默安装到临时目录 → 132.2 MB / 3110 文件、
@@ -461,7 +461,7 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
   `renderProGate()` 只输出「去设置里输激活码 / 兑换码」。**一份源码，禁止两份代码、禁止分叉。**
 - **AAB 本机自造**：本机无 Gradle，用 `aapt2 link --proto-format` 出 proto 清单 + `resources.pb`，
   手工拼 base 模块 zip，交 `bundletool build-bundle` 补 `BundleConfig.pb`，`bundletool validate` 校验，
-  `jarsigner` 签名（bundletool 不负责签名）。bundletool 放 `E://AndroidDev//bundletool//`，不进仓库。
+  `jarsigner` 签名（bundletool 不负责签名）。bundletool 放 `<工具链目录>//bundletool//`，不进仓库。
 - **版本号**：AAB 与普通版 APK 同为 `versionName 1.29` / `versionCode 129`（单里确认按 v1.29 做，不另立 v1.24）。
   仓库 tag 走到 v1.30 是因为源码有改动；**对外包仍是 v1.29，本次未重打包**。
 - **`RELEASE.md` 新增四章「普通版 / Play 版」**：开关链路、AAB 打法与校验姿势、两版同号政策、禁止两份代码。
@@ -489,13 +489,13 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 
 ### 红线：交付件里不许有开发机的 IP / 路径（用户当场定为红线）
 
-- **事故**：`MainActivity.java` 写死 `FALLBACK_IP = "192.168.1.103"`（本机 WLAN 地址）与
-  `USB_FALLBACK = {"10.44.74.158"}`（旧 RNDIS 地址），从 v0.06 一路发到 v1.29 ——
+- **事故**：`MainActivity.java` 写死 `FALLBACK_IP = "192.168.1.x"`（本机 WLAN 地址）与
+  `USB_FALLBACK = {"192.168.42.x"}`（旧 RNDIS 地址），从 v0.06 一路发到 v1.29 ——
   **每一个发出去的 APK 都带着**。dex 里的常量编译期固化，发出去收不回来，只能换版本号重发。
 - **清掉**：`FALLBACK_IP` → `192.168.1.1`（通用占位，路由器网关，谁看都一样）；
   `USB_FALLBACK` → 空数组（候选地址本来就从各网卡推 `.1` / `.168` + UDP 广播，那条写死的地址早就连不上）。
 - **顺手抓出第二处**：`aapt2` 会把**资源源路径**记进 `resources.pb`，用绝对路径编译就把
-  `E://Projects//agentdash//apk//res//...` 一起打进 AAB。改成 `cwd=apk` + 相对路径，现在记的是 `res\...`。
+  `<项目根>//apk//res//...` 一起打进 AAB。改成 `cwd=apk` + 相对路径，现在记的是 `res\...`。
 - **闸门**：新增 `tools/scan_private.py`，扫本机真实 IP / 真实 token / 本机绝对路径 /
   任意非白名单内网 IP / 疑似密钥；`apk/build.py` 结尾自动跑，**命中就 sys.exit 不出包**。
   `--self-test` 拿 v1.29 老包验，必须报出那两条地址（已验：命中 2 处）。
@@ -540,16 +540,16 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 
 ### 红线续：分发包里还藏着 25 处开发机信息（打 v1.32 zip 时扫出来的）
 
-- **`dashboard/__pycache__/` 15 个 pyc**：每个都嵌着 `E://Projects//agentdash//...` 和
-  `C://Users//<用户名>`。staging 是复用目录，上一轮遗留的 pyc 没被清掉 —— `IGNORE` 只管
+- **`dashboard/__pycache__/` 15 个 pyc**：每个都嵌着 `<项目根>//...` 和
+  `用户目录`。staging 是复用目录，上一轮遗留的 pyc 没被清掉 —— `IGNORE` 只管
   「复制时别带过来」，管不了「已经在那儿的」。新增 `purge_excluded()`：复制后按
   **同一份 `IGNORE_PATTERNS`** 全量走一遍，见到就删，幂等。
   （第一版只清了 pyc，`make_readme.py` 照样躺在 staging 里被打了进去 —— 所以改成按清单全扫，
   这正是「只管复制不管残留」这个坑的第二条证据。）
-- **`dashboard/extract_icons.py`**：`APPS` 里写死 `C://Users//<用户名>//AppData//...` 和两个 E: 盘路径。
+- **`dashboard/extract_icons.py`**：`APPS` 里写死 `用户目录//AppData//...` 和两个 E: 盘路径。
   这个文件**不能删**（`icons_dyn` 运行时要 import 它的 `save_icon`），改成
   `%LOCALAPPDATA%` / `%APPDATA%` / `%ProgramFiles%` 展开。
-- **`dashboard/make_readme.py`**：开发期文档生成器，里面有 `D://Desktop//杂//A`、`E://Projects//agent-dash`；
+- **`dashboard/make_readme.py`**：开发期文档生成器，里面有 `桌面//杂//A`、`<项目根>//agent-dash`；
   没有任何模块 import 它 → 加进 `IGNORE`，不进包。
 - **注释里的开发机 RNDIS 网段**：`netinfo.py` / `server.py` 的 `10.194.163.x` → 通用示例 `192.168.42.x`
   （代码本身按网卡实时探测，不依赖这个例子）。

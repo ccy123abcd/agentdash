@@ -535,7 +535,7 @@ public class MainActivity extends Activity {
         startMicService();
     }
 
-    /** "http://10.194.163.168:8865" → "10.194.163.168" */
+    /** "http://192.168.42.x:8865" → "192.168.42.x" */
     private static String hostOf(String url) {
         try {
             String s = url.replace("http://", "").replace("https://", "");
@@ -660,7 +660,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** 麦克风推流：状态 {"on":true,"host":"10.194.163.168","level":0.12,"msg":"running"} */
+        /** 麦克风推流：状态 {"on":true,"host":"192.168.42.x","level":0.12,"msg":"running"} */
         @JavascriptInterface
         public String micState() {
             return MicService.stateJson();
@@ -1047,7 +1047,7 @@ public class MainActivity extends Activity {
                 // 每轮都重发一次，路由器丢包也能兜住
                 sendProbe(sock, msg, "255.255.255.255");
                 // 手机所有网卡各自广播一遍：WiFi 断了、只剩 USB 共享时，
-                // 靠 10.194.163.255 这条也能找到电脑
+                // 靠 USB 共享网段的 .255 这条也能找到电脑
                 for (int k = 0; k < subs.size(); k++) sendProbe(sock, msg, subs.get(k));
 
                 long roundEnd = Math.min(deadline, System.currentTimeMillis() + 900);
@@ -1134,7 +1134,7 @@ public class MainActivity extends Activity {
     }
 
     /** 本机所有网卡所在子网的广播地址（WiFi 一条、USB 共享一条……）
-     *  比如 192.168.1.106 -> 192.168.1.255，10.194.163.117 -> 10.194.163.255 */
+     *  比如 192.168.1.x -> 网段广播 .255，USB 共享网段同理 */
     private List<String> subnetBroadcasts() {
         Set<String> out = new LinkedHashSet<String>();
         try {

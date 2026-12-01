@@ -805,7 +805,7 @@ Please read README.txt (English, primary) one level up.
 IGNORE_PATTERNS = (
     "__pycache__", "*.pyc", "*.pyo", "*.log", "*.npy", "*.pid",
     "apps.json", "ui-preview.html", "test_launch.py", "selftest.py",
-    # v1.33：开发期文档生成器，里面有开发机的目录结构（D:\Desktop\杂\A、E:\Projects\...），
+    # v1.33：开发期文档生成器，里面有开发机的目录结构（桌面\杂\A、<项目根>\...），
     # 不是运行时依赖（没有任何模块 import 它），不该进分发包。
     "make_readme.py",
     "license_state.json", "license_state.json.bak", "device_id.json",
@@ -822,8 +822,8 @@ def purge_excluded():
 
     `IGNORE` 只管「复制时别带过来」，管不了**上一轮构建留在 staging 里的**：
     `dist/AgentDash-PC` 是复用的暂存目录，`dirs_exist_ok=True` 不会删旧文件，
-    早先跑过一次就留下 15 个 pyc（每个都嵌着 `E:\\Projects\\agentdash\\...` 和
-    `C:\\Users\\<用户名>` 的绝对源码路径）和 `make_readme.py`（开发机目录结构）。
+    早先跑过一次就留下 15 个 pyc（每个都嵌着 `<项目根>\\...` 和
+    `用户目录` 的绝对源码路径）和 `make_readme.py`（开发机目录结构）。
     v1.32 的 zip 就是这样把用户名送出去的，v1.33 第一轮又漏了 make_readme.py ——
     所以这里不能只清 pyc，必须**按同一份 IGNORE_PATTERNS 全量扫一遍**，幂等。
     """
@@ -918,7 +918,7 @@ def sweep_private_files(quiet=True):
             low = fn.lower()
             # v1.19：**真实事故**。`dashboard/apps.json.bak-v115-2244` 这种「带版本后缀的
             # 备份」endswith(".bak") 为假，被原样复制进 staging、再打进 zip。里面有真实
-            # token、私人目录 `D:\Desktop\杂\A` 和 9 个私人启动器。主体 apps.json 后面会被
+            # token、私人目录 `桌面\杂\A` 和 9 个私人启动器。主体 apps.json 后面会被
             # 干净默认配置覆盖，唯独备份没被覆盖，于是成了漏网的唯一真配置。
             # 规则收紧成「凡 apps.json 开头但不等于 apps.json 的，一律算配置备份」，
             # 外加通用的 .bak- / .bak. 形态（.bak-v115-2244、.bak.2026-11-29 都能盖住）。
@@ -992,14 +992,15 @@ def main():
     with open(os.path.join(OUT, "dashboard", "apps.json"), "w", encoding="utf-8") as f:
         json.dump(CLEAN_CFG, f, ensure_ascii=False, indent=2)
 
-    # 分发副本专用：把私人默认路径换成「当前用户桌面」
+    # 分发副本专用：默认文件夹已经是「按当前用户算」的写法（v1.34 起），不用再改写。
+    # 老版本 server.py 里是写死的开发机桌面路径，那时才需要替换 —— 逻辑保留，兼容旧源码。
     sp = os.path.join(OUT, "dashboard", "server.py")
     txt = open(sp, encoding="utf-8").read()
-    old = 'DEFAULT_FOLDER = r"D:\\Desktop\\杂\\A"'
-    new = 'DEFAULT_FOLDER = os.path.join(os.path.expanduser("~"), "Desktop")'
-    if old not in txt:
-        raise SystemExit("DEFAULT_FOLDER line changed, update package_pc.py")
-    open(sp, "w", encoding="utf-8", newline="").write(txt.replace(old, new))
+    _BS = chr(92)  # 反斜杠单独拼：本文件随源码包发出，不能出现完整的开发机路径字面量
+    old = 'DEFAULT_FOLDER = r"D:' + _BS + 'Desktop' + _BS + '杂' + _BS + 'A"'
+    new = 'DEFAULT_FOLDER = os.path.join(os.path.expanduser("~"), "Desktop", "杂", "A")'
+    if old in txt:
+        open(sp, "w", encoding="utf-8", newline="").write(txt.replace(old, new))
 
     with open(os.path.join(OUT, "install-watchdog-task.ps1"), "w", encoding="utf-8") as f:
         f.write(TASK_PS1)

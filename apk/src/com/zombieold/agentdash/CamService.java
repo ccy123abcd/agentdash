@@ -118,7 +118,7 @@ public class CamService extends Service {
                 + ",\"msg\":\"" + msg.replace("\"", "'") + "\"}";
     }
 
-    /** 把 "10.194.163.168,192.168.1.1" 拆成候选列表（去重、去空） */
+    /** 把 "192.168.42.x,192.168.1.1" 拆成候选列表（去重、去空） */
     private void setHosts(String csv) {
         if (csv == null) return;
         List<String> list = new ArrayList<>();

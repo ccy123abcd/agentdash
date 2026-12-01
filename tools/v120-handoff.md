@@ -1,7 +1,7 @@
 # AgentDash v1.20 — Handoff
 
 - 单号：`t_c5cfb1f481be`（标题已由 Morty 改为 v1.20）
-- 仓库：`E:/Projects/agentdash`，HEAD `73435ba [v1.20]`，tag `v1.20`（== HEAD），已推裸仓库 `backup`
+- 仓库：`<项目根>`，HEAD `73435ba [v1.20]`，tag `v1.20`（== HEAD），已推裸仓库 `backup`
 - 交付版本：**v1.20**（不是标题早期的 v1.13 / v1.15）
 - 交接时间：2026-11-29
 

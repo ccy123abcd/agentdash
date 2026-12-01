@@ -2,15 +2,15 @@
 """AGENT 看板 APK 构建脚本（不用 Gradle，直接 aapt2 + javac + d8 + apksigner）
 
 依赖：
-  E:\\AndroidDev\\jdk   —— Temurin JDK 17
-  E:\\AndroidDev\\sdk   —— Android SDK（build-tools;34.0.0 + platforms;android-34）
-  E:\\AndroidDev\\bundletool\\bundletool.jar —— 只有 --play 出 AAB 时才需要
+  <工具链目录>\\jdk   —— Temurin JDK 17
+  <工具链目录>\\sdk   —— Android SDK（build-tools;34.0.0 + platforms;android-34）
+  <工具链目录>\\bundletool\\bundletool.jar —— 只有 --play 出 AAB 时才需要
 用法：
   python apk/build.py           普通版 → dist/agent-dash.apk
   python apk/build.py --play    Play 版 → dist/agent-dash-play.apk + dist/agent-dash-play.aab
   python apk/build.py --play --no-aab   只出 Play 版 APK（装机自测，不拼 AAB）
 产物：
-  E:\\Projects\\agentdash\\apk\\dist\\
+  <项目根>\\apk\\dist\\
 """
 import glob
 import os
@@ -20,7 +20,7 @@ import sys
 import zipfile
 
 APK_DIR = os.path.dirname(os.path.abspath(__file__))
-DEV = r"E:\AndroidDev"
+DEV = r"<工具链目录>"
 # v0.48：允许用环境变量把中间产物/输出放到别处，避免每次编译都清空
 # apk/build 与 apk/dist（在受限环境里 rmtree 会被安全策略拦下）。
 BUILD = os.environ.get("AGENTDASH_BUILD_DIR") or os.path.join(APK_DIR, "build")
@@ -59,7 +59,7 @@ D8 = os.path.join(BT, "d8.bat")
 JAVA = os.path.join(JAVA_HOME, "bin", "java.exe")
 JARSIGNER = os.path.join(JAVA_HOME, "bin", "jarsigner.exe")
 # v1.30：AAB 用 bundletool 组装/校验。本机没有 Gradle，只能手工拼 base 模块。
-# 放在 E:\AndroidDev 下（和 jdk/sdk 同级，不进仓库、不随包分发）。
+# 放在 <工具链目录> 下（和 jdk/sdk 同级，不进仓库、不随包分发）。
 BUNDLETOOL = os.path.join(DEV, "bundletool", "bundletool.jar")
 
 ENV = dict(os.environ, JAVA_HOME=JAVA_HOME, PATH=JAVA_HOME + "\\bin;" + os.environ["PATH"])
@@ -153,7 +153,7 @@ def main():
 
     # 1. 资源编译
     # v1.31：cwd 设成 apk 目录、路径全部写相对 —— aapt2 会把**资源源路径**记进
-    # resources.pb / resources.arsc，用绝对路径就把 `E:\Projects\...` 一起打进包了
+    # resources.pb / resources.arsc，用绝对路径就把 `<项目根>\...` 一起打进包了
     # （红线扫描抓到的第一处就是它）。相对路径记下来是 `res/...`，干净。
     res_zip = os.path.join(BUILD, "res.zip")
     run([AAPT2, "compile", "--dir", "res", "-o", res_zip],

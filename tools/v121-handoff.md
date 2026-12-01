@@ -1,7 +1,7 @@
 # AgentDash v1.21 — Handoff
 
 - 单号：`t_c5cfb1f481be`
-- 仓库：`E:\Projects\agentdash`，HEAD `9620d1a [v1.21] fix(approval): 手机端审批队列按 id 去重 + 按服务端状态剪枝（已决的会被重新弹出、队列堆重复项，点了只 409 卡死）；新增 test_v121`，tag `v1.21`（== HEAD），已推裸仓库 `backup`
+- 仓库：`<项目根>`，HEAD `9620d1a [v1.21] fix(approval): 手机端审批队列按 id 去重 + 按服务端状态剪枝（已决的会被重新弹出、队列堆重复项，点了只 409 卡死）；新增 test_v121`，tag `v1.21`（== HEAD），已推裸仓库 `backup`
 - 交付版本：**v1.21**
 - 交接时间：2026-11-29 21:15:23
 

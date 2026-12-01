@@ -142,7 +142,9 @@ def _block_sizes():
             if pair:
                 out[k] = list(pair)
     return out
-DEFAULT_FOLDER = r"D:\Desktop\杂\A"
+# v1.34：默认文件夹改成按当前用户算（原来写死开发机的桌面路径，会随源码/分发包发出去）。
+# 运行时优先用 apps.json 里记的 folder，这里只是全新安装时的兜底。
+DEFAULT_FOLDER = os.path.join(os.path.expanduser("~"), "Desktop", "杂", "A")
 CONFIG.setdefault("auto_update", False)   # v1.04：默认关，用户主动打开才自动下载
 # v1.08：匿名诊断回传，默认关（opt-in）；端点默认指向平台，可被用户配置覆盖。
 CONFIG.setdefault("diag_enabled", False)

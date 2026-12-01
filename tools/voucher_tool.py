@@ -14,7 +14,7 @@
      → dashboard/voucher_payload.json（明文码，绝不进包，只用来交附件）
      → tools/voucher_codes.txt（每行一个明文码，交 LABOR 附件）
   2) 生产：Morty 用他的离线私钥对 payload 的 canonical bytes 签名 → 回传 sig(hex)+pub(hex)
-  2b) 开发：python tools/voucher_tool.py sign --key E:/Projects/_keys/.../voucher_dev.key
+  2b) 开发：python tools/voucher_tool.py sign --key <仓库外的私钥目录>/voucher_dev.key
      → dashboard/voucher_manifest.json（哈希清单+sig）+ voucher_pubkey.json（公钥）
   3) python tools/voucher_tool.py check
 """

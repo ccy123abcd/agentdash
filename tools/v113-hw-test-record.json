@@ -43,7 +43,7 @@
       "value": 1.0,
       "readable": true,
       "source": "ping <phone client ip from mic_bridge>",
-      "host": "10.218.251.113"
+      "host": "<测试机地址，已脱敏>"
     }
   },
   "rows": [

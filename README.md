@@ -16,8 +16,8 @@
 对外发布包另看 `dist/latest.json` 的 `version`：仓库版本与对外包版本允许差一位
 （只改工具/文档的版本不重打包），具体差在哪看下面进度表的状态列。
 
-**2026-11-19 起全项目单线**：只有本仓库 `E:/Projects/agentdash`，只有一个版本号。
-老仓库 `E:/Projects/agent-dashboard`（原自用版）**冻结归档、不再改动**，仅作回退参考。
+**2026-11-19 起全项目单线**：只有本仓库 `<项目根>`，只有一个版本号。
+老仓库 `<旧项目根>`（原自用版）**冻结归档、不再改动**，仅作回退参考。
 
 - 版本号从 v1.00 起连续递增（`v1.01`、`v1.02`…），**不再有 F 后缀**
 - 日常运行 = 本仓库源码；对外发布 = `package_pc.py` 打出的干净 zip
@@ -56,11 +56,11 @@
 | v1.29 | fix(phone): Chrome91 不支持 100dvh 导致页面只有内容高、底部露黑；九宫格写死两行把 9 个图标挤到裁切；窗口底色对齐看板背景；APK 1.29 | 已提交 + tag；详见 CHANGELOG |
 | v1.30 | ①手机端新增 **Play 构建变体**（`apk/build.py --play`：UA 带 `play/1`、摘掉站外付费入口、手工拼 base 模块 + bundletool 校验 + jarsigner 签名）；②`RELEASE.md` 新增「普通版 / Play 版」双版本纪律；③补记：v1.30~v1.32 三个**纯文档 tag 已撤销**（内容都在本版之前的提交里） | 已提交 + tag；AAB 与普通版 APK **同为 versionName 1.29 / versionCode 129**；对外包仍 v1.29（本次只新增 Play 变体、未重打包） |
 
-| v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `E:\Projects\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
+| v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
 | v1.32 | 关掉 WebView 的系统焦点高亮框 —— 用键盘/遥控器/adb input 操作时，整个 WebView 外圈会被系统画一圈绿边（用户报「APP 多了个绿色边框」）；`setDefaultFocusHighlightEnabled(false)` | 已提交 + tag；APK 与 Play AAB 同为 **1.32 / 132**、扫描零命中；zip/exe 仍 v1.29 |
 
-| v1.33 | 🚨 分发包红线续：清掉 staging 遗留 pyc（嵌着 `C:\Users\<用户名>`）、`extract_icons.py` 写死的用户目录、`make_readme.py` 里的开发机路径、注释里的 RNDIS 网段；扫描器加目录白名单；`build.py` 不再清空 `apk/dist`（会删掉上一版产物） | 已提交 + tag；四个产物同号 **1.33 / 133**，zip 与 exe 扫描零命中 |
+| v1.33 | 🚨 分发包红线续：清掉 staging 遗留 pyc（嵌着 `用户目录`）、`extract_icons.py` 写死的用户目录、`make_readme.py` 里的开发机路径、注释里的 RNDIS 网段；扫描器加目录白名单；`build.py` 不再清空 `apk/dist`（会删掉上一版产物） | 已提交 + tag；四个产物同号 **1.33 / 133**，zip 与 exe 扫描零命中 |
 
 ### v1.13 续开发注意
 
@@ -135,13 +135,13 @@
 
 用户 2026-11-30 定死：**交付件命中一处就不许发**。完整条款见 `RELEASE.md` 〇章。
 
-- **事故**：`MainActivity` 写死 `FALLBACK_IP="192.168.1.103"`（开发机 WLAN 地址）+
-  `USB_FALLBACK={"10.44.74.158"}`，从 v0.06 发到 v1.29，**每个 APK 都带着**。
+- **事故**：`MainActivity` 写死 `FALLBACK_IP="192.168.1.x"`（开发机 WLAN 地址）+
+  `USB_FALLBACK={"192.168.42.x"}`，从 v0.06 发到 v1.29，**每个 APK 都带着**。
   dex 里的常量编译期固化，发出去收不回来，只能换版本号重发。v1.31 清掉。
 - **闸门**：`apk/build.py` 结尾自动跑 `tools/scan_private.py`，命中即 `sys.exit` 不出包；
   打 zip/exe、发任何附件之前也要单独跑一遍。自检 `--self-test` 必须能报出 v1.29 老包里的那两条地址。
 - **aapt2 会把资源源路径记进 `resources.pb` / `resources.arsc`** —— 必须 `cwd=apk` + 相对路径编译，
-  否则 `E:\Projects\...` 直接进包（v1.31 之前就是绝对路径，AAB 里被抓到）。
+  否则 `<项目根>\...` 直接进包（v1.31 之前就是绝对路径，AAB 里被抓到）。
 - **别写死任何「只对开发机成立」的值**：地址靠自动发现、路径运行时算、凭证靠 `/api/pair`。
   新装用户**不需要知道任何 IP**，首启会自动发现电脑（v1.31 已实测：卸载重装后 10 秒内连上）。
 - 白名单只有 `0.0.0.0` / `127.0.0.1` / `255.255.255.255` / `192.168.1.1`（通用占位）。

@@ -3,7 +3,15 @@
     "name": "AgentDash-Setup-v1.33.exe",
     "size": 31140578,
     "sha256": "2a5ff666701e7f663cfbbee7be8f0bc4e9bb56766b1f9250e6bf5a0f155f55e5",
-    "parts": [],
-    "failed": "AgentDash-Setup-v1.33.exe.part00"
+    "parts": [
+      {
+        "name": "AgentDash-Setup-v1.33.exe.part00",
+        "size": 8388608,
+        "file_id": "f_5z23604u6z1w",
+        "md5": "03e02a01de2d07fd803d7bdd93c55b61",
+        "sha256": "130f80f46e0cfd5ecf85f8053d560f3c48ab1e6640ec73130b83f751479096cf"
+      }
+    ],
+    "failed": "AgentDash-Setup-v1.33.exe.part01"
   }
 ]

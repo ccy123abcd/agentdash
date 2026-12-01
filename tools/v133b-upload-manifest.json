@@ -31,8 +31,28 @@
         "file_id": "f_472y2w445k4s",
         "md5": "d445fdf00c8b4ec81e6602cdf9065c2d",
         "sha256": "8c232f09f14c5684e7a8d3c972d91ea648aead63c02af5d0ce1a21fbd8e34f40"
+      },
+      {
+        "name": "AgentDash-PC-v1.33.zip.part04",
+        "size": 8388608,
+        "file_id": "f_2r68y3j1s6gz",
+        "md5": "5a1c629a4b879c3f327852304a3fc46f",
+        "sha256": "10fd6192e5cfa92fea99a8cf5c529b016a0fad7b68384ac4605c6ff702d1d244"
+      },
+      {
+        "name": "AgentDash-PC-v1.33.zip.part05",
+        "size": 4840236,
+        "file_id": "f_33y14586r507",
+        "md5": "c4249a01d8aea14e73220c9a26bc98a4",
+        "sha256": "fcd733daa57318f828ed4e6bf9bec4daf7f84ece5cdfcd45c742fca16ade9486"
       }
-    ],
-    "failed": "AgentDash-PC-v1.33.zip.part04"
+    ]
+  },
+  {
+    "name": "AgentDash-Setup-v1.33.exe",
+    "size": 31140578,
+    "sha256": "2a5ff666701e7f663cfbbee7be8f0bc4e9bb56766b1f9250e6bf5a0f155f55e5",
+    "parts": [],
+    "failed": "AgentDash-Setup-v1.33.exe.part00"
   }
 ]

@@ -3,8 +3,8 @@
 
 红线：**交付件里不许出现开发机自己的网络信息、凭证、本机路径。**
 这条红线是有真实事故的：`MainActivity` 里写死
-`FALLBACK_IP = "192.168.1.103"`（开发机的 WLAN 地址）和
-`USB_FALLBACK = {"10.44.74.158"}`（旧的 RNDIS 地址），从 v0.06 一路发到 v1.29 ——
+`FALLBACK_IP = "192.168.1.x"`（开发机的 WLAN 地址）和
+`USB_FALLBACK = {"192.168.42.x"}`（旧的 RNDIS 地址），从 v0.06 一路发到 v1.29 ——
 每一个发出去的 APK 都带着它们。**APK 里的常量是编译进 dex 的，发出去就收不回来**，
 只能靠这层闸门挡住下一次。
 
@@ -109,7 +109,11 @@ def scan(path, ips, token):
         pats.append(("本机真实 IP", ip.encode()))
     if token and len(token) >= 8:
         pats.append(("本机真实 token", token.encode()))
-    for s in ("E:\\Projects", "D:\\Desktop", "C:\\Users", os.path.expanduser("~")):
+    # 开发机路径前缀。反斜杠单独拼（chr(92)）—— 本文件自己也要随源码包发出去，
+    # 写成完整字面量的话，扫描器会把「自己」判成命中，那就没法用了。
+    _BS = chr(92)
+    for s in ("E:" + _BS + "Projects", "D:" + _BS + "Desktop", "C:" + _BS + "Users",
+              os.path.expanduser("~")):
         pats.append(("本机路径", s.encode("utf-8", "replace")))
     for name, blob in entries(path):
         if _skip(name):

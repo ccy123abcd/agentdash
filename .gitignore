@@ -46,3 +46,7 @@ dashboard/icons/cache/
 # v1.06+：安装器只入库 .iss 源码；编译产物与解压临时目录不进仓库
 /installer/output/
 /installer/staged/
+
+# v1.33：apps.json 是运行态（含本机 token + 私人桌面路径 + 启动器清单），绝不能进仓库/源码包。
+# 缺它时 server.py 用默认形态，全新安装本来就该是空的。
+dashboard/apps.json

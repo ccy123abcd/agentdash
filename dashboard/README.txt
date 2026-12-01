@@ -241,7 +241,7 @@ v0.47 起改成「APP 显示期间常亮，退出就恢复正常」：
    · 文件夹路径在下面那行，改完直接生效
 
    ★ 重点：文件夹是实时扫描的。
-   你以后往 D:\Desktop\杂\A 里丢新的快捷方式，
+   你以后往 桌面\杂\A 里丢新的快捷方式，
    下次打开「浏览添加」就能看到，不用改任何配置。
    加了哪些按钮记在 apps.json 里，删掉快捷方式文件的话按钮会失效。
 
@@ -282,7 +282,7 @@ v0.47 起改成「APP 显示期间常亮，退出就恢复正常」：
   * 用 APK 全屏时，左边会有一条纯黑的窄条，那是手机的前置摄像头挖孔。
     Android 横屏时会把画面躲开摄像头区域，这一条是系统留的，不是页面画错。
   * 页面里已经加了 notranslate，浏览器不会再弹「翻译此页」。
-  * 日志页读的是 E:\Projects\agent-dashboard\logs 下的
+  * 日志页读的是 <旧项目根>\logs 下的
     net_daemon.log 和 net_watchdog.log。
 
 
@@ -334,13 +334,13 @@ v0.47 起改成「APP 显示期间常亮，退出就恢复正常」：
     局域网 IP 够不着，只能退回普通快捷方式。
     所以做了个 WebView 套壳，30 行代码，20KB。
 
-  源码    E:\Projects\agent-dashboard\apk
-  产物    E:\Projects\agent-dashboard\apk\dist\agent-dash.apk
-  工具链  E:\AndroidDev\jdk（JDK 17）+ E:\AndroidDev\sdk（build-tools 34 + android-34）
-          两个加起来约 700MB，不想留了直接删 E:\AndroidDev，不影响已经装好的 App
+  源码    <旧项目根>\apk
+  产物    <旧项目根>\apk\dist\agent-dash.apk
+  工具链  <工具链目录>\jdk（JDK 17）+ <工具链目录>\sdk（build-tools 34 + android-34）
+          两个加起来约 700MB，不想留了直接删 <工具链目录>，不影响已经装好的 App
 
   重新打包：
-      cd E:\Projects\agent-dashboard\apk
+      cd <旧项目根>\apk
       python build.py
       adb install -r dist\agent-dash.apk
 
@@ -353,7 +353,7 @@ v0.47 起改成「APP 显示期间常亮，退出就恢复正常」：
        255.255.255.255 + 各网段的 x.x.x.255（WiFi 一条、USB 共享一条）
        → 所以 WiFi 断了、只剩 USB 网络共享，也能找到
     3. 广播还没回应 → 直接 TCP 试固定地址：
-       10.194.163.168（USB 共享给电脑的地址）、各网段的 .168 / .1
+       192.168.42.x（USB 共享给电脑的地址）、各网段的 .168 / .1
   页面已经打开的情况下断网也会自救：
     页面连续 3 次（约 9 秒）拿不到数据 → 通过 AgentDash.offline()
     通知 App 重新找电脑 → 换到另一条网卡继续，不用手动重启 App。

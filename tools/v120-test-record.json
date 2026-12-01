@@ -3,7 +3,7 @@
   "collected_at": 1796015249,
   "collected_at_iso": "2026-11-29 21:07:29",
   "repo": {
-    "path": "E:/Projects/agentdash",
+    "path": "<项目根>",
     "head": "73435ba [v1.20] fix(package): 清理改到 copy_dir 之后执行（v1.19 只在复制前清，源码里的备份会被复制回来）；成品 zip 隐私审计兜底",
     "tag": "v1.20",
     "version_file": "1.18"

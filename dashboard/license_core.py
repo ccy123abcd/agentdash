@@ -44,7 +44,7 @@ import ed25519_pure
 
 # ---- 常量 -----------------------------------------------------------------
 # 本地旧钥（v0.28 自用 / 测试码用）。保留它，是为了让已经用旧码激活的机器
-# 不失效；签它的私钥在 E:/Projects/_keys/agentdash_s3/private.key（仓库外）。
+# 不失效；签它的私钥在 仓库外的私钥目录/private.key（仓库外）。
 PUBLIC_KEY_HEX = "1D39456AABE16F9215CBE02E67FD0121B9AA2CD839778A134282A8E48D723B53"
 
 # v0.30 线上发码服务（Worker agentdash-license / license.aivaultpro.com）的公钥，

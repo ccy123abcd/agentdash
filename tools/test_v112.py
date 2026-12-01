@@ -66,9 +66,9 @@ def run_case(mode_val="auto", omit=False, corrupt=False,
             if argv[1:] == ["devices"]:
                 return FakeResult("List of devices attached\n0123456789\tdevice\n")
             if "rndis0" in joined:
-                return FakeResult("inet 10.99.0.2/24 brd 10.99.0.255\n" if rndis_up else "")
+                return FakeResult("inet 203.0.113.2/24 brd 203.0.113.255\n" if rndis_up else "")
             if "wlan0" in joined:
-                return FakeResult("inet 192.168.1.106/24 brd 192.168.1.255\n")
+                return FakeResult("inet 203.0.113.3/24 brd 203.0.113.255\n")
             return FakeResult("")
         if argv and argv[0] == "ping":
             return FakeResult("", 0 if wifi_ok else 1)
