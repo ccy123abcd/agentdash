@@ -992,6 +992,11 @@ LABOR 五单合一发版：托盘语言、字体自适应、包名更新、安�
 - i18n `check_parity()` 四项全空；v1.41 安装器静态闸门 19/19；
   v1.42 署名闸门在版本标记调整前为 12/12，调整后随 VERSION 继续检查。
 - `scan_private.py --self-test` 命中 v1.29 老包两处内网 IP，确认红线闸门有效。
+- 用户 2026-12-02 02:58 明确 Play APK 与正常 APK 是两份、都要交且版本一致；
+  正式交付件增加 `dist/AgentDash-Play-v1.43.apk`，与正常 APK、AAB 同为
+  `com.agentdash.app / 143 / 1.43`。
+- Play 变体 dex 扫描：`stripe` / `checkout` / `payment` / `buy` 三项产物均零命中；
+  三个 dex 的新包名引用各 53 处。
 - 四件产物版本号、包名、Play 变体开关和全文红线结果在构建后回填，未验前不写已验收。
 
 ### 未验证 / 边界
