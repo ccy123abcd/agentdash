@@ -943,4 +943,30 @@ v1.40 的「VB-CABLE 自装」决定，把官方原版驱动包也静默融合�
 
 ## v1.41 → v1.42 · 2026-12-02
 
-- docs(compliance): VB-CABLE 静默捆绑必须显式署名来源/donationware/捐助入口
+用户指出合规边界：VB-CABLE 可以静默装子窗口，但**不能静默到不提来源和 donationware**，
+否则就落入「未授权再分发/捆绑」地带。官网规则允许的路线是「嵌入产品 + 明示来源 + 可捐助」。
+
+### 改动
+
+- `RELEASE.md` 四章新增「合规底线」：静默只用于隐藏 VB-CABLE/OBS 子安装窗口；
+  EULA 和设置页提示必须同时写明来源 `www.vb-cable.com`、donationware、
+  “all participations are welcome / 欢迎捐助”；对外普通安装必须看到 EULA 页，
+  `/VERYSILENT` 只用于内部测试，不作为对外安装方式。规范变更记录追加一行。
+- `dashboard/i18n.py` 的 `vbc_hint` 中英双语补上来源、donationware、捐助说明；
+  设置页现在直接是合规披露的一部分，不再只靠 EULA。
+- `installer/EULA.txt` 版本戳与第三方说明标题改 v1.42，保留英文优先 + 中文对照的条款块顺序。
+- 新增 `tools/test_v142_attribution.py`：10 项署名闸门。
+
+### 验证
+
+- `tools/test_v142_attribution.py`：10 passed / 0 failed，覆盖 EULA 标题、来源、
+  donationware、捐助邀请（中英）、i18n parity、应用内提示双语完整、规范记录。
+- 重启 8865 后 watchdog 拉起新服务；adb 确认手机 `MicService` 仍在、`CamService` 未起。
+
+### 未验证 / 边界
+
+- 对外安装时 EULA 页是否如预期显示，仍要在最终 Setup 真机安装时确认；
+  内部 `/VERYSILENT` 测试不能替代这条。
+- 授权风险本身不因本版消失：官网页面允许署名嵌入，官方包内 readme 更严；
+  用户已接受，记录保留在 `RELEASE.md` 四章与 v1.41 changelog。
+- PC zip / 最终 Setup 仍未重打；最终打包从 v1.42 tag 出包并跑全量红线扫描。

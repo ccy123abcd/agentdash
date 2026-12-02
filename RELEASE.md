@@ -152,6 +152,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **测试记录红线**：`test_v113_hw.py` 写盘前必须脱敏 `ping_host` | 重跑测试把手机私网 IP 写进了 `v113-hw-test-record.json` |
 | 2026-12-02 | **四章「第三方依赖随 Setup 融合」**：OBS 官方包构建时下载 + SHA 校验 + NSIS `/S` 静默装；VB-CABLE 因授权冲突不嵌，只给自装指引 | 用户要求一次装齐、不要多个软件弹窗，但 VB-CABLE 官方许可自相矛盾 |
 | 2026-12-02 | **四章改为 v1.41「VB-CABLE 静默捆绑，风险由用户接受」**：官方原包不改不拆，helper 隐藏窗口点 Install Driver；必须 EULA 署名并留风险记录 | 用户改口：「先不管了，直接静默安装吧……等作者找过来再说」 |
+| 2026-12-02 | **四章「合规底线」**：静默只许静默子安装窗口，EULA + 应用提示必须明示 VB-CABLE 来源、donationware、可捐助；对外安装不得用 `/VERYSILENT` 跳 EULA | 用户指出「完全静默不提来源和 donationware 会落入未授权再分发」 |
 
 ## 三、产品版专属边界
 
