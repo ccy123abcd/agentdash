@@ -63,7 +63,6 @@ def main():
     if "--artifacts" in sys.argv:
         artifacts = [
             "dist/AgentDash-v1.43.apk",
-            "dist/AgentDash-Play-v1.43.apk",
             "dist/AgentDash-v1.43.aab",
             "dist/AgentDash-PC-v1.43.zip",
             "installer/output/AgentDash-Setup-v1.43.exe",

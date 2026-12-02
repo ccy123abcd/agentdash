@@ -175,11 +175,11 @@
 
 ### v1.43 续开发注意（五单合一：四件同号）
 
-- LABOR `t_5560b92d2740` 要求 Setup exe / PC zip / 普通 APK / Play AAB 四件同号；
-  用户 2026-12-02 02:58 又明确 **Play APK 与正常 APK 是两份，都要有、版本也必须一致**，
-  因此 v1.43 再交付 `AgentDash-Play-v1.43.apk`，共五件产物。
+- LABOR `t_5560b92d2740` 要求 Setup exe / PC zip / 普通 APK / Play AAB 四件同号。
+  用户 2026-12-02 03:01 澄清：手机端正式交付只要**普通 APK + Play 上架 AAB**；
+  Play APK 只是构建开关测试件，留在 `dist/` 内部留存，**不作为交付件、不复制桌面**。
   出包前必须对齐 `VERSION`、git tag、`apk/AndroidManifest.xml`、EULA 和 `.iss`；
-  `tools/test_v143_release.py` 是版本一致性闸门（加 `--artifacts` 后查五件产物）。
+  `tools/test_v143_release.py` 是版本一致性闸门（加 `--artifacts` 后查四件正式产物）。
 - 构建顺序固定：普通 APK → Play APK+AAB → `package_pc.py` → 解压 staging →
   `fetch_deps.py` → `ISCC.exe installer/AgentDash-Setup-v1.43.iss`。
   `package_pc.py` 会把 `apk/dist/agent-dash.apk` 作为包内 `AgentDash.apk`。
