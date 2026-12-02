@@ -272,6 +272,8 @@ UI_ZH = {
     "font_normal":      "默认",
     "font_large":       "大",
     "font_hint":        "默认档只抬窄屏下限；字太小可自己调大，重启后仍保留。",
+    # v1.40：VB-CABLE 因授权原因不随安装器嵌入，只给自装指引
+    "vbc_hint":         "虚拟声卡 VB-CABLE 需自行安装（官方原版，装完重启电脑）：",
 
     # v0.27：PC 端 /setup 引导页（用户只装了电脑端时主动说明还差手机端）
     "setup_title":      "还差一步：安装手机端",
@@ -747,6 +749,8 @@ UI_EN = {
     "font_normal":      "Default",
     "font_large":       "Large",
     "font_hint":        "Default only raises the floor on narrow screens; pick Large if text is too small. Saved across restarts.",
+    # v1.40: VB-CABLE is not bundled; show a self-install hint only
+    "vbc_hint":         "Install the official VB-CABLE yourself, then restart your PC:",
 
     # v0.27: PC /setup guide (tells users who only installed the PC side what's missing)
     "setup_title":      "One more step: install the phone app",

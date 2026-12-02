@@ -109,3 +109,25 @@ remaining provisions stay in effect.
 七、其它
 本协议可能随版本更新而调整；更新后继续使用即视为接受新版本。若本协议
 任一条款被认定无效，其余条款仍然有效。
+
+────────────────────────────────────────────────────────────────
+
+Third-party components (v1.40)
+The installer includes the official OBS Studio Windows installer so that the
+OBS Virtual Camera driver is available after installation. OBS Studio is free
+and open-source software licensed under the GNU General Public License v2.
+Its source code and license are available at https://github.com/obsproject/obs-studio .
+VB-CABLE is NOT bundled with this installer due to its redistribution terms.
+If microphone routing requires a virtual audio cable, install the official
+VB-CABLE yourself from https://vb-audio.com/Cable/ and restart your computer.
+VB-CABLE is donationware; see https://vb-audio.com/Services/licensing.htm .
+
+────────────────────────────────────────────────────────────────
+
+第三方组件说明（v1.40）
+本安装器内含 OBS Studio 官方 Windows 安装包，用于一次装好 OBS Virtual Camera
+虚拟摄像头驱动。OBS Studio 是遵循 GNU GPL v2 的开源软件，源代码与许可证见
+https://github.com/obsproject/obs-studio 。
+VB-CABLE 因其分发条款**未随本安装器捆绑**。如麦克风需要虚拟声卡，请自行从
+https://vb-audio.com/Cable/ 安装官方原版并重启电脑。VB-CABLE 为 donationware，
+许可说明见 https://vb-audio.com/Services/licensing.htm 。

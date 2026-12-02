@@ -61,6 +61,7 @@
 | v1.37 | feat(tray): 托盘菜单全量走 i18n（11 项 + v2 的 15 项），语言唯一来源改为服务端 apps.json.lang，托盘内加中英切换（走 /api/config 带 X-Token），三边联动 | 已提交 + tag；详见 CHANGELOG |
 | v1.38 | feat(phone-font): 字号三档（小/默认/大，写 apps.json），窄屏下限从 0.78 抬到 0.92/1.00，按视口宽度+screen 短边判设备；顺手修 #status 直开时 CFG TDZ 打断整段脚本的 bug | 已提交 + tag；详见 CHANGELOG |
 | v1.39 | refactor(apk): 包名改 com.agentdash.app，同步构建/PC 组件名与测试路径；修测试记录脱敏 | 已提交 + tag；详见 CHANGELOG |
+| v1.40 | feat(installer): Setup 静默内置 OBS 虚拟摄像头；VB-CABLE 改为自装指引 + EULA 三方署名 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -168,6 +169,22 @@
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
+
+### v1.40 续开发注意（Setup 融合 OBS 虚拟摄像头，VB-CABLE 自装）
+
+- **一个安装器**：`installer/AgentDash-Setup-v1.40.iss` 在构建时由
+  `installer/fetch_deps.py` 下载固定版本 OBS Studio 官方安装包（官方 GitHub release 的
+  SHA-256 已钉死，大二进制不进 git），安装时用 NSIS `/S` 静默装虚拟摄像头驱动；
+  已装 OBS 就跳过，不再弹 OBS 自己的窗口。`PrivilegesRequired=admin` 只保留一次 UAC。
+- **VB-CABLE 不嵌入**：官网允许静默嵌入，但官方原包 `readme.txt` 写未经作者同意不得集成；
+  用户决定不拿同意，所以只在设置页显示官方来源与重启提示，由用户自行装官方原版。
+  **不要拆包、改包、换虚拟声卡。** 相关提示键是 `vbc_hint`，中英必须同步。
+- 改第三方版本前先改 `fetch_deps.py` 的 URL / SHA / 文件名与 `.iss` 的引用，
+  再跑 `runtime/python/python.exe tools/test_v140_installer.py`（16 项静态闸门）。
+- EULA 末尾有双语「第三方组件说明」：OBS GPLv2 源码地址 + VB-CABLE donationware 自装说明；
+  只在末尾追加，**不要重排前面的中英条款块**。
+- 未验证：真实全新 Windows 静默安装、OBS 真的被装上且虚拟摄像头可用、UAC 后路径权限；
+  本机已装 OBS 33.0.2，脚本会走「跳过 OBS」分支。不要在记录里写成已验收。
 
 ### v1.39 续开发注意（包名改 `com.agentdash.app`）
 
