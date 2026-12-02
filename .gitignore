@@ -46,6 +46,8 @@ dashboard/icons/cache/
 # v1.06+：安装器只入库 .iss 源码；编译产物与解压临时目录不进仓库
 /installer/output/
 /installer/staged/
+# v1.43：ZIP 自带顶层目录，staged-v143 是编译用解压副本，2774 个文件不进仓库。
+/installer/staged-v143/
 # v1.40：第三方依赖由 installer/fetch_deps.py 按固定版本+sha256 下载，185MB 官方二进制不进仓库。
 /installer/deps/
 
