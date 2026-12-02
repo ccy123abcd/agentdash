@@ -1,4 +1,4 @@
-package com.zombieold.agentdash;
+package com.agentdash.app;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

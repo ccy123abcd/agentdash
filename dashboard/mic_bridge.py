@@ -73,7 +73,7 @@ _PYW = os.path.join(_DIR, "runtime", "python", "pythonw.exe")
 # 手机上 rndis0 那条链路才算 USB；WiFi 来的连接直接拒掉，免得"偷偷退到无线"。
 USB_ONLY = True
 ADB = os.path.join(_DIR, "platform-tools", "adb.exe")
-_SVC = "com.zombieold.agentdash/.MicService"
+_SVC = "com.agentdash.app/.MicService"
 
 _LOCK = threading.Lock()
 _STATE = {

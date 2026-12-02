@@ -148,6 +148,8 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-11-30 | **二章第 6 步 回写规范**（本条） | 用户要求「规范和规矩也要慢慢更新」 |
 | 2026-12-02 | **〇·二章第 6 条 报障先查链路两端**（谁生产 / 在生产吗 / 通道通不通） | 「HERMES 审批没在 DASH 弹出」实为缺上报方，不是前端 BUG |
 | 2026-12-02 | **一章「不打包也照样 +0.01、别问、打包用最新 tag、旧包不清理」** | 用户：「我们每次加 0.01 就是防止乱的」「以后就别问我了」 |
+| 2026-12-02 | **四章「包名固定 `com.agentdash.app` + 换包名要同步 9 处 + 旧包并存不代卸载」；`build.py` 工具链走 `AGENTDASH_TOOLCHAIN_DIR` 环境变量** | Play Console 看到旧包名；本机路径不许进仓库 |
+| 2026-12-02 | **测试记录红线**：`test_v113_hw.py` 写盘前必须脱敏 `ping_host` | 重跑测试把手机私网 IP 写进了 `v113-hw-test-record.json` |
 
 ## 三、产品版专属边界
 
@@ -202,9 +204,19 @@ Google Play 不许应用里出现站外购买入口（内购必须走 Play Billi
 | 兑换码 / 试用 / 功能 / 界面 | 完全一致 | 完全一致 |
 | 签名 | 本机 debug 证书 | 上传时同一把证书，**上架后由 Google App Signing 重签** |
 
+包名从 v1.39 起固定为 **`com.agentdash.app`**（旧 `com.zombieold.agentdash` 只留在历史
+CHANGELOG 的堆栈记录里，**不改历史**）。改包名不是只改 Manifest：必须同步
+`AndroidManifest.xml` 的 package / fileprovider authority、`apk/build.py` 的 `PKG`、
+`apk/src/...` 的 Java 目录和 `package` 声明、`dashboard/autoinstall.py` 的 `PKG`、
+`dashboard/mic_bridge.py` / `dashboard/wake.py` 的组件名、测试脚本路径和本文档。
+**换包名等于新应用**：手机上会与旧包并存，不代用户卸载旧包，交付时要明说。
+
+`apk/build.py` 的工具链根目录可用环境变量 `AGENTDASH_TOOLCHAIN_DIR` 覆盖；
+仓库里只留 `<工具链目录>` 占位符，**不许把开发机绝对路径写回脚本**。
+
 ### 1. 差异只有一个开关，禁止两份代码
 
-1. `apk/build.py --play` 生成 `apk/build/gen/com/zombieold/agentdash/BuildFlags.java`，
+1. `apk/build.py --play` 生成 `apk/build/gen/com/agentdash/app/BuildFlags.java`，
    里面只有一行 `public static final boolean PLAY = true;`。
    **这个文件不进仓库**（在 `apk/build/` 下，已被 gitignore），每次编译按变体重写。
 2. `MainActivity` 在 UA 末尾追加 ` play/1`（普通版什么都不加）。

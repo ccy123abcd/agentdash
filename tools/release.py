@@ -72,7 +72,13 @@ def dirty_files():
     for line in out.splitlines():
         if len(line) < 4:
             continue
-        files.append(line[3:].strip().strip('"'))
+        p = line[3:].strip().strip('"')
+        # v1.39：git status --porcelain 把重命名显示成 `旧路径 -> 新路径`。
+        # 直接把整串交给 `git add --` 会报 pathspec 不匹配（本版改名时踩到）。
+        # 取箭头右侧的真实路径才是可以 stage 的文件。
+        if " -> " in p:
+            p = p.split(" -> ", 1)[1].strip().strip('"')
+        files.append(p)
     return files
 
 

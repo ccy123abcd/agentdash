@@ -35,8 +35,8 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 import adb_port                # noqa: E402  F401 —— 副作用：os.environ
 
-_CAM_SVC = "com.zombieold.agentdash/.CamService"
-_MIC_SVC = "com.zombieold.agentdash/.MicService"
+_CAM_SVC = "com.agentdash.app/.CamService"
+_MIC_SVC = "com.agentdash.app/.MicService"
 
 
 def _adb(args, timeout=8):

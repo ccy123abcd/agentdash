@@ -18,7 +18,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-APK = os.path.join(ROOT, "apk", "src", "com", "zombieold", "agentdash")
+APK = os.path.join(ROOT, "apk", "src", "com", "agentdash", "app")
 WEB = os.path.join(ROOT, "dashboard", "index.html")
 
 ROWS = []

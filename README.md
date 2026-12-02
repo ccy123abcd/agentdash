@@ -60,6 +60,7 @@
 | v1.36 | feat(hermes): 一键接入 —— 安装逻辑从 tools/ 挪进 dashboard/hermes_hook.py（tools 不进包，前两版外部用户拿不到），设置页新增「HERMES 通知」卡片（三态检测/接入/断开，写 config.yaml 前备份，没装 HERMES 整卡隐藏） | 已提交 + tag；详见 CHANGELOG |
 | v1.37 | feat(tray): 托盘菜单全量走 i18n（11 项 + v2 的 15 项），语言唯一来源改为服务端 apps.json.lang，托盘内加中英切换（走 /api/config 带 X-Token），三边联动 | 已提交 + tag；详见 CHANGELOG |
 | v1.38 | feat(phone-font): 字号三档（小/默认/大，写 apps.json），窄屏下限从 0.78 抬到 0.92/1.00，按视口宽度+screen 短边判设备；顺手修 #status 直开时 CFG TDZ 打断整段脚本的 bug | 已提交 + tag；详见 CHANGELOG |
+| v1.39 | refactor(apk): 包名改 com.agentdash.app，同步构建/PC 组件名与测试路径；修测试记录脱敏 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -83,7 +84,7 @@
 - ⚠️ **`hosts` 是 `volatile String[]`，主线程会整组替换，读它必须先快照**：`MicService` / `CamService` 的 `setHosts()` 在 `onStartCommand`（主线程）里执行，后台 `mic-send` / `cam-send` 线程同时在 `ensureSocket()` 里遍历。原来先读 `hosts.length` 再读 `hosts[i]`，两次读的是**不同数组**，电脑一推新地址就 `ArrayIndexOutOfBounds` 崩掉整个进程（v1.16 的真机堆栈）。**规矩**：任何遍历/取模/取 `[0]` 的地方，函数开头先 `String[] hs = hosts;`，之后只用 `hs`；`hostIdx` 要判 `0 <= i < hs.length`；`% hs.length` 前先判空。`addHost` 这类"读三次字段拼新数组"的写法一律改成读局部变量。
 - **摄像头不自动开启（用户 2026-11-29 拍板）**：不加 `cam_auto`、不做电脑端摄像头看护、不写 `cam_wanted` 意图。只允许用户在手机上明确点开。**别为了"自愈"偷偷加自动拉起**，隐私红线。
 - **设置页是分组卡片（`.setSec` / `.setSecHd`）**：新增设置项请放进对应卡片（模块 / 手机端 / 语言与显示 / 启动页按钮 / 网络 / 版本与更新 / 反馈与账户），别在列里平铺 `langRow`。窄屏靠 `@media (max-width:720px)` 叠单列，加控件时顺手在该断点下检查会不会溢出。
-- **APK 版本跟 PC 版本对齐**：改 Java 就要同步 `apk/AndroidManifest.xml` 的 `versionCode`（= 版本号去掉小数点，如 1.16 → 116）与 `versionName`，再 `runtime/python/python.exe apk/build.py`。装完必须 `adb shell am start -n com.zombieold.agentdash/.MainActivity` 把 App 拉起来，否则麦克风不会自己回来（`MicService` 要 MainActivity 启动）。
+- **APK 版本跟 PC 版本对齐**：改 Java 就要同步 `apk/AndroidManifest.xml` 的 `versionCode`（= 版本号去掉小数点，如 1.16 → 116）与 `versionName`，再 `runtime/python/python.exe apk/build.py`。装完必须 `adb shell am start -n com.agentdash.app/.MainActivity` 把 App 拉起来，否则麦克风不会自己回来（`MicService` 要 MainActivity 启动）。
 
 ### v1.17 续开发注意
 
@@ -155,7 +156,7 @@
 ### 续开发必须先读
 
 1. **开会话先看 LABOR**：`python ~/.workbuddy-ai/tools/labor.py tasks`。铁律在用户级 `MEMORY.md`，手册 `~/.workbuddy-ai/workbench.md`。
-2. **动手机端前**：读 `README.md` 的常亮/唤醒锁约定、`apk/src/com/zombieold/agentdash/MainActivity.java` 头注释。常亮 + 前台服务 + WakeLock 是设计特性，不是耗电 bug。
+2. **动手机端前**：读 `README.md` 的常亮/唤醒锁约定、`apk/src/com/agentdash/app/MainActivity.java` 头注释。常亮 + 前台服务 + WakeLock 是设计特性，不是耗电 bug。
 3. **动授权/兑换前**：`dashboard/license_core.py`、`dashboard/voucher_core.py`、`tools/voucher_tool.py`。红线：私钥永不进包/仓库/附件；包内只有码哈希清单 + 公钥。
 4. **动协议/自更新前**：`dashboard/server.py` 的 `PROTOCOL_VERSION` / `_protocol_reject()` / `/api/apk/*`，以及 APK 的 `Updater.java`、`AgentFileProvider.java`、`MicService.java`。
 5. **发版收尾**：`runtime/python/python.exe tools/release.py --msg "..."`（版本 +0.01 → CHANGELOG → commit → tag → push），再 `package_pc.py`；**只改文档/工具时加 `--docs`**（只提交推送，不升版本不打 tag，随下一个代码版本进包 —— 版本号只跟软件主体走）；安装器脚本按版号从最新的 `installer/AgentDash-Setup-v1.29.iss` 复制，exe 用 `ISCC.exe` 编译。顺序固定：**先 tag，再打包**（`detect_version()` 从 git tag 读版本）。**没 tag 不算做完。**
@@ -167,6 +168,23 @@
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
+
+### v1.39 续开发注意（包名改 `com.agentdash.app`）
+
+- **包名固定 `com.agentdash.app`**（v1.39 起）。改包名必须同时改：Manifest 的 package 与
+  fileprovider authority、`apk/build.py` 的 `PKG`、Java 源码目录与 `package` 声明、
+  `dashboard/autoinstall.py` 的 `PKG`、`mic_bridge.py` / `wake.py` 的组件名、测试路径、
+  README / RELEASE。历史 CHANGELOG 里的旧包名是当时的堆栈，**不改历史**。
+- **换包名 = 新应用**：真机上旧 `com.zombieold.agentdash` 与新包并存，会出现两个图标；
+  不代用户卸载旧包，交付时要明说。当前麦克风仍由旧包在供流，新包已安装并可启动，
+  但运行时权限未授予（启动时弹录音授权，按 Back 已取消）。
+- **`apk/build.py` 工具链走环境变量 `AGENTDASH_TOOLCHAIN_DIR`**，仓库只留 `<工具链目录>` 占位；
+  本机调用示例：`AGENTDASH_TOOLCHAIN_DIR=<工具链目录> runtime/python/python.exe apk/build.py`。
+  绝不把开发机绝对路径写回脚本。
+- 🚨 **`tools/test_v113_hw.py` 的 `ping_host` 必须脱敏再写盘**：重跑测试曾把手机私网地址写进
+  `v113-hw-test-record.json`，已恢复记录并给脚本加脱敏。测试记录里的人工取证段不许被脚本冲掉。
+- `test_v110.py` / `test_v116.py` 钉死 v1.10 / v1.16 的版本号和旧设置页卡片数，
+  在高版本上 FAIL 是历史断言，不是本次改名的回归；别拿它们当发版门控。
 
 ### v1.38 续开发注意（字号缩放 + 首屏 TDZ）
 

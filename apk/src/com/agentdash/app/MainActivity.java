@@ -1,4 +1,4 @@
-package com.zombieold.agentdash;
+package com.agentdash.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;

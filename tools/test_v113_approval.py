@@ -133,7 +133,7 @@ ck("import subprocess" not in core and "os.system" not in core,
    "审批核心不执行命令（红线）")
 ck("VALID_DECISIONS = (\"allow-once\", \"allow-always\", \"deny\")" in core,
    "只收三种决定（红线）")
-apk = read("apk/src/com/zombieold/agentdash/MainActivity.java")
+apk = read("apk/src/com/agentdash/app/MainActivity.java")
 ck("购买" not in apk and "open-buy" not in apk, "APK 无购买入口（红线）")
 
 print("\n===== %d passed, %d failed =====" % (PASS, FAIL))

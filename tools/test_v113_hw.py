@@ -110,7 +110,7 @@ for k in ("blk_hw", "hw_live", "hw_gpu_temp", "hw_cpu_temp", "hw_fan",
           "hw_refresh", "hw_ping", "hw_cpu_freq", "hw_battery", "hw_unavailable"):
     ck(k in i18n.UI_ZH and k in i18n.UI_EN, "i18n 键 %s 中英都有" % k)
 # 红线：APK 不放购买入口（本块未动 APK，确认没有被带出来）
-apk_main = read("apk/src/com/zombieold/agentdash/MainActivity.java")
+apk_main = read("apk/src/com/agentdash/app/MainActivity.java")
 ck("购买" not in apk_main and "open-buy" not in apk_main,
    "APK 侧无购买入口（红线）")
 
@@ -140,7 +140,8 @@ record = {
                     "source": "psutil"},
         "ping_ms": {"value": h.get("ping_ms"), "readable": h.get("ping_ms") is not None,
                     "source": "ping <phone client ip from mic_bridge>",
-                    "host": h.get("ping_host")},
+                    # v1.39 红线：这里是手机私网地址，测试记录会落盘/进包，必须脱敏。
+                    "host": "<测试机地址，已脱敏>" if h.get("ping_host") else None},
     },
     "rows": ROWS,
     "summary": "%d passed, %d failed" % (PASS, FAIL),

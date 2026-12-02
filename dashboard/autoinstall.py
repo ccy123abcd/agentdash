@@ -25,7 +25,7 @@ import adb_port                                  # noqa: E402
 
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADB = os.path.join(PROJ, "platform-tools", "adb.exe")
-PKG = "com.zombieold.agentdash"
+PKG = "com.agentdash.app"
 STATE_PATH = os.path.join(PROJ, "logs", "autoinstall.json")
 DONE_PATH = os.path.join(PROJ, "logs", "autoinstall_done.json")
 NO_WIN = 0x08000000          # CREATE_NO_WINDOW，pythonw 下不弹黑窗

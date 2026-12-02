@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.zombieold.agentdash"
-    android:versionCode="133"
-    android:versionName="1.33">
+    package="com.agentdash.app"
+    android:versionCode="139"
+    android:versionName="1.39">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -61,7 +61,7 @@
         <!-- v1.10：只放行 cacheDir/agent-dash-update.apk，给系统安装器读更新包 -->
         <provider
             android:name=".AgentFileProvider"
-            android:authorities="com.zombieold.agentdash.fileprovider"
+            android:authorities="com.agentdash.app.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
 

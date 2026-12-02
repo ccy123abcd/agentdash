@@ -11,7 +11,7 @@ import os
 import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-J = os.path.join(ROOT, "apk", "src", "com", "zombieold", "agentdash")
+J = os.path.join(ROOT, "apk", "src", "com", "agentdash", "app")
 M = open(os.path.join(J, "MicService.java"), encoding="utf-8").read()
 A = open(os.path.join(J, "MainActivity.java"), encoding="utf-8").read()
 U = open(os.path.join(J, "Updater.java"), encoding="utf-8").read()

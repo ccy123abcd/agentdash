@@ -798,3 +798,7 @@ LABOR 单 `t_c9447ddbb4b4`（Xctbl55 折叠屏外屏字太小）：老口径
 - 打包后的红线扫描（等最终打包统一做）。
 - 本次只动 PC 端 HTML + i18n；APK / AAB / zip / exe 未重打包，仍为 v1.33。
 
+
+## v1.38 → v1.39 · 2026-12-02
+
+- refactor(apk): 包名改 com.agentdash.app，同步构建/PC 组件名与测试路径；修测试记录脱敏
