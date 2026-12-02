@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把 HERMES 的审批提示接到 AgentDash（只读通知）—— 安装 / 卸载器（v1.34）。
+"""把 HERMES 的事件接到 AgentDash（审批「待确认」+ 任务「已完成」）—— 安装 / 卸载器（v1.35）。
 
 装了什么（全部可逆，卸载一条命令还原）：
   1. `%LOCALAPPDATA%\\hermes\\agent-hooks\\agentdash-notify.py`
-     通知脚本本体（从 dashboard/hermes_approval_notify.py 复制）。
+     通知脚本本体（从 dashboard/hermes_notify.py 复制）。
   2. `%LOCALAPPDATA%\\hermes\\agent-hooks\\agentdash-notify.json`
      旁挂配置，只写看板目录，**不写 token**（脚本运行时自己读 apps.json）。
-  3. `config.yaml` 末尾追加一个 `hooks:` 段（带 marker 注释，卸载按 marker 整段删）。
-  4. `%LOCALAPPDATA%\\hermes\\shell-hooks-allowlist.json` 里登记
-     `(pre_approval_request, <脚本路径>)`。
+  3. `config.yaml` 末尾追加一个 `hooks:` 段（带 marker 注释，卸载按 marker 整段删），
+     注册两个事件：`pre_approval_request`（审批）+ `post_llm_call`（每轮回答结束）。
+  4. `%LOCALAPPDATA%\\hermes\\shell-hooks-allowlist.json` 里登记这两条
+     `(event, <脚本路径>)`。
+
+为什么还要接 post_llm_call（v1.35 补）：
+  原来「任务完成」靠 `dashboard/hermes_l0.py` 读 `state.db` 的 `sessions.ended_at`，
+  **只有会话结束才发**。实测本机 27 个会话 `ended_at` 全为空、最近一条结束记录停在
+  11-20 —— Desktop 聊天会话一直挂着不结束，所以「做完任务」永远不会通知。
+  `post_llm_call` 是「每轮回答结束触发一次」，才是对的。
 
 为什么第 4 步不能省：
   shell hook 每个 (event, command) 首次要人工同意；**Desktop 是非 TTY**，
@@ -35,12 +42,15 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "dashboard", "hermes_approval_notify.py")
+SRC = os.path.join(ROOT, "dashboard", "hermes_notify.py")
 DASH_DIR = os.path.join(ROOT, "dashboard")
 DST_NAME = "agentdash-notify.py"
 SIDE_NAME = "agentdash-notify.json"
-EVENT = "pre_approval_request"
-MARKER = "# --- AgentDash 只读审批通知（v1.34，由 tools/install_hermes_hook.py 写入/删除）---"
+# v1.35：两个事件共用同一个脚本，按 hook_event_name 分支
+EVENTS = ("pre_approval_request", "post_llm_call")
+MARKER = "# --- AgentDash 通知钩子（由 tools/install_hermes_hook.py 写入/删除）---"
+# v1.35：老安装写的是「只读审批通知（v1.34…）」，检测一律用前缀，别把已装的段漏掉
+MARKER_PREFIX = "# --- AgentDash"
 
 
 def hermes_home():
@@ -90,8 +100,9 @@ def _backup(path):
 
 
 def _block(cmd):
-    return ("\n%s\nhooks:\n  %s:\n    - command: \"%s\"\n      timeout: 5\n"
-            % (MARKER, EVENT, cmd))
+    body = "".join('  %s:\n    - command: "%s"\n      timeout: 5\n' % (e, cmd)
+                   for e in EVENTS)
+    return "\n%s\nhooks:\n%s" % (MARKER, body)
 
 
 def _has_top_level_hooks(text):
@@ -110,7 +121,7 @@ def _cut_block(text):
     lines = text.splitlines(keepends=True)
     out, i, n = [], 0, len(lines)
     while i < n:
-        if lines[i].strip() != MARKER:
+        if not lines[i].strip().startswith(MARKER_PREFIX):
             out.append(lines[i])
             i += 1
             continue
@@ -159,17 +170,17 @@ def _validate_block(cfg_text, cmd):
     这两条都在这里卡死，比引一个库更可靠。
     """
     problems = []
-    if cfg_text.count(MARKER) != 1:
-        problems.append("marker 出现 %d 次" % cfg_text.count(MARKER))
+    if cfg_text.count(MARKER_PREFIX) != 1:
+        problems.append("marker 出现 %d 次" % cfg_text.count(MARKER_PREFIX))
     tops = [ln for ln in cfg_text.splitlines() if ln.startswith("hooks:")]
     if len(tops) != 1:
         problems.append("顶层 hooks: 出现 %d 次" % len(tops))
-    if "\t" in cfg_text.split(MARKER)[-1]:
+    if "\t" in cfg_text.split(MARKER_PREFIX)[-1]:
         problems.append("追加段里有制表符")
-    want = ['  %s:' % EVENT,
-            '    - command: "%s"' % cmd,
-            '      timeout: 5']
-    tail = [ln.rstrip() for ln in cfg_text.split(MARKER)[-1].splitlines()]
+    want = []
+    for e in EVENTS:
+        want += ['  %s:' % e, '    - command: "%s"' % cmd, '      timeout: 5']
+    tail = [ln.rstrip() for ln in cfg_text.split(MARKER_PREFIX)[-1].splitlines()]
     for w in want:
         if w not in tail:
             problems.append("缺少行：%s" % w.strip())
@@ -184,8 +195,9 @@ def status():
              if isinstance(e, dict)]
     print("HERMES 目录     : %s" % p["home"])
     print("通知脚本        : %s" % ("已装" if os.path.exists(p["script"]) else "未装"))
-    print("config.yaml 段  : %s" % ("已写" if MARKER in cfg else "未写"))
-    print("白名单登记      : %s" % ("已登记" if (EVENT, _cmd_string(p["script"])) in pairs else "未登记"))
+    print("config.yaml 段  : %s" % ("已写" if MARKER_PREFIX in cfg else "未写"))
+    for e in EVENTS:
+        print("白名单 %-20s: %s" % (e, "已登记" if (e, _cmd_string(p["script"])) in pairs else "未登记"))
     return 0
 
 
@@ -200,11 +212,11 @@ def install(dry=False):
 
     cfg = _read(p["config"])
     cmd = _cmd_string(p["script"])
-    already = MARKER in cfg
+    already = MARKER_PREFIX in cfg
     if not already and _has_top_level_hooks(cfg):
         print("config.yaml 里已经有别人写的顶层 `hooks:` 段。\n"
-              "为避免覆盖你的配置，这里不自动追加——请手工把下面两行并进去：\n\n"
-              "hooks:\n  %s:\n    - command: \"%s\"\n      timeout: 5\n" % (EVENT, cmd),
+              "为避免覆盖你的配置，这里不自动追加——请手工把下面这段并进去：\n\n"
+              + _block(cmd).lstrip("\n"),
               file=sys.stderr)
         return 3
 
@@ -212,8 +224,9 @@ def install(dry=False):
         print("[dry-run] 会复制脚本 -> %s" % p["script"])
         print("[dry-run] 会写旁挂配置 -> %s" % p["side"])
         print("[dry-run] 会%s config.yaml 的 hooks 段（先备份）"
-              % ("保留现有" if already else "追加"))
-        print("[dry-run] 会登记白名单 (%s, %s)" % (EVENT, cmd))
+              % ("重写现有" if already else "追加"))
+        for e in EVENTS:
+            print("[dry-run] 会登记白名单 (%s, %s)" % (e, cmd))
         return 0
 
     os.makedirs(p["hooks_dir"], exist_ok=True)
@@ -231,6 +244,19 @@ def install(dry=False):
                 f.write("\n")
             f.write(_block(cmd))
         print("config.yaml 已追加 hooks 段" + ("（备份 %s）" % os.path.basename(bak) if bak else ""))
+    else:
+        # v1.35：段已存在时不能只「保留」——旧版只注册了 pre_approval_request，
+        # 补 post_llm_call 必须整段重写，否则新事件永远进不去。
+        body = _cut_block(cfg).rstrip("\n")
+        new_cfg = (body + "\n" if body else "") + _block(cmd).lstrip("\n")
+        if new_cfg != cfg:
+            bak = _backup(p["config"])
+            with open(p["config"], "w", encoding="utf-8", newline="") as f:
+                f.write(new_cfg)
+            print("config.yaml hooks 段已重写（补 %s，备份 %s）"
+                  % ("/".join(EVENTS), os.path.basename(bak)))
+        else:
+            print("config.yaml hooks 段已是最新")
 
     ok, info = _validate_block(_read(p["config"]), cmd)
     if not ok:
@@ -243,26 +269,27 @@ def install(dry=False):
 
     al = _load_allowlist(p["allowlist"])
     mtime = os.path.getmtime(p["script"])
-    entry = {"event": EVENT, "command": cmd,
-             "approved_at": _iso(time.time()),
-             "script_mtime_at_approval": _iso(mtime)}
-    al["approvals"] = [e for e in al.get("approvals", [])
-                       if not (isinstance(e, dict) and e.get("event") == EVENT
-                               and e.get("command") == cmd)] + [entry]
+    entries = [{"event": e, "command": cmd,
+                "approved_at": _iso(time.time()),
+                "script_mtime_at_approval": _iso(mtime)} for e in EVENTS]
+    al["approvals"] = [x for x in al.get("approvals", [])
+                       if not (isinstance(x, dict) and x.get("event") in EVENTS
+                               and x.get("command") == cmd)] + entries
     _save_allowlist(p["allowlist"], al)
-    print("白名单已登记：%s" % EVENT)
+    print("白名单已登记：%s" % " / ".join(EVENTS))
 
     print("\n装好了。生效条件：")
     print("  * Desktop / TUI 需要**开新会话**（钩子在构建 agent 时注册）")
-    print("  * 第一次真触发时，DASH 事件日志里会出现一条「待确认：…」，手机 TTS 念「需要你确认」")
-    print("  * 只是通知——HERMES 那边的确认还得你在电脑上点")
+    print("  * 审批：事件日志出现「待确认：…」，手机 TTS 念「需要你确认」")
+    print("  * 完成：每轮回答结束出现「已完成：…」，TTS 念「任务完成了」")
+    print("  * 都只是通知——HERMES 那边的确认还得你在电脑上点")
     return 0
 
 
 def uninstall():
     p = paths()
     cfg = _read(p["config"])
-    if MARKER in cfg:
+    if MARKER_PREFIX in cfg:
         _backup(p["config"])
         with open(p["config"], "w", encoding="utf-8") as f:
             f.write(_cut_block(cfg))
@@ -270,7 +297,7 @@ def uninstall():
     al = _load_allowlist(p["allowlist"])
     before = len(al.get("approvals", []))
     al["approvals"] = [e for e in al.get("approvals", [])
-                       if not (isinstance(e, dict) and e.get("event") == EVENT
+                       if not (isinstance(e, dict) and e.get("event") in EVENTS
                                and str(e.get("command", "")).endswith(DST_NAME))]
     if len(al["approvals"]) != before:
         _save_allowlist(p["allowlist"], al)

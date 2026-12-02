@@ -624,3 +624,7 @@ HERMES 自己的「拒绝 / 运行」是本地 TUI 阻塞提示，不外发、�
   未接；日志卡片不在首屏时事件不轮询，通知不会弹（既有设计，未改）。
 - 本次只动 PC 端；APK / AAB / zip / exe 未重打包，仍为 v1.33。
 
+
+## v1.34 → v1.35 · 2026-12-02
+
+- feat(hermes): 补「任务完成」通知（post_llm_call）—— L0 适配器只在会话结束时发，实测 27 个会话 ended_at 全空导致永不触发；hermes_notify.py 按 hook_event_name 分支，安装器同时注册两个事件并支持重写已有 hooks 段

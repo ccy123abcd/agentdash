@@ -56,6 +56,7 @@
 | v1.29 | fix(phone): Chrome91 不支持 100dvh 导致页面只有内容高、底部露黑；九宫格写死两行把 9 个图标挤到裁切；窗口底色对齐看板背景；APK 1.29 | 已提交 + tag；详见 CHANGELOG |
 | v1.30 | ①手机端新增 **Play 构建变体**（`apk/build.py --play`：UA 带 `play/1`、摘掉站外付费入口、手工拼 base 模块 + bundletool 校验 + jarsigner 签名）；②`RELEASE.md` 新增「普通版 / Play 版」双版本纪律；③补记：v1.30~v1.32 三个**纯文档 tag 已撤销**（内容都在本版之前的提交里） | 已提交 + tag；AAB 与普通版 APK **同为 versionName 1.29 / versionCode 129**；对外包仍 v1.29（本次只新增 Play 变体、未重打包） |
 | v1.34 | feat(hermes): 审批提示接进 DASH（只读通知）—— 新增 dashboard/hermes_approval_notify.py + tools/install_hermes_hook.py；HERMES 侧必须用 shell hooks（gateway hooks 不覆盖 Desktop）且非 TTY 要预写白名单；README 补 v1.34 续开发注意 | 已提交 + tag；详见 CHANGELOG |
+| v1.35 | feat(hermes): 补「任务完成」通知（post_llm_call）—— L0 适配器只在会话结束时发，实测 27 个会话 ended_at 全空导致永不触发；hermes_notify.py 按 hook_event_name 分支，安装器同时注册两个事件并支持重写已有 hooks 段 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -164,7 +165,7 @@
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
 
-### v1.34 续开发注意（HERMES 审批接进 DASH：只读通知，不给假按钮）
+### v1.34/v1.35 续开发注意（HERMES 接进 DASH：审批只读通知 + 任务完成通知）
 
 - ⚠️ **HERMES 的审批提示不会自己进 DASH，缺的是「上报方」不是前端**：DASH 的 AI 审批卡片只是
   `dashboard/approval_core.py` 去 Worker 拉 `/api/agentdash/approvals`。仓库里**没有任何 agent 侧
@@ -180,10 +181,20 @@
 - **只读就是只读**：`pre_approval_request` 是**观察钩子**，返回值被忽略、不能预先回答
   （hooks.md:1542），所以手机上点任何按钮都不会放行 HERMES。卡片文案必须写「请在电脑上确认」，
   **不许给决定按钮**。真要能点只有 `hermes serve` 的 `POST /v1/runs/{id}/approval` 那条路，另做。
-- **事件只在「事件日志卡片可见」时轮询**（`index.html` 的 `pollEvents()` 里 `eventsVisible()` 早退）：
-  日志卡片不在首屏时通知既不弹也不念。要常驻通知是另一件事，别以为装完就万无一失。
+- **事件只在 App 处于前台时轮询**（`index.html` 的 `pollEvents()` 用 `eventsVisible()` =
+  `document.visibilityState === 'visible'` 早退）：DASH 退到后台就不拉事件，通知既不弹也不念。
+  要后台常驻通知是另一件事（得走推送或前台服务），别以为装完就万无一失。
+- ⚠️ **v1.35：「任务完成」不能靠 `hermes_l0.py`**。它读 `state.db` 的 `sessions.ended_at`，
+  **只有会话结束**（`cli_close` / `webhook_complete` / `orphan_reap`）才发一句「已完成」。
+  实测本机 **27 个会话 `ended_at` 全为空**、最近一条结束记录停在 11-20 —— Desktop 聊天会话
+  一直挂着不结束，所以「做完任务」永远不会通知。正确钩子是 **`post_llm_call`（每轮回答结束
+  触发一次，只在成功轮次触发）**，已由同一个脚本按 `hook_event_name` 分支处理。
+  要静音完成通知：`AGENTDASH_NOTIFY_DONE=0`（审批通知不受影响）。
+- **`post_llm_call` 的载荷带 `conversation_history`（整段对话）**，可能有几百 KB：脚本只取
+  `user_message` 前 28 字做摘要，`assistant_response` 只用来判断「这轮有没有产出」，
+  其余一律不落盘。改这里先想清楚会不会把对话正文写进 `events.jsonl`。
 - **命令文本会进 `logs/events.jsonl`**：HERMES 文档提醒 command 可能含 secrets，所以
-  `hermes_approval_notify.py` 先脱敏（`sk-*` / Bearer / token= / 32 位以上 hex / 长 base64）再推，
+  `hermes_notify.py` 先脱敏（`sk-*` / Bearer / token= / 32 位以上 hex / 长 base64）再推，
   且只写本机、上限 500 行。改脱敏规则前先想清楚会不会把凭证写进日志。
 
 ## 怎么跑起来
