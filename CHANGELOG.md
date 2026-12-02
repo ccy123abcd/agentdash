@@ -896,4 +896,47 @@ LABOR 单 `t_c9447ddbb4b4`（Xctbl55 折叠屏外屏字太小）：老口径
 
 ## v1.40 → v1.41 · 2026-12-02
 
-- feat(installer): VB-CABLE 官方原包静默融合，风险按用户决定接受并留痕
+用户 02:02 改口：「先不管了，直接静默安装把，VB-CABLE，等作者找过来再说了」。本版覆盖
+v1.40 的「VB-CABLE 自装」决定，把官方原版驱动包也静默融合进 AgentDash 安装器。
+
+### 改动
+
+- `installer/fetch_deps.py` 增加 VB-CABLE 官方 `VBCABLE_Driver_Pack46.zip`
+  （1,324,680 字节，SHA-256 `bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90`），
+  仍只在构建时下载，二进制不进 git。包内 `VBCABLE_Setup_x64.exe` 是没有公开静默开关的
+  自绘 Win32 对话框程序，所以新增 `dashboard/install_vbcable.py`：解压到临时目录
+  （**不改、不拆、不重打包**），隐藏 Setup 窗口，用 Win32 `BM_CLICK` 点 Install Driver，
+  已检测到虚拟声卡则跳过。
+- 新增 `installer/AgentDash-Setup-v1.41.iss`：OBS 与 VB-CABLE 两个官方包都只解到 `{tmp}`
+  并 `deleteafterinstall`；`[Run]` 依次静默装 OBS、运行 VB-CABLE helper。
+  `PrivilegesRequired=admin` 仍只保留一次 UAC。
+- `dashboard/i18n.py` 的 `vbc_hint` 改为「已随安装器静默安装；未识别请重启/重装官方原版」，
+  `dashboard/mic_bridge.py` 报错同步改；EULA 版本戳改 v1.41，第三方说明改为
+  VB-CABLE 已原样捆绑，并保留 donationware、来源和 licensing 链接。
+- `RELEASE.md` 四章把 v1.40 的「VB-CABLE 不捆绑」改成 v1.41 的风险接受记录；
+  `README.md` 新增 v1.41 续开发注意，明确 `test_v140_installer.py` 已是历史门控。
+- 新增 `tools/test_v141_installer.py`（19 项静态闸门）。
+
+### 验证
+
+- `installer/fetch_deps.py` 实跑：OBS 复用已校验文件，VB-CABLE 从官方 CDN 下载并校验通过；
+  两个依赖都存在 `installer/deps/`。
+- `ISCC.exe AgentDash-Setup-v1.41.iss` 编译成功（`Verification successful`），
+  产物是用临时占位 staged 做的语法编译，不是最终交付包。
+- `tools/test_v141_installer.py`：19 passed / 0 failed，覆盖两个官方 SHA、官方下载域名、
+  `.iss` 静默开关、helper 的 `BM_CLICK`、EULA 双语署名、i18n parity。
+- `install_vbcable.py` 在本机实跑返回 0，日志为 `skip: VB-CABLE already present`，
+  确认已装环境不会重复安装。
+- 本机已装 OBS 33.0.2，安装器会走「跳过 OBS」分支，未验证 OBS `/S` 真安装路径。
+
+### 风险 / 未验证 / 边界
+
+- 🚨 **授权风险由用户明确接受**：官网 licensing 页面允许 VB-CABLE AS IS 嵌入 + 静默安装
+  并署名，但官方包内 `readme.txt` 写「未获作者同意不得集成进另一个安装流程」。
+  已在 `RELEASE.md` 四章和本 changelog 留痕；作者找来时按记录处理，不改包、不换虚拟声卡。
+- **没有干净 Windows VM 实测**：VB-CABLE helper 的隐藏窗口 + `BM_CLICK` 路径、
+  OBS `/S` 真安装、UAC 后 `%LOCALAPPDATA%` 落点、重启后虚拟设备识别，都不能声称已验收。
+- 重启 8865 后 watchdog 已拉起新服务进程；HTTP 文案复验被安全策略拦截，未冒充已复核；
+  改用 adb 确认手机侧 `MicService` 仍在、`CamService` 未起，运行态未被本次改动打断。
+- PC zip / 最终 Setup 包按用户要求仍不重打；对外包仍 v1.33。最终打包要从 v1.41 tag 出包，
+  并重新跑全量红线扫描。
