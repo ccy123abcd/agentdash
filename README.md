@@ -55,6 +55,7 @@
 | v1.28 | docs(release): 权威发版文档去掉已废止的 F 后缀写法；写明 README 版本表与续开发注意必须同步 | 已提交 + tag；详见 CHANGELOG |
 | v1.29 | fix(phone): Chrome91 不支持 100dvh 导致页面只有内容高、底部露黑；九宫格写死两行把 9 个图标挤到裁切；窗口底色对齐看板背景；APK 1.29 | 已提交 + tag；详见 CHANGELOG |
 | v1.30 | ①手机端新增 **Play 构建变体**（`apk/build.py --play`：UA 带 `play/1`、摘掉站外付费入口、手工拼 base 模块 + bundletool 校验 + jarsigner 签名）；②`RELEASE.md` 新增「普通版 / Play 版」双版本纪律；③补记：v1.30~v1.32 三个**纯文档 tag 已撤销**（内容都在本版之前的提交里） | 已提交 + tag；AAB 与普通版 APK **同为 versionName 1.29 / versionCode 129**；对外包仍 v1.29（本次只新增 Play 变体、未重打包） |
+| v1.34 | feat(hermes): 审批提示接进 DASH（只读通知）—— 新增 dashboard/hermes_approval_notify.py + tools/install_hermes_hook.py；HERMES 侧必须用 shell hooks（gateway hooks 不覆盖 Desktop）且非 TTY 要预写白名单；README 补 v1.34 续开发注意 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -162,6 +163,28 @@
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
+
+### v1.34 续开发注意（HERMES 审批接进 DASH：只读通知，不给假按钮）
+
+- ⚠️ **HERMES 的审批提示不会自己进 DASH，缺的是「上报方」不是前端**：DASH 的 AI 审批卡片只是
+  `dashboard/approval_core.py` 去 Worker 拉 `/api/agentdash/approvals`。仓库里**没有任何 agent 侧
+  上报代码**，唯一能造审批的是 `POST /api/approval/test`。用户报「手机上没弹」时，先查 Worker
+  有没有记录（`approval_core.poll()` 返回空就是没人上报），别先怀疑轮询或前端。
+- **HERMES 侧要用 shell hooks，不要用 gateway hooks**：`~/.hermes/hooks/` + `HOOK.yaml` 只给
+  Telegram/Discord 这类网关进程加载，**CLI / TUI / Desktop 一律不加载**（hooks.md:28）。Desktop
+  里要生效只能写 `config.yaml` 的 `hooks:` 段（官方写明 CLI + Gateway + Desktop/TUI/dashboard chat）。
+  装/卸统一走 `tools/install_hermes_hook.py`（幂等、先备份、`--status` / `--dry-run` / `--uninstall`）。
+- ⚠️ **非 TTY 必须预写白名单，否则钩子静默跳过**：`~/.hermes/shell-hooks-allowlist.json` 里没有
+  `(event, command)` 这一对就不会执行，而且**不报错**（`agent/shell_hooks.py:_prompt_and_record`
+  拿不到 TTY 直接 return False）。安装器已代写，手工装时别漏，否则「装了等于没装」。
+- **只读就是只读**：`pre_approval_request` 是**观察钩子**，返回值被忽略、不能预先回答
+  （hooks.md:1542），所以手机上点任何按钮都不会放行 HERMES。卡片文案必须写「请在电脑上确认」，
+  **不许给决定按钮**。真要能点只有 `hermes serve` 的 `POST /v1/runs/{id}/approval` 那条路，另做。
+- **事件只在「事件日志卡片可见」时轮询**（`index.html` 的 `pollEvents()` 里 `eventsVisible()` 早退）：
+  日志卡片不在首屏时通知既不弹也不念。要常驻通知是另一件事，别以为装完就万无一失。
+- **命令文本会进 `logs/events.jsonl`**：HERMES 文档提醒 command 可能含 secrets，所以
+  `hermes_approval_notify.py` 先脱敏（`sk-*` / Bearer / token= / 32 位以上 hex / 长 base64）再推，
+  且只写本机、上限 500 行。改脱敏规则前先想清楚会不会把凭证写进日志。
 
 ## 怎么跑起来
 

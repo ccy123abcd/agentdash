@@ -575,3 +575,7 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 - `scan_private.py` 扫 `dist/AgentDash-PC-v1.33.zip` + `installer/output/AgentDash-Setup-v1.33.exe`：**零命中**。- 包内 `VERSION` = v1.33；包内 `AgentDash.apk` 与 `dist/AgentDash-v1.33.apk` 同一份（sha256 一致）。
 - 出厂 `apps.json`：`token` 空、`folder` 空、`apps` 空。
 - 四个产物同号：APK / AAB / zip / exe 全部 **1.33（versionCode 133）**。
+
+## v1.33 → v1.34 · 2026-12-02
+
+- feat(hermes): 审批提示接进 DASH（只读通知）—— 新增 dashboard/hermes_approval_notify.py + tools/install_hermes_hook.py；HERMES 侧必须用 shell hooks（gateway hooks 不覆盖 Desktop）且非 TTY 要预写白名单；README 补 v1.34 续开发注意
