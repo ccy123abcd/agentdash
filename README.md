@@ -175,7 +175,7 @@
   fileprovider authority、`apk/build.py` 的 `PKG`、Java 源码目录与 `package` 声明、
   `dashboard/autoinstall.py` 的 `PKG`、`mic_bridge.py` / `wake.py` 的组件名、测试路径、
   README / RELEASE。历史 CHANGELOG 里的旧包名是当时的堆栈，**不改历史**。
-- **换包名 = 新应用**：真机上旧 `com.zombieold.agentdash` 与新包并存，会出现两个图标；
+- **换包名 = 新应用**：真机上旧包与新包并存，会出现两个图标；
   不代用户卸载旧包，交付时要明说。当前麦克风仍由旧包在供流，新包已安装并可启动，
   但运行时权限未授予（启动时弹录音授权，按 Back 已取消）。
 - **`apk/build.py` 工具链走环境变量 `AGENTDASH_TOOLCHAIN_DIR`**，仓库只留 `<工具链目录>` 占位；

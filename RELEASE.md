@@ -204,8 +204,8 @@ Google Play 不许应用里出现站外购买入口（内购必须走 Play Billi
 | 兑换码 / 试用 / 功能 / 界面 | 完全一致 | 完全一致 |
 | 签名 | 本机 debug 证书 | 上传时同一把证书，**上架后由 Google App Signing 重签** |
 
-包名从 v1.39 起固定为 **`com.agentdash.app`**（旧 `com.zombieold.agentdash` 只留在历史
-CHANGELOG 的堆栈记录里，**不改历史**）。改包名不是只改 Manifest：必须同步
+包名从 v1.39 起固定为 **`com.agentdash.app`**（旧包名只留在历史 CHANGELOG 的堆栈记录里，
+**不改历史**）。改包名不是只改 Manifest：必须同步
 `AndroidManifest.xml` 的 package / fileprovider authority、`apk/build.py` 的 `PKG`、
 `apk/src/...` 的 Java 目录和 `package` 声明、`dashboard/autoinstall.py` 的 `PKG`、
 `dashboard/mic_bridge.py` / `dashboard/wake.py` 的组件名、测试脚本路径和本文档。
