@@ -179,7 +179,9 @@
   欢迎捐助）。EULA 与设置页 `vbc_hint` 双语都要写；`tools/test_v142_attribution.py` 是闸门。
 - 对外普通安装必须走 EULA 页；`/VERYSILENT` 只用于内部测试，不能作为对外分发方式。
 - 改 EULA 只在末尾第三方说明块里更新，不重排前面的中英条款块。
-- 现行 installer 静态闸门：`tools/test_v141_installer.py`（19 项）+ 本版署名闸门（10 项）。
+- 安装器脚本也按版本对齐：`installer/AgentDash-Setup-v1.42.iss` 找 `AgentDash-v1.42/`、
+  输出 `AgentDash-Setup-v1.42.exe`，已用临时 staged 通过 ISCC 语法编译。
+- 现行 installer 静态闸门：`tools/test_v141_installer.py`（19 项）+ `tools/test_v142_attribution.py`（12 项）。
 
 ### v1.41 续开发注意（VB-CABLE 也静默融合；风险已接受）
 

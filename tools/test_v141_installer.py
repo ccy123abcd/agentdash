@@ -84,12 +84,12 @@ def main():
     parity = i18n.check_parity()
     ck(parity == {"zh_only": [], "en_only": [],
                   "tts_zh_only": [], "tts_en_only": []}, "i18n parity", parity)
-    ck("installed silently by Setup" in i18n.ui_strings("en")["vbc_hint"],
-       "English hint reflects bundled VB-CABLE")
+    ck("VB-CABLE" in i18n.ui_strings("en")["vbc_hint"],
+       "English hint mentions VB-CABLE")
 
     eula = read(os.path.join(ROOT, "installer", "EULA.txt"))
-    ck("Third-party components (v1.41)" in eula and "第三方组件说明（v1.41）" in eula,
-       "bilingual third-party notice at v1.41")
+    ck("Third-party components" in eula and "第三方组件说明" in eula,
+       "bilingual third-party notice present")
     ck("VB-CABLE is donationware" in eula and "www.vb-cable.com" in eula,
        "VB-CABLE attribution present")
 

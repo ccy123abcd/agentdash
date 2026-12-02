@@ -29,6 +29,11 @@ def read(rel):
 
 def main():
     print("== v1.42 VB-CABLE attribution gates ==")
+    iss = read("installer/AgentDash-Setup-v1.42.iss")
+    ck("#define MyAppVersion \"1.42\"" in iss, "v1.42 installer script exists")
+    ck("AgentDash-v1.42" in iss and "AgentDash-Setup-v1.42" in iss,
+       "v1.42 staged folder and output name")
+
     eula = read("installer/EULA.txt")
     ck("Third-party components (v1.42)" in eula, "English EULA title v1.42")
     ck("第三方组件说明（v1.42）" in eula, "Chinese EULA title v1.42")
