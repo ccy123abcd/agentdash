@@ -1629,6 +1629,19 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
             return self._send(200, json.dumps(
                 hermes_l0.usage_snapshot(), ensure_ascii=False))
 
+        # ---- v1.36：HERMES 通知钩子状态（设置页「HERMES 通知」卡片用）------
+        # 纯读：不写 HERMES 的任何文件，只回「装没装 / 钩子写没写 / 白名单有没有」。
+        if u.path == "/api/hermes/hook":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            try:
+                import hermes_hook
+                return self._send(200, json.dumps(
+                    hermes_hook.status(), ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
+
         # ---- v0.28：S3 授权状态（电脑端设置页用；APK 不渲染这块）----------
         if u.path == "/api/license/status":
             if not self._authed():
@@ -1835,6 +1848,7 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
         _approval_decision = path.startswith("/api/approval/") and path.endswith("/decision")
         if path not in ("/api/launch", "/api/media", "/api/config",
                         "/api/events", "/api/hermes/selftest",
+                        "/api/hermes/hook/install", "/api/hermes/hook/uninstall",
                         "/api/claude/selftest", "/api/license/activate",
                         "/api/license/open-buy", "/api/update/download",
                         "/api/update/install", "/api/diag/send",
@@ -1897,6 +1911,21 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                     {"ok": False, "error": str(e)}, ensure_ascii=False))
             return self._send(200, json.dumps(
                 {"ok": bool(opened), "url": url}, ensure_ascii=False))
+
+        # v1.36：HERMES 通知钩子的「接入 / 断开」。
+        # 只在用户点了按钮之后才动 HERMES 的 config.yaml（会先备份）；
+        # 这里不做任何自动安装，也不碰 HERMES 的库和 key。
+        if path in ("/api/hermes/hook/install", "/api/hermes/hook/uninstall"):
+            try:
+                import hermes_hook
+                res = (hermes_hook.install() if path.endswith("/install")
+                       else hermes_hook.uninstall())
+                res["status"] = hermes_hook.status()
+                return self._send(200 if res.get("ok") else 400,
+                                  json.dumps(res, ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
 
         # v0.07：L0 自检。从真实 state.db 取最近一条已结束会话，走适配器派生逻辑，
         # 让「库 -> 适配器 -> 事件流 -> 手机 TTS」能亲耳验证；不是手写假文本。

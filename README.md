@@ -57,6 +57,7 @@
 | v1.30 | ①手机端新增 **Play 构建变体**（`apk/build.py --play`：UA 带 `play/1`、摘掉站外付费入口、手工拼 base 模块 + bundletool 校验 + jarsigner 签名）；②`RELEASE.md` 新增「普通版 / Play 版」双版本纪律；③补记：v1.30~v1.32 三个**纯文档 tag 已撤销**（内容都在本版之前的提交里） | 已提交 + tag；AAB 与普通版 APK **同为 versionName 1.29 / versionCode 129**；对外包仍 v1.29（本次只新增 Play 变体、未重打包） |
 | v1.34 | feat(hermes): 审批提示接进 DASH（只读通知）—— 新增 dashboard/hermes_approval_notify.py + tools/install_hermes_hook.py；HERMES 侧必须用 shell hooks（gateway hooks 不覆盖 Desktop）且非 TTY 要预写白名单；README 补 v1.34 续开发注意 | 已提交 + tag；详见 CHANGELOG |
 | v1.35 | feat(hermes): 补「任务完成」通知（post_llm_call）—— L0 适配器只在会话结束时发，实测 27 个会话 ended_at 全空导致永不触发；hermes_notify.py 按 hook_event_name 分支，安装器同时注册两个事件并支持重写已有 hooks 段 | 已提交 + tag；详见 CHANGELOG |
+| v1.36 | feat(hermes): 一键接入 —— 安装逻辑从 tools/ 挪进 dashboard/hermes_hook.py（tools 不进包，前两版外部用户拿不到），设置页新增「HERMES 通知」卡片（三态检测/接入/断开，写 config.yaml 前备份，没装 HERMES 整卡隐藏） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -165,7 +166,7 @@
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
 
-### v1.34/v1.35 续开发注意（HERMES 接进 DASH：审批只读通知 + 任务完成通知）
+### v1.34~v1.36 续开发注意（HERMES 接进 DASH：审批只读通知 + 任务完成通知 + 一键接入）
 
 - ⚠️ **HERMES 的审批提示不会自己进 DASH，缺的是「上报方」不是前端**：DASH 的 AI 审批卡片只是
   `dashboard/approval_core.py` 去 Worker 拉 `/api/agentdash/approvals`。仓库里**没有任何 agent 侧
@@ -193,6 +194,15 @@
 - **`post_llm_call` 的载荷带 `conversation_history`（整段对话）**，可能有几百 KB：脚本只取
   `user_message` 前 28 字做摘要，`assistant_response` 只用来判断「这轮有没有产出」，
   其余一律不落盘。改这里先想清楚会不会把对话正文写进 `events.jsonl`。
+- ⚠️ **v1.36：接入逻辑必须放 `dashboard/`，不能放 `tools/`**。`package_pc.py` 只复制
+  `dashboard/ runtime/ platform-tools/ zoomcam/`，**`tools/` 明确不进包**——v1.34/v1.35 的安装器
+  放在 `tools/` 里，别人装完 AgentDash 根本拿不到，那两版只有开发机自己能用。
+  现在实现在 `dashboard/hermes_hook.py`，`tools/install_hermes_hook.py` 只剩一个命令行壳。
+- **设置页「HERMES 通知」卡片**（v1.36）：`GET /api/hermes/hook` 读三态（HERMES 装没装 /
+  钩子写没写 / 白名单有没有），`POST /api/hermes/hook/install|uninstall` 才动手。
+  **没装 HERMES 时整张卡隐藏**；点接入会先备份 `config.yaml`；断开会把脚本、旁挂 json、
+  白名单条目、hooks 段一起撤干净（实测往返一次后 `hermes hooks list` 仍两项 `✓ allowed`）。
+  加这类卡片记得中英双写 + `check_parity()` 四项空 + **重启 8865**（Python 模块不热加载）。
 - **命令文本会进 `logs/events.jsonl`**：HERMES 文档提醒 command 可能含 secrets，所以
   `hermes_notify.py` 先脱敏（`sk-*` / Bearer / token= / 32 位以上 hex / 长 base64）再推，
   且只写本机、上限 500 行。改脱敏规则前先想清楚会不会把凭证写进日志。

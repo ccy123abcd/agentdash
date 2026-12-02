@@ -662,3 +662,7 @@ v1.34 只接了**审批**通知，任务完成根本没接。原来那条路是 
   才注册新钩子）。
 - 本次只动 PC 端；APK / AAB / zip / exe 未重打包，仍为 v1.33。
 
+
+## v1.35 → v1.36 · 2026-12-02
+
+- feat(hermes): 一键接入 —— 安装逻辑从 tools/ 挪进 dashboard/hermes_hook.py（tools 不进包，前两版外部用户拿不到），设置页新增「HERMES 通知」卡片（三态检测/接入/断开，写 config.yaml 前备份，没装 HERMES 整卡隐藏）

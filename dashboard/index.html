@@ -1059,6 +1059,18 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
               </div>
             </div>
           </div>
+          <!-- v1.36：HERMES 通知接入。没装 HERMES 时整张卡隐藏（不骚扰）；
+               点「接入」才会写 HERMES 的 config.yaml，且先备份。 -->
+          <div class="setSec" id="hermesCard" style="display:none">
+            <div class="setSecHd"><span data-i18n="set_sec_hermes">HERMES 通知</span>
+              <span class="setSecTip" id="hermesState"></span></div>
+            <div class="setSecHint" id="hermesHint" data-i18n="hermes_hint_off">未接入：HERMES 的审批与完成提示不会出现在这里。</div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="hermes_hook">审批 / 完成通知</span>
+              <span class="sbtn grn" id="hermesInstall" data-i18n="hermes_connect">接入</span>
+              <span class="sbtn" id="hermesRemove" style="display:none" data-i18n="hermes_disconnect">断开</span>
+            </div>
+          </div>
           <div class="setSec">
             <div class="setSecHd"><span data-i18n="set_sec_misc">反馈与账户</span></div>
             <!-- v1.08：匿名诊断回传（opt-in 默认关）+ 发送反馈按钮 -->
@@ -2988,8 +3000,56 @@ function renderUsbTether(){
   });
 }
 
+// ---- v1.36：HERMES 通知接入（只在电脑端出现；没装 HERMES 就整张卡隐藏）------
+// 为什么不做自动装：要改的是 HERMES 自己的 config.yaml，属于别人家应用的配置，
+// 必须用户点一下同意；而且写坏了 HERMES 会起不来，所以服务端会先备份。
+let HERMES_STATE = {};
+let HERMES_WIRED = false;
+
+function hermesLabel(s){
+  if (!s || !s.hermes_installed) return T('hermes_no_hermes');
+  if (s.ready) return T('hermes_state_on');
+  if (s.script_installed || s.hook_written) return T('hermes_state_partial');
+  return T('hermes_state_off');
+}
+
+function renderHermesHook(){
+  const card = $('hermesCard');
+  if (!card) return;
+  if (!DESKTOP) { card.style.display = 'none'; return; }
+  req('/api/hermes/hook', {headers: HDR}, 6000).then(r => r.json()).then(s => {
+    HERMES_STATE = s || {};
+    card.style.display = (s && s.hermes_installed) ? '' : 'none';
+    const st = $('hermesState'), hint = $('hermesHint');
+    if (st) st.textContent = hermesLabel(s);
+    if (hint) hint.textContent = T((s && s.ready) ? 'hermes_hint_on' : 'hermes_hint_off');
+    const ins = $('hermesInstall'), rm = $('hermesRemove');
+    if (ins) ins.style.display = (s && s.ready) ? 'none' : '';
+    if (rm) rm.style.display = (s && (s.script_installed || s.hook_written)) ? '' : 'none';
+  }).catch(() => { card.style.display = 'none'; });
+  if (HERMES_WIRED) return;
+  HERMES_WIRED = true;
+  const postHook = (p) => req(p, {method:'POST',
+      headers: Object.assign({}, HDR, {'Content-Type':'application/json'}),
+      body:'{}'}, 20000).then(r => r.json()).catch(() => ({}));
+  const ins = $('hermesInstall'), rm = $('hermesRemove');
+  if (ins) ins.addEventListener('click', async () => {
+    if (!confirm(T('hermes_confirm_install'))) return;
+    const r = await postHook('/api/hermes/hook/install');
+    if (!r || !r.ok) { alert(T('hermes_failed') + ((r && r.error) || '')); return; }
+    alert(T('hermes_ok_new_session'));
+    renderHermesHook();
+  });
+  if (rm) rm.addEventListener('click', async () => {
+    if (!confirm(T('hermes_confirm_remove'))) return;
+    await postHook('/api/hermes/hook/uninstall');
+    renderHermesHook();
+  });
+}
+
 function renderSettings(){
   renderUpdate();
+  renderHermesHook();
   renderDiag();
   renderUsbTether();
   renderKeys();
