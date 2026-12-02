@@ -998,7 +998,19 @@ LABOR 五单合一发版：托盘语言、字体自适应、包名更新、安�
   `com.agentdash.app / 143 / 1.43`。
 - Play 变体 dex 扫描：`stripe` / `checkout` / `payment` / `buy` 三项产物均零命中；
   三个 dex 的新包名引用各 53 处。
-- 四件产物版本号、包名、Play 变体开关和全文红线结果在构建后回填，未验前不写已验收。
+- `tools/test_v143_release.py --artifacts`：16/16，确认四件正式产物存在且 VERSION / tag /
+  Manifest / EULA / `.iss` 全部为 1.43；`test_v141_installer.py` 19/19；
+  `test_v142_attribution.py` 12/12。
+- `aapt2 dump badging` 读普通 APK： `com.agentdash.app / 143 / 1.43`；Play APK 同值；
+  `bundletool dump manifest` 读 AAB 的 package / versionName / versionCode 同值。
+- ISCC 6.7.4 最终编译成功（`Successful compile`），源文件来自
+  `installer/staged-v143/AgentDash-v1.43/`，`dashboard/` 与 `runtime/` 未多嵌一层。
+- `scan_private.py` 四件成品全部零命中；自测用 v1.29 老包能抓到两处内网 IP，
+  证明闸门有效。exe 是压缩包，扫描器提示内部字符串扫不到；同一版 PC ZIP 已单独扫描。
+- SHA-256：APK `71a7170e85a68f94b5af1370543e7873fdf50318fa9d0b7efb554b6990abc95f`；
+  AAB `d63ee87359989b02b1f7baec47833b2a4d9120589701daabf21da9b9abbcdf4b`；
+  PC ZIP `ad7ae33a30e24fe36dcd861f86687dfd41b5050e2bdd5fbb712cc7523f730cfc`；
+  Setup `0206a70dd6cea40035a1c81755aa6b63c368273e57c42dd05d4a53bc09f688c2`。
 
 ### 未验证 / 边界
 
