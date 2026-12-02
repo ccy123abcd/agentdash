@@ -32,7 +32,7 @@ def read(rel):
 def main():
     version = read("VERSION").strip()
     print("== VB-CABLE attribution gates (current %s) ==" % version)
-    iss = read("installer/AgentDash-Setup-%s.iss" % version)
+    iss = read("installer/AgentDash-Setup-v%s.iss" % version)
     ck('#define MyAppVersion "%s"' % version in iss,
        "installer script exists for current version")
     ck("AgentDash-v%s" % version in iss and "AgentDash-Setup-v%s" % version in iss,
