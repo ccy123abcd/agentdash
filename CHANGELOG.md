@@ -752,3 +752,49 @@ LABOR 单 `t_d0c4d5be9f48`（Morty 派）：托盘菜单 11 项硬编码中文�
 ## v1.37 → v1.38 · 2026-12-02
 
 - feat(phone-font): 字号三档（小/默认/大，写 apps.json），窄屏下限从 0.78 抬到 0.92/1.00，按视口宽度+screen 短边判设备；顺手修 #status 直开时 CFG TDZ 打断整段脚本的 bug
+
+### 起因
+
+LABOR 单 `t_c9447ddbb4b4`（Xctbl55 折叠屏外屏字太小）：老口径
+`k = clamp(w/700, 0.78, 1.15)` 只看板宽，窄屏压到 0.78 → 正文 `9.5*0.78 ≈ 7.4px`，看不清。
+
+### 改动
+
+- `index.html` 的 `applyBoard()`：`--k` 下限改为 0.92（普通屏）/ 1.00（窄设备），
+  窄设备按 **视口宽度 `matchMedia('(max-width:430px)')` + `screen` 短边** 判，不再只看板宽；
+  乘三档系数 `small=0.94 / normal=1 / large=1.20`，上限 1.35。
+  默认档只抬下限，不强推用户改字号。
+- 设置页「语言与显示」加字号分段控件，点完 `saveCfg()` 写 `apps.json` +
+  `applyBoard()` 立即生效，重启后仍在。
+- `server.py`：`GET /api/config` 返回 `font_scale`；`POST /api/config` 只收三档，
+  其它值回落 `normal`。
+- `i18n.py` 新增 5 键（`set_font` / `font_small|normal|large` / `font_hint`），
+  `check_parity()` 四项全空。
+
+### 顺手修掉的 bug（重要）
+
+直接以 `/#status` 打开页面时，脚本第 1335 行 `showPage('status')` 会调 `applyBoard()`
+读 `CFG`，而 `let CFG` 在后面才声明（TDZ）→ `ReferenceError` 打断**后面整段脚本**，
+动态数据、字号缩放全都不跑。`#p-status` 静态就带 `.on`，这一调用本来就是多余的；
+改成只对非首屏页调用，配置回来后 `applyBlocks()` 正常补算。
+
+### 验证（CDP 模拟 390×844 窄屏，非推测）
+
+| 档位 | `--k` | 卡片正文 |
+|---|---|---|
+| 默认 | 1.000 | 9.5px |
+| 大 | 1.200 | 11.4px |
+| 小 | 0.940 | 8.93px |
+
+`narrow=1` 判定生效；英文设置页实截确认「Font size / Small / Default / Large」与提示语全英文，
+无横向溢出；激活入口边界 `#licPanel` x=66..378、`#licCode` x=75..369（视口 390），
+**未被挤出可视区**。测试后已把 `font_scale` 恢复 `normal`。
+
+### 未验证
+
+- 折叠屏外屏 / 内屏 / 普通手机三档真机截图（本机只有 Pixel 3 XL，无折叠屏）——
+  这是单子的验收项，需 Morty 或用户补真机证据。
+- 系统字号设置跟随未接（用的是视口宽度 + screen 短边这条设备信号，满足「至少认一条」）。
+- 打包后的红线扫描（等最终打包统一做）。
+- 本次只动 PC 端 HTML + i18n；APK / AAB / zip / exe 未重打包，仍为 v1.33。
+
