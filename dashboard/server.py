@@ -1173,6 +1173,10 @@ def apply_config(body):
         # 语言：zh / en，切英文自用版只改这一项，页面重载即生效
         if "lang" in body:
             CONFIG["lang"] = i18n.normalize_locale(body["lang"])
+        # v1.38：手机端字号档位。只收三档，缺省 normal（老用户行为不变）
+        if "font_scale" in body:
+            fs = str(body.get("font_scale") or "normal").strip().lower()
+            CONFIG["font_scale"] = fs if fs in ("small", "normal", "large") else "normal"
         # v0.25：黑 / 白主题，只收 dark / light，缺省深色（原 OLED 版）
         if "theme" in body:
             CONFIG["theme"] = "light" if str(body["theme"]).lower() == "light" else "dark"
@@ -1714,6 +1718,8 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                  "auto_update": bool(CONFIG.get("auto_update", False)),
                  "diag_enabled": bool(CONFIG.get("diag_enabled", False)),
                  "usb_tether": CONFIG.get("usb_tether", "auto"),
+                 # v1.38：字号档位（小 / 默认 / 大），默认 normal 不动
+                 "font_scale": CONFIG.get("font_scale", "normal"),
                  # v1.13：只回「是否配置」，绝不回 key 本身（key 不下发手机）
                  "api_keys_configured": {
                      p: bool((CONFIG.get("api_keys") or {}).get(p))

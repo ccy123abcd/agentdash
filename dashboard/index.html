@@ -979,6 +979,16 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
                 <span class="lseg" data-ms="1500" data-i18n="refresh_fast">快</span>
               </div>
             </div>
+            <!-- v1.38：字号三档。默认档不改老用户行为，只抬窄屏下限；用户可自己调大。 -->
+            <div class="langRow" data-i18n-title="font_hint">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="set_font">字号</span>
+              <div class="langSeg" id="fontGrid">
+                <span class="lseg" data-font="small" data-i18n="font_small">小</span>
+                <span class="lseg" data-font="normal" data-i18n="font_normal">默认</span>
+                <span class="lseg" data-font="large" data-i18n="font_large">大</span>
+              </div>
+            </div>
+            <div class="setSecHint" id="fontHint" data-i18n="font_hint">默认档只抬窄屏下限；字太小可自己调大，重启后仍保留。</div>
           </div>
           <!--LIC_BEGIN-->
           <!-- v0.28：Pro 授权面板。__AGENT_DESKTOP__ 由服务端按 User-Agent 注入：
@@ -1322,7 +1332,11 @@ document.querySelectorAll('.tab').forEach(t => {
   t.addEventListener('click', () => showPage(t.dataset.p));
 });
 const startPage = (location.hash || '').replace('#', '');
-if (startPage) showPage(startPage);
+// v1.38：#p-status 静态就带 .on，不需要这里再 showPage。而且 showPage('status') 会
+// 调 applyBoard() 读 CFG，此时 `let CFG` 还没初始化（TDZ），抛错会把后面整段脚本
+// 打断——直接以 #status 打开页面时所有动态数据都不更新。配置回来后 applyBlocks()
+// 会补算一次，这里只处理非首屏页。
+if (startPage && startPage !== 'status') showPage(startPage);
 // v0.13：旧日志页的 INFO/WARN/ERROR 筛选随「实时日志」流一起删除。
 
 const lvColor = lv => lv === 'ERROR' ? 'var(--red)' : lv === 'WARN' ? 'var(--amb)' : 'var(--grn)';
@@ -2759,8 +2773,21 @@ function applyBoard(){
   // 隐藏时一律不算，等 showPage('status') 把它显示出来再补算。
   if (!w) return;
   const cols = boardCols(w);
-  // 字号缩放：700px 宽 = 1.0，夹在 0.78~1.15，小屏不挤、大屏不显小
-  const k = Math.max(0.78, Math.min(1.15, w / 700));
+  // v1.38：字号缩放。老口径 700px=1.0、下限 0.78 → 正文 9.5*0.78≈7.4px，
+  // 折叠屏外屏就是被这个下限压到看不清（LABOR t_c9447ddbb4b4）。
+  // 现在：① 下限抬到 0.92 / 窄设备 1.00（按视口宽度 + screen 短边判，不再只看板宽）；
+  //       ② 用户三档 small/normal/large 乘系数，默认 normal 不强推；
+  //       ③ 仍按板宽自动缩放，只是不再允许它把字压到不可读。
+  const FONT_MUL = {small: 0.94, normal: 1, large: 1.20};
+  const mode = Object.prototype.hasOwnProperty.call(FONT_MUL, CFG.font_scale)
+    ? CFG.font_scale : 'normal';
+  const narrow = !!(window.matchMedia && window.matchMedia('(max-width: 430px)').matches)
+    || !!(window.screen && Math.min(screen.width, screen.height) <= 430);
+  const floor = narrow ? 1.00 : 0.92;
+  const auto = Math.max(floor, Math.min(1.15, w / 700));
+  const k = Math.min(1.35, auto * FONT_MUL[mode]);
+  board.dataset.fontMode = mode;
+  board.dataset.narrow = narrow ? '1' : '0';
   board.style.setProperty('--cols', cols);
   board.style.setProperty('--k', k.toFixed(3));
   const set = new Set(CFG.blocks || []);
@@ -3000,6 +3027,28 @@ function renderUsbTether(){
   });
 }
 
+// ---- v1.38：字号三档（小 / 默认 / 大），写进 apps.json，重启后仍在 ----------
+let FONT_WIRED = false;
+function renderFont(){
+  const mode = ['small','normal','large'].indexOf(CFG.font_scale) >= 0
+    ? CFG.font_scale : 'normal';
+  document.querySelectorAll('#fontGrid .lseg').forEach(el => {
+    el.classList.toggle('on', el.dataset.font === mode);
+  });
+  if (FONT_WIRED) return;
+  FONT_WIRED = true;
+  document.querySelectorAll('#fontGrid .lseg').forEach(el => {
+    el.addEventListener('click', async () => {
+      const val = el.dataset.font;
+      if (val === mode) return;
+      CFG.font_scale = val;
+      await saveCfg({font_scale: val});
+      applyBoard();                     // 立即生效，不用刷新页面
+      renderFont();
+    });
+  });
+}
+
 // ---- v1.36：HERMES 通知接入（只在电脑端出现；没装 HERMES 就整张卡隐藏）------
 // 为什么不做自动装：要改的是 HERMES 自己的 config.yaml，属于别人家应用的配置，
 // 必须用户点一下同意；而且写坏了 HERMES 会起不来，所以服务端会先备份。
@@ -3049,6 +3098,7 @@ function renderHermesHook(){
 
 function renderSettings(){
   renderUpdate();
+  renderFont();
   renderHermesHook();
   renderDiag();
   renderUsbTether();
@@ -3116,6 +3166,9 @@ async function loadConfig(){
     applyBlocks();
     renderSettings();
     syncMicAutoNative();     // 把「是否自启麦克风」同步给 APK 原生层
+    // v1.38：首屏偶发量不到 board 宽度（showPage 在布局完成前调用，applyBoard 直接早退），
+    // 结果 --k / --cols 一直没写进去，字号回落到 CSS 默认 9.5px。布局稳后再补算一次。
+    requestAnimationFrame(() => setTimeout(applyBoard, 120));
   } catch(e){}
 }
 

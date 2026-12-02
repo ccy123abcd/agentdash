@@ -266,6 +266,12 @@ UI_ZH = {
     "refresh_slow":     "慢",
     "refresh_mid":      "中",
     "refresh_fast":     "快",
+    # v1.38：手机端字号三档（折叠屏外屏字太小）
+    "set_font":         "字号",
+    "font_small":       "小",
+    "font_normal":      "默认",
+    "font_large":       "大",
+    "font_hint":        "默认档只抬窄屏下限；字太小可自己调大，重启后仍保留。",
 
     # v0.27：PC 端 /setup 引导页（用户只装了电脑端时主动说明还差手机端）
     "setup_title":      "还差一步：安装手机端",
@@ -735,6 +741,12 @@ UI_EN = {
     "refresh_slow":     "Slow",
     "refresh_mid":      "Medium",
     "refresh_fast":     "Fast",
+    # v1.38: phone font size presets (small / normal / large)
+    "set_font":         "Font size",
+    "font_small":       "Small",
+    "font_normal":      "Default",
+    "font_large":       "Large",
+    "font_hint":        "Default only raises the floor on narrow screens; pick Large if text is too small. Saved across restarts.",
 
     # v0.27: PC /setup guide (tells users who only installed the PC side what's missing)
     "setup_title":      "One more step: install the phone app",

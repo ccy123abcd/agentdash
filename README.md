@@ -59,6 +59,7 @@
 | v1.35 | feat(hermes): 补「任务完成」通知（post_llm_call）—— L0 适配器只在会话结束时发，实测 27 个会话 ended_at 全空导致永不触发；hermes_notify.py 按 hook_event_name 分支，安装器同时注册两个事件并支持重写已有 hooks 段 | 已提交 + tag；详见 CHANGELOG |
 | v1.36 | feat(hermes): 一键接入 —— 安装逻辑从 tools/ 挪进 dashboard/hermes_hook.py（tools 不进包，前两版外部用户拿不到），设置页新增「HERMES 通知」卡片（三态检测/接入/断开，写 config.yaml 前备份，没装 HERMES 整卡隐藏） | 已提交 + tag；详见 CHANGELOG |
 | v1.37 | feat(tray): 托盘菜单全量走 i18n（11 项 + v2 的 15 项），语言唯一来源改为服务端 apps.json.lang，托盘内加中英切换（走 /api/config 带 X-Token），三边联动 | 已提交 + tag；详见 CHANGELOG |
+| v1.38 | feat(phone-font): 字号三档（小/默认/大，写 apps.json），窄屏下限从 0.78 抬到 0.92/1.00，按视口宽度+screen 短边判设备；顺手修 #status 直开时 CFG TDZ 打断整段脚本的 bug | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
