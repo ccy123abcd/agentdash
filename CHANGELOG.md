@@ -579,3 +579,48 @@ v1.06 是 Morty 单内定号、单内交付、未打 tag 未上线，故 git 区
 ## v1.33 → v1.34 · 2026-12-02
 
 - feat(hermes): 审批提示接进 DASH（只读通知）—— 新增 dashboard/hermes_approval_notify.py + tools/install_hermes_hook.py；HERMES 侧必须用 shell hooks（gateway hooks 不覆盖 Desktop）且非 TTY 要预写白名单；README 补 v1.34 续开发注意
+
+### 起因（用户问「HERMES 的 AI permission 为什么没在 DASH 跳出来」）
+
+查清了：**不是 BUG，是审批链路缺「上报方」**。DASH 的 AI 审批卡片只是
+`approval_core.py` 去 Worker 拉 `/api/agentdash/approvals?since=`；仓库里**没有任何
+agent 侧上报代码**，唯一能造审批的是 `/api/approval/test`（v1.13 联调测试卡）。
+实测：Worker 近 2 小时 `approvals: []`；`~/.hermes/hooks/` 空目录；
+`webhook_subscriptions.json` 只有 `labor`；`config.yaml` 无 agentdash 字样。
+HERMES 自己的「拒绝 / 运行」是本地 TUI 阻塞提示，不外发、不落库。
+
+### 新增
+
+- `dashboard/hermes_approval_notify.py`：HERMES shell hook 调用的通知脚本。
+  stdin 读 HERMES 的 JSON 载荷（审批字段在 `extra` 里）→ 脱敏（`sk-*` / Bearer /
+  `token=` / 32 位以上 hex / 长 base64）→ `POST 127.0.0.1:8865/api/events`
+  （`kind=approval`，手机 TTS 念「需要你确认」）。token 运行时从 `apps.json` 读、
+  不写死；全程 `try/except`，任何失败 `exit 0`，绝不拖累 HERMES 本体。
+- `tools/install_hermes_hook.py`：幂等安装/卸载器。复制脚本 → 写旁挂 json（只写看板目录）
+  → `config.yaml` 追加 `hooks:` 段（带 marker，先备份，已有别人顶层 `hooks:` 就拒装）
+  → 写 `shell-hooks-allowlist.json`。支持 `--status` / `--dry-run` / `--uninstall`。
+
+### 三个坑（写进 README「v1.34 续开发注意」）
+
+1. **HERMES 侧只能用 shell hooks**：`~/.hermes/hooks/` + `HOOK.yaml` 只给网关
+   （Telegram/Discord）加载，**CLI / TUI / Desktop 一律不加载**（hooks.md:28）；
+   plugin hooks 也只到 CLI + Gateway。Desktop 里生效只有 `config.yaml` 的 `hooks:` 段。
+2. **非 TTY 必须预写白名单**：`(event, command)` 不在 `shell-hooks-allowlist.json` 里
+   就不执行且**不报错**（`agent/shell_hooks.py:_prompt_and_record` 拿不到 TTY 直接 False）。
+   安装器代写；手工装漏了就是「装了等于没装」。
+3. **只读就是只读**：`pre_approval_request` 是观察钩子，返回值被忽略、不能预先回答
+   （hooks.md:1542）→ 手机上点任何按钮都不会放行 HERMES。所以卡片文案写
+   「请在电脑上确认」，**不给决定按钮**。真能点只有 `hermes serve` 的
+   `POST /v1/runs/{id}/approval`，另做。
+
+### 验证
+
+- 用与 HERMES 完全相同的载荷结构（`hook_event_name` + `extra.command/description/surface`）
+  实跑一次：`logs/events.jsonl` 落 `kind=approval`、`speak_text=需要你确认`；
+  `GET /api/events?recent=2` 能拉到；手机前台截图确认 VIBE CODING 日志首行
+  `00:12 approval HERMES · 待确认：rm -…`。
+- **未验证**：HERMES 真实触发（要等下一次危险命令，且 Desktop 需开新会话才注册钩子）。
+- **未做**：Worker 侧回执通道（要 Morty 定契约）；`on_human_input_request`（sudo / clarify）
+  未接；日志卡片不在首屏时事件不轮询，通知不会弹（既有设计，未改）。
+- 本次只动 PC 端；APK / AAB / zip / exe 未重打包，仍为 v1.33。
+
