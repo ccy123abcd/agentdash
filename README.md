@@ -63,6 +63,7 @@
 | v1.39 | refactor(apk): 包名改 com.agentdash.app，同步构建/PC 组件名与测试路径；修测试记录脱敏 | 已提交 + tag；详见 CHANGELOG |
 | v1.40 | feat(installer): Setup 静默内置 OBS 虚拟摄像头；VB-CABLE 改为自装指引 + EULA 三方署名 | 已提交 + tag；详见 CHANGELOG |
 | v1.41 | feat(installer): VB-CABLE 官方原包静默融合，风险按用户决定接受并留痕 | 已提交 + tag；详见 CHANGELOG |
+| v1.42 | docs(compliance): VB-CABLE 静默捆绑必须显式署名来源/donationware/捐助入口 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -170,6 +171,15 @@
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
+
+### v1.42 续开发注意（VB-CABLE 署名是硬约束）
+
+- **静默只许静默子安装窗口，不许静默掉署名**。VB-CABLE 按官网要求必须让用户看到：
+  来源 `www.vb-cable.com`、`donationware`、可捐助（all participations are welcome /
+  欢迎捐助）。EULA 与设置页 `vbc_hint` 双语都要写；`tools/test_v142_attribution.py` 是闸门。
+- 对外普通安装必须走 EULA 页；`/VERYSILENT` 只用于内部测试，不能作为对外分发方式。
+- 改 EULA 只在末尾第三方说明块里更新，不重排前面的中英条款块。
+- 现行 installer 静态闸门：`tools/test_v141_installer.py`（19 项）+ 本版署名闸门（10 项）。
 
 ### v1.41 续开发注意（VB-CABLE 也静默融合；风险已接受）
 

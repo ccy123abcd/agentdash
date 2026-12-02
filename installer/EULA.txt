@@ -1,6 +1,6 @@
 AGENTDASH — END USER LICENSE AGREEMENT AND PRIVACY NOTICE
 AGENTDASH 灵枢 — 最终用户许可协议与隐私告知
-Please read before installing / 版本 v1.41 · 请在安装前仔细阅读
+Please read before installing / 版本 v1.42 · 请在安装前仔细阅读
 ────────────────────────────────────────────────────────────────
 
 【English】
@@ -112,7 +112,7 @@ remaining provisions stay in effect.
 
 ────────────────────────────────────────────────────────────────
 
-Third-party components (v1.41)
+Third-party components (v1.42)
 The installer includes the official OBS Studio Windows installer so that the
 OBS Virtual Camera driver is available after installation. OBS Studio is free
 and open-source software licensed under the GNU General Public License v2.
@@ -125,7 +125,7 @@ A reboot may be required after installation.
 
 ────────────────────────────────────────────────────────────────
 
-第三方组件说明（v1.41）
+第三方组件说明（v1.42）
 本安装器内含 OBS Studio 官方 Windows 安装包，用于一次装好 OBS Virtual Camera
 虚拟摄像头驱动。OBS Studio 是遵循 GNU GPL v2 的开源软件，源代码与许可证见
 https://github.com/obsproject/obs-studio 。

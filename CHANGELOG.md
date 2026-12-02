@@ -940,3 +940,7 @@ v1.40 的「VB-CABLE 自装」决定，把官方原版驱动包也静默融合�
   改用 adb 确认手机侧 `MicService` 仍在、`CamService` 未起，运行态未被本次改动打断。
 - PC zip / 最终 Setup 包按用户要求仍不重打；对外包仍 v1.33。最终打包要从 v1.41 tag 出包，
   并重新跑全量红线扫描。
+
+## v1.41 → v1.42 · 2026-12-02
+
+- docs(compliance): VB-CABLE 静默捆绑必须显式署名来源/donationware/捐助入口

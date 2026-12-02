@@ -267,6 +267,10 @@ versionName/versionCode 必须与同批普通版 APK 完全一致。
   「先不管了，直接静默安装吧……等作者找过来再说」，风险由用户接受，必须在这里留痕。
   实现上只把官方原版 zip 解到临时目录，**不改、不重打包**；`dashboard/install_vbcable.py`
   隐藏 Setup 窗口并用 Win32 消息点 Install Driver，已装则跳过。
+- **合规底线（用户 02:10 确认）**：静默只允许用于「子安装窗口不弹」，**不允许静默到没有署名**。
+  EULA 与设置页提示必须同时写明 VB-CABLE 来源 `www.vb-cable.com`、donationware、
+  “all participations are welcome / 欢迎捐助”；终端用户正常安装必须看到 EULA 页，
+  `/VERYSILENT` 只用于内部测试，不作为对外安装方式。
 - 第三方组件必须在 EULA 里双语署名：OBS GPLv2 + 源码地址；VB-CABLE donationware +
   `www.vb-cable.com` + licensing 页面。
 - 要改第三方版本，先改 `fetch_deps.py` 的版本 / URL / SHA-256 和 `.iss` 的文件名，
