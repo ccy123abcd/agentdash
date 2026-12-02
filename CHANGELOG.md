@@ -801,4 +801,50 @@ LABOR 单 `t_c9447ddbb4b4`（Xctbl55 折叠屏外屏字太小）：老口径
 
 ## v1.38 → v1.39 · 2026-12-02
 
-- refactor(apk): 包名改 com.agentdash.app，同步构建/PC 组件名与测试路径；修测试记录脱敏
+把 Android 应用包名从 `com.zombieold.agentdash` 改成 `com.agentdash.app`（用户在 Play Console
+看到旧包名后要求改），两版 APK/AAB 都按新包名重打，PC 端组件名同步跟上。
+
+### 改动
+
+- `apk/AndroidManifest.xml`：package 与 fileprovider authority 都改新包名；版本号随本版升到
+  `versionCode=139 / versionName=1.39`。
+- `apk/src/com/zombieold/agentdash/` → `apk/src/com/agentdash/app/`：7 个 Java 文件的
+  `package` 声明同步改；`AgentFileProvider`/`Updater` 走 `getPackageName()`，自动跟随新 authority。
+- `apk/build.py`：`PKG` 改新包名；工具链根目录加环境变量覆盖 `AGENTDASH_TOOLCHAIN_DIR`，
+  仓库里仍只留 `<工具链目录>` 占位，**不把开发机绝对路径写回脚本**。
+- `dashboard/autoinstall.py` 的 `PKG`、`dashboard/mic_bridge.py` / `wake.py` 的组件名改新包名；
+  `tools/test_v110.py` / `test_v113_approval.py` / `test_v113_hw.py` / `test_v116.py` 的源码路径同步。
+- 🚨 `tools/test_v113_hw.py`：重跑时把手机私网地址写进了 `v113-hw-test-record.json`，
+  命中隐私红线。已恢复测试记录并给 `ping_host` 加脱敏，再跑扫描零命中。
+- `tools/release.py`：`dirty_files()` 现在把 `git status --porcelain` 的 `旧路径 -> 新路径`
+  拆成右侧真实路径再 stage —— 本次改名时 `git add` 曾把整串当文件名直接失败。
+- `README.md` / `RELEASE.md`：补包名纪律、工具链环境变量、测试记录脱敏和新版续开发注意。
+
+### 验证（命令回读，非凭印象）
+
+- `git grep`：`com.zombieold` / `zombieold` 在**已跟踪源码与配置中零命中**；
+  唯一残留是 `CHANGELOG.md` 里历史堆栈记录，按「不改历史」原则保留。
+- 普通版 `aapt2 dump badging apk/dist/agent-dash.apk`：
+  `package: name='com.agentdash.app' versionCode='139' versionName='1.39'`。
+- Play 版 APK 同样 `com.agentdash.app / 139 / 1.39`；AAB 用
+  `bundletool dump manifest --xpath=/manifest/@package` 读出 `com.agentdash.app`；
+  `bundletool build-apks --mode=universal` 抽出的 universal.apk 再用 aapt2 读回
+  `com.agentdash.app / 139 / 1.39`。
+- Play dex 串扫描：`stripe` / `checkout` / `payment` / `buy` 全部零命中；
+  三个产物 dex 里旧包名零命中，新包名（dex 的 `com/agentdash/app` 形式）各 53 处。
+- `tools/scan_private.py` 对普通 APK、Play APK、Play AAB 三项均零命中。
+- 真机（Pixel 3 XL，adb 15037）：自动安装已把 1.39/139 装成新包；`am start -n
+  com.agentdash.app/.MainActivity` 后前台记录是该 Activity，截图确认 WebView 看板已加载，
+  弹的是录音授权（按 Back 取消，未代用户授权）。随后已把旧包 `com.zombieold.agentdash`
+  切回前台，麦克风 `on=true` 且 frames 持续增长、摄像头仍 `off`，运行态已恢复。
+- `tools/test_v113_hw.py` 37/0（脱敏后重跑）；`test_v110.py` / `test_v116.py` 仍报
+  APK 版本断言 FAIL —— 这两份脚本钉死 v1.10 / v1.16，旧断言不是本次改名回归，不当门控。
+
+### 未验证 / 边界
+
+- 旧包**没有被卸载**：手机现在两个应用并存、两个图标；当前麦克风仍由旧包供流。
+  是否卸载旧包由用户决定，不代删。
+- 新包运行时权限未授予，因此**没有**用新包做过麦克风/摄像头推流实测；
+  新包只验到「安装 + 启动 + 页面加载 + 授权弹窗」。
+- PC 分发包（zip/exe）按用户要求仍不重打，对外包仍停在 v1.33；最终打包时须从 v1.39 tag 出包。
+- 最终打包后的全量红线扫描要等打包时统一做（本次 APK/AAB 三项已单独过闸门）。
