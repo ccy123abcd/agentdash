@@ -151,6 +151,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **四章「包名固定 `com.agentdash.app` + 换包名要同步 9 处 + 旧包并存不代卸载」；`build.py` 工具链走 `AGENTDASH_TOOLCHAIN_DIR` 环境变量** | Play Console 看到旧包名；本机路径不许进仓库 |
 | 2026-12-02 | **测试记录红线**：`test_v113_hw.py` 写盘前必须脱敏 `ping_host` | 重跑测试把手机私网 IP 写进了 `v113-hw-test-record.json` |
 | 2026-12-02 | **四章「第三方依赖随 Setup 融合」**：OBS 官方包构建时下载 + SHA 校验 + NSIS `/S` 静默装；VB-CABLE 因授权冲突不嵌，只给自装指引 | 用户要求一次装齐、不要多个软件弹窗，但 VB-CABLE 官方许可自相矛盾 |
+| 2026-12-02 | **四章改为 v1.41「VB-CABLE 静默捆绑，风险由用户接受」**：官方原包不改不拆，helper 隐藏窗口点 Install Driver；必须 EULA 署名并留风险记录 | 用户改口：「先不管了，直接静默安装吧……等作者找过来再说」 |
 
 ## 三、产品版专属边界
 
@@ -254,19 +255,24 @@ versionName/versionCode 必须与同批普通版 APK 完全一致。
 - 对外包版本可以比仓库 tag 低一位（例如仓库 v1.30 只为新增 Play 变体，对外包仍是 v1.29），
   但必须在 README 进度表的状态列写明原因。
 
-### 4. 第三方依赖随 Setup 融合（v1.40）
+### 4. 第三方依赖随 Setup 融合（v1.41 起）
 
 - **OBS 虚拟摄像头**：`installer/fetch_deps.py` 在**构建时**从官方 CDN 下载固定版本
   OBS Studio Windows 安装包，按官方 GitHub release 的 SHA-256 校验；大二进制不进 git。
   `.iss` 把它解到 `{tmp}`，用 NSIS `/S` 静默安装，已装 OBS 就跳过；用户只看得到
   AgentDash 自己的安装界面（外加一次 UAC），不再弹 OBS 自己的窗口。
-- **VB-CABLE 不捆绑**：官网 licensing 页面允许嵌入静默安装，但官方原包 `readme.txt`
-  写「未获作者同意不得集成进另一个安装流程」。用户已决定不自嵌，AgentDash 只在设置页
-  给官方来源和重启提示，用户自行安装官方原版。**不要为了体验去拆包或改官方包。**
-- 第三方组件必须在 EULA 里双语署名；OBS 是 GPLv2，给出源码地址；VB-CABLE 说明为
-  donationware 且未随包分发。
+- **VB-CABLE 自 v1.41 起静默捆绑**：官网 licensing 页面允许官方包 AS IS 嵌入并静默安装，
+  条件是明确署名 donationware 与来源；**但官方包内 `readme.txt` 写得更严**
+  （「未获作者同意不得集成进另一个安装流程」）。用户 2026-12-02 明确说
+  「先不管了，直接静默安装吧……等作者找过来再说」，风险由用户接受，必须在这里留痕。
+  实现上只把官方原版 zip 解到临时目录，**不改、不重打包**；`dashboard/install_vbcable.py`
+  隐藏 Setup 窗口并用 Win32 消息点 Install Driver，已装则跳过。
+- 第三方组件必须在 EULA 里双语署名：OBS GPLv2 + 源码地址；VB-CABLE donationware +
+  `www.vb-cable.com` + licensing 页面。
 - 要改第三方版本，先改 `fetch_deps.py` 的版本 / URL / SHA-256 和 `.iss` 的文件名，
-  再跑 `tools/test_v140_installer.py`；**没有校验过的安装包不许进 Setup**。
+  再跑 `tools/test_v141_installer.py`；**没有校验过的安装包不许进 Setup**。
+- 静态闸门**不等于**干净 VM 实测：必须另做一次真机/VM 安装，确认 OBS `/S`、
+  VB-CABLE helper 的窗口消息点击、UAC 路径和重启后虚拟设备都正常。
 
 ## 五、回滚（每个版本都要能退回去）
 

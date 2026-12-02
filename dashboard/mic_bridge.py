@@ -269,8 +269,8 @@ def _ensure_sink(rate):
         with _LOCK:
             _STATE["sink"] = ""
             _STATE["sink_ok"] = False
-            _STATE["error"] = ("没找到虚拟声卡，请自行安装 VB-CABLE：https://vb-audio.com/Cable/ "
-                               "（装完重启电脑） / Install VB-CABLE and reboot")
+            _STATE["error"] = ("没找到虚拟声卡（VB-CABLE）：请重启电脑；仍不行请重装官方原版 "
+                               "https://vb-audio.com/Cable/ / Not found: reboot or reinstall VB-CABLE")
         return False
     try:
         import sounddevice as sd

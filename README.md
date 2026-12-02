@@ -62,6 +62,7 @@
 | v1.38 | feat(phone-font): 字号三档（小/默认/大，写 apps.json），窄屏下限从 0.78 抬到 0.92/1.00，按视口宽度+screen 短边判设备；顺手修 #status 直开时 CFG TDZ 打断整段脚本的 bug | 已提交 + tag；详见 CHANGELOG |
 | v1.39 | refactor(apk): 包名改 com.agentdash.app，同步构建/PC 组件名与测试路径；修测试记录脱敏 | 已提交 + tag；详见 CHANGELOG |
 | v1.40 | feat(installer): Setup 静默内置 OBS 虚拟摄像头；VB-CABLE 改为自装指引 + EULA 三方署名 | 已提交 + tag；详见 CHANGELOG |
+| v1.41 | feat(installer): VB-CABLE 官方原包静默融合，风险按用户决定接受并留痕 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -169,6 +170,23 @@
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
+
+### v1.41 续开发注意（VB-CABLE 也静默融合；风险已接受）
+
+- **覆盖 v1.40 的 VB-CABLE 自装决定**：用户 2026-12-02 改口「直接静默安装吧……
+  等作者找过来再说」。v1.41 把官方 `VBCABLE_Driver_Pack46.zip` 原样随 Setup 内置，
+  `fetch_deps.py` 固定 SHA-256，`dashboard/install_vbcable.py` 在临时目录解压后隐藏
+  官方 Setup 窗口并用 `BM_CLICK` 点 Install Driver；已检测到虚拟声卡则跳过。
+- 🚨 **风险留痕**：VB-Audio 官网 licensing 页面允许 AS IS 嵌入 + 静默安装并署名，
+  但官方包内 `readme.txt` 写「未获作者同意不得集成进另一个安装流程」。
+  用户明确接受该风险；**不要改包、不要拆包、不要换虚拟声卡**，EULA 必须署名 donationware
+  和 `www.vb-cable.com`。作者找来时按 `RELEASE.md` 四章的风险记录处理。
+- 静态闸门换成 `runtime/python/python.exe tools/test_v141_installer.py`（19 项），
+  `test_v140_installer.py` 是历史版本，**别再拿它当现行门控**。
+- `vbc_hint` 已改成「已随安装器静默安装；未识别请重启/重装官方原版」；
+  `mic_bridge.py` 报错同步改。改文案仍走 `check_parity()` + 重启 8865。
+- 未验证：干净 VM 上 VB-CABLE helper 的窗口点击、OBS `/S` 分支、UAC 路径、
+  重启后虚拟设备识别。本机已装 VB-CABLE，helper 走跳过分支，只验到 rc=0。
 
 ### v1.40 续开发注意（Setup 融合 OBS 虚拟摄像头，VB-CABLE 自装）
 

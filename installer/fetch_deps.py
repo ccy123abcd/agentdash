@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Fetch the pinned third-party dependency used by the AgentDash Setup exe.
+"""Fetch the pinned third-party dependencies used by the AgentDash Setup exe.
 
-The OBS installer is downloaded at **build time**, not at install time:
-end users get one exe and are never asked to download anything themselves.
+OBS Studio and the official VB-CABLE driver pack are downloaded at **build
+time**, not at install time: end users get one exe and are never asked to
+download anything themselves.
 
 Run from anywhere:
     runtime/python/python.exe installer/fetch_deps.py
 
-The SHA-256 below comes from the official GitHub release asset metadata for
-OBS Studio 33.0.3.  If a download does not match, it is deleted and the build
-must stop -- never silently ship a different binary.
+Each SHA-256 is pinned from the official source.  If a download does not
+match, it is deleted and the build must stop -- never silently ship a
+different binary.
 """
 import hashlib
 import os
@@ -26,6 +27,13 @@ DEPENDENCIES = [
         "url": "https://cdn-fastly.obsproject.com/downloads/OBS-Studio-33.0.3-Windows-x64-Installer.exe",
         "sha256": "700be33c01468c2a1e43820bbcc49ba914f570f0f82250022bb680fba43b2a67",
         "size": 193809816,
+    },
+    {
+        "name": "VB-Audio VB-CABLE driver pack",
+        "file": "VBCABLE_Driver_Pack46.zip",
+        "url": "https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip",
+        "sha256": "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90",
+        "size": 1324680,
     },
 ]
 

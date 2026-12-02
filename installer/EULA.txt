@@ -1,6 +1,6 @@
 AGENTDASH — END USER LICENSE AGREEMENT AND PRIVACY NOTICE
 AGENTDASH 灵枢 — 最终用户许可协议与隐私告知
-Please read before installing / 版本 v1.36 · 请在安装前仔细阅读
+Please read before installing / 版本 v1.41 · 请在安装前仔细阅读
 ────────────────────────────────────────────────────────────────
 
 【English】
@@ -112,22 +112,24 @@ remaining provisions stay in effect.
 
 ────────────────────────────────────────────────────────────────
 
-Third-party components (v1.40)
+Third-party components (v1.41)
 The installer includes the official OBS Studio Windows installer so that the
 OBS Virtual Camera driver is available after installation. OBS Studio is free
 and open-source software licensed under the GNU General Public License v2.
 Its source code and license are available at https://github.com/obsproject/obs-studio .
-VB-CABLE is NOT bundled with this installer due to its redistribution terms.
-If microphone routing requires a virtual audio cable, install the official
-VB-CABLE yourself from https://vb-audio.com/Cable/ and restart your computer.
-VB-CABLE is donationware; see https://vb-audio.com/Services/licensing.htm .
+The installer also includes the official VB-Audio VB-CABLE driver pack AS IS,
+without modification or repackaging, so phone microphone audio can be routed
+to a virtual cable. VB-CABLE is donationware; origin: www.vb-cable.com.
+All participations are welcome. See https://vb-audio.com/Services/licensing.htm .
+A reboot may be required after installation.
 
 ────────────────────────────────────────────────────────────────
 
-第三方组件说明（v1.40）
+第三方组件说明（v1.41）
 本安装器内含 OBS Studio 官方 Windows 安装包，用于一次装好 OBS Virtual Camera
 虚拟摄像头驱动。OBS Studio 是遵循 GNU GPL v2 的开源软件，源代码与许可证见
 https://github.com/obsproject/obs-studio 。
-VB-CABLE 因其分发条款**未随本安装器捆绑**。如麦克风需要虚拟声卡，请自行从
-https://vb-audio.com/Cable/ 安装官方原版并重启电脑。VB-CABLE 为 donationware，
-许可说明见 https://vb-audio.com/Services/licensing.htm 。
+本安装器同时内含 VB-Audio 官方 VB-CABLE 驱动包，**保持原样、未修改未重打包**，
+用于把手机麦克风音频送入虚拟声卡。VB-CABLE 是 donationware，来源：
+www.vb-cable.com，欢迎捐助支持。许可说明见
+https://vb-audio.com/Services/licensing.htm 。安装后可能需要重启电脑。
