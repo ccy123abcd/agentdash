@@ -30,7 +30,9 @@
 #define VbCableZip "VBCABLE_Driver_Pack46.zip"
 
 #ifndef SourceDir
-  #define SourceDir "staged"
+  ; v1.43 最终包：ZIP 自带顶层 AgentDash-v1.43/，必须解压到 staged-v143/ 根目录，
+  ; 让 SourceDir\AgentDash-v1.43\ 直接包含 dashboard/runtime 等，避免多嵌一层。
+  #define SourceDir "staged-v143"
 #endif
 
 [Setup]
