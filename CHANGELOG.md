@@ -851,4 +851,45 @@ LABOR 单 `t_c9447ddbb4b4`（Xctbl55 折叠屏外屏字太小）：老口径
 
 ## v1.39 → v1.40 · 2026-12-02
 
-- feat(installer): Setup 静默内置 OBS 虚拟摄像头；VB-CABLE 改为自装指引 + EULA 三方署名
+用户补充「三个融合成一个安装器，用户一次装好，不要多个软件跳出来」。本版把 OBS 虚拟摄像头
+静默融合进 AgentDash 安装器；VB-CABLE 因官方许可冲突，按用户最终决定改为自装指引。
+
+### 改动
+
+- 新增 `installer/AgentDash-Setup-v1.40.iss`：构建时把固定版本 OBS Studio 官方 Windows
+  安装包解到 `{tmp}`，安装阶段用 NSIS `/S` 静默装；`IsOBSInstalled()` 检测已装 OBS 就跳过。
+  `PrivilegesRequired=admin` 只保留一次 UAC，子安装器继承 elevated token，不再弹 OBS 窗口。
+- 新增 `installer/fetch_deps.py`：从官方 CDN 下载 OBS Studio 33.0.3 Windows x64 安装包
+  （193,809,816 字节），按官方 GitHub release 的 SHA-256
+  `700be33c01468c2a1e43820bbcc49ba914f570f0f82250022bb680fba43b2a67` 校验；
+  大二进制放 `installer/deps/` 并 gitignore，不进仓库。
+- VB-CABLE **不嵌入、不拆包、不改官方包**。官网 licensing 页面允许嵌入静默安装，但官方原包
+  `readme.txt` 写「未获作者同意不得集成进另一个安装流程」；用户明确改为自行安装。
+  `dashboard/mic_bridge.py` 的错误提示改为给出官方来源并提示装完重启；
+  设置页「手机端」卡片新增双语 `vbc_hint` 与 `www.vb-cable.com` 链接。
+- `installer/EULA.txt` 末尾追加双语「第三方组件说明」：OBS Studio GPLv2 + 源码地址，
+  VB-CABLE donationware 且未随包分发；前面原有中英条款块未重排。
+- 新增 `tools/test_v140_installer.py` 静态闸门；`RELEASE.md` 四章补第三方依赖纪律与规范变更记录。
+
+### 验证
+
+- `ISCC.exe AgentDash-Setup-v1.40.iss` 编译成功（`Verification successful`），
+  生成的 `installer/output/AgentDash-Setup-v1.40.exe` 是**用临时占位 staged 做的语法编译产物**，
+  不是最终交付包。第一次编译时 `hidewait` flag 不被本机 Inno 6 支持，已去掉。
+- `tools/test_v140_installer.py`：16 passed / 0 failed，覆盖 .iss 静默开关、OBS 已装跳过、
+  VB-CABLE 未嵌入、官方 SHA-256 固定、`.gitignore`、i18n parity、EULA 双语署名。
+- 下载到本地的 OBS 安装包 sha256 与官方 release digest 一致；大小 193,809,816 字节。
+- `i18n.check_parity()` 四项全空；重启 8865 后 `?lang=en` 注入的 `STR.vbc_hint` 是
+  `Install the official VB-CABLE yourself, then restart your PC:`；中文页有链接。
+- 重启服务期间按规矩盯了运行态：麦克风 `on=true`、frames 持续增长；摄像头仍 `off`。
+  第一次 kill 没成功，服务没换进程、英文键没生效；改用强制结束后 watchdog 拉起新进程才生效。
+
+### 未验证 / 边界
+
+- **没有真实全新 Windows 静默安装实测**：本机已装 OBS 33.0.2，`.iss` 会走「跳过 OBS」分支；
+  NSIS `/S` 是官方安装包支持的开关，且官方论坛确认 x64 可用，但本版不能声称已端到端验收。
+- UAC 权限路径、安装到 `%LOCALAPPDATA%` 是否落在正确用户、OBS 虚拟摄像头装完是否可用，
+  都要在干净 VM 或用户电脑上验。
+- VB-CABLE 由用户自行安装；装完仍需重启电脑，AgentDash 才会识别到虚拟声卡。
+- PC zip / 最终 Setup 包按用户要求仍不重打；当前对外包仍 v1.33。最终打包要从 v1.40 tag 出包，
+  并重新跑全量红线扫描。
