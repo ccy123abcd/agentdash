@@ -666,3 +666,42 @@ v1.34 只接了**审批**通知，任务完成根本没接。原来那条路是 
 ## v1.35 → v1.36 · 2026-12-02
 
 - feat(hermes): 一键接入 —— 安装逻辑从 tools/ 挪进 dashboard/hermes_hook.py（tools 不进包，前两版外部用户拿不到），设置页新增「HERMES 通知」卡片（三态检测/接入/断开，写 config.yaml 前备份，没装 HERMES 整卡隐藏）
+
+### 起因（用户：「HERMES 这个功能，如果其它用户装了，会直接可以使用么？」）
+
+**不能。** 三个硬障碍：① 对外包还是 v1.33，连 `hermes_notify.py` 都没有；
+② `package_pc.py` 只复制 `dashboard/ runtime/ platform-tools/ zoomcam/`，**`tools/` 明确不进包**，
+v1.34/v1.35 的安装器外部用户根本拿不到；③ 没有任何自动检测，别人装完什么都不会发生。
+
+### 改动
+
+- **`dashboard/hermes_hook.py`（新增）**：安装/卸载/状态的**唯一实现**（原 `tools/install_hermes_hook.py`
+  的逻辑搬过来）。为什么要搬：`dashboard/` 会跟着分发包走，`tools/` 不会。
+  对外提供 `status()` / `install(dry=False)` / `uninstall()`，返回结构化结果而不是打印。
+- **`tools/install_hermes_hook.py`**：缩成命令行壳（`--status / --dry-run / --uninstall`），
+  给开发机和文档用，逻辑不再重复一份。
+- **服务端新增三条路由**（都走 `_authed()`）：
+  `GET /api/hermes/hook`（纯读三态）、`POST /api/hermes/hook/install`、
+  `POST /api/hermes/hook/uninstall`。
+- **设置页新增「HERMES 通知」卡片**：显示 已接入 / 未接入 / 未完成 / 未检测到 HERMES；
+  按钮「接入」「断开」；**没装 HERMES 时整张卡隐藏**（不骚扰）；点接入弹确认框，
+  说明会写 `config.yaml`（先备份）；成功后提示「开一个新会话后生效」。
+- 中英文案 13 个键（`set_sec_hermes` / `hermes_*`），`check_parity()` 四项全空。
+
+### 为什么不做「启动时静默自动装」
+
+要改的是 **HERMES 自己的 `config.yaml`**，写坏了 HERMES 直接起不来。所以设计成
+**用户点一下才动手 + 先备份 + 结构自检 + 失败回滚**，不做静默安装。
+
+### 验证
+
+- `GET /api/hermes/hook` 返回 `ready:true`、两个事件 `allowed:true`。
+- 走接口做完整往返：`uninstall` → `ready:false`（hooks 段、白名单、脚本、旁挂 json 全撤）
+  → `install` → `ready:true`；之后 `hermes hooks list` 仍是两项 `✓ allowed`。
+- 设置页实截（1440×1060）：卡片显示「HERMES 通知 / 已接入」+ 提示语 + 「断开」按钮，
+  无重叠、无溢出。
+- 重启 8865 后运行态核对：麦克风仍 `on:true`（帧数继续涨），摄像头保持关闭（重启前就是关的）。
+- **未验证**：没装 HERMES 的机器上卡片隐藏（本机装了 HERMES，走不到那条分支）；
+  外部用户从零安装的完整体验（要等真打包）。
+- 本次只动 PC 端；APK / AAB / zip / exe 未重打包，仍为 v1.33。
+
