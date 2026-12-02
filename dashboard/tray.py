@@ -40,6 +40,9 @@ import adb_port                                  # noqa: E402
 DASH = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(DASH)
 PROJ = ROOT
+if DASH not in sys.path:
+    sys.path.insert(0, DASH)
+import i18n                                      # noqa: E402  v1.37：菜单不再硬编码中文
 PYW = os.path.join(ROOT, "runtime", "python", "pythonw.exe")
 SERVER = os.path.join(DASH, "server.py")
 LOG_DIR = os.path.join(PROJ, "logs")
@@ -115,6 +118,54 @@ def read_token():
 TOKEN = read_token()
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+# ---- v1.37：托盘菜单跟语言走 ----------------------------------------------
+def tray_locale():
+    """语言唯一来源 = 服务端 CONFIG.lang（apps.json），不另存一份。
+
+    读不到才回退到 Windows 显示语言（老 tray_v2 的行为）——这样托盘里切、
+    手机上切、看板里切，三个地方看到的是同一个值。
+    """
+    try:
+        with open(os.path.join(DASH, "apps.json"), "r", encoding="utf-8") as f:
+            raw = json.load(f).get("lang")
+        if raw:
+            return i18n.normalize_locale(raw)
+    except Exception:
+        pass
+    try:
+        lid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+        return "zh" if ((lid & 0xFF) == 0x04 or lid in (2052, 1028, 3076)) else "en"
+    except Exception:
+        return "zh"
+
+
+def T(key):
+    return i18n.ui_strings(tray_locale()).get(key, key)
+
+
+def lang_label():
+    return T("tray_lang_zh") if tray_locale() == "zh" else T("tray_lang_en")
+
+
+def toggle_language(icon=None, item=None):
+    """走服务端 /api/config 改 lang（不直接改文件——正在跑的服务看不到）。"""
+    nxt = "en" if tray_locale() == "zh" else "zh"
+    try:
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/api/config" % PORT,
+            data=json.dumps({"lang": nxt}).encode("utf-8"), method="POST",
+            headers={"X-Token": TOKEN, "Content-Type": "application/json"})
+        with _OPENER.open(req, timeout=8) as r:
+            ok = 200 <= r.status < 300
+        log.info("托盘切换语言 -> %s ok=%s" % (nxt, ok))
+        if icon is not None:
+            icon.update_menu()
+        return ok
+    except Exception:
+        log.error("托盘切换语言失败", exc_info=True)
+        return False
 
 
 def hosts():
@@ -590,21 +641,22 @@ def main():
     menu = pystray.Menu(
         pystray.MenuItem(lambda i: state["text"], None, enabled=False),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("打开看板", open_dash, default=True),
-        pystray.MenuItem("复制手机地址", copy_url),
-        pystray.MenuItem("打开USB共享设置", usb_tether),
+        pystray.MenuItem(lambda i: T("desk_m1"), open_dash, default=True),
+        pystray.MenuItem(lambda i: T("desk_m4"), copy_url),
+        pystray.MenuItem(lambda i: T("desk_m5"), usb_tether),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("重启服务", do_restart),
-        pystray.MenuItem(lambda i: "Zoom 摄像头：" + ("运行中 · 点击重启"
-                                                     if zoomcam_alive() else "未运行 · 点击启动"),
-                         zoomcam_restart),
-        pystray.MenuItem("打开日志", open_logs),
-        pystray.MenuItem("重设麦克风默认设备", audio_fix),
-        pystray.MenuItem("放行防火墙", firewall_fix),
-        pystray.MenuItem("创建桌面快捷方式", make_shortcut),
-        pystray.MenuItem("开机自启", toggle_auto, checked=lambda i: autostart_get()),
+        pystray.MenuItem(lambda i: T("desk_m6"), do_restart),
+        pystray.MenuItem(lambda i: T("tray_zoom_on") if zoomcam_alive()
+                         else T("tray_zoom_off"), zoomcam_restart),
+        pystray.MenuItem(lambda i: T("desk_m8"), open_logs),
+        pystray.MenuItem(lambda i: T("desk_m9"), audio_fix),
+        pystray.MenuItem(lambda i: T("desk_m10"), firewall_fix),
+        pystray.MenuItem(lambda i: T("tray_shortcut"), make_shortcut),
+        pystray.MenuItem(lambda i: T("desk_m11"), toggle_auto,
+                         checked=lambda i: autostart_get()),
+        pystray.MenuItem(lambda i: lang_label(), toggle_language),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("退出", do_quit),
+        pystray.MenuItem(lambda i: T("desk_m12"), do_quit),
     )
 
     icon = pystray.Icon("agentdash", make_icon(COLORS["off"]), "AGENT 看板", menu)

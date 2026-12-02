@@ -60,6 +60,13 @@ UI_ZH = {
     # v0.12：状态页第一页的日志卡改成 VIBE CODING 事件流（旧 net_daemon 日志恒空）
     "lbl_vibe_log":     "VIBE CODING 日志",
     "lbl_language":     "语言",
+    # v1.37：托盘菜单 i18n（tray.py / tray_v2.py 共用）
+    "tray_home":        "打开主界面（功能说明）",
+    "tray_shortcut":    "创建桌面快捷方式",
+    "tray_zoom_on":     "Zoom 摄像头：运行中 · 点击重启",
+    "tray_zoom_off":    "Zoom 摄像头：未运行 · 点击启动",
+    "tray_lang_zh":     "语言：中文（点击切换）",
+    "tray_lang_en":     "Language: English (click to switch)",
     "wait_data":        "等待数据…",
     "no_data":          "暂无数据",
     "phone_off":        "未连接",
@@ -530,6 +537,13 @@ UI_EN = {
     "by_proc":          "by process",
     "lbl_vibe_log":     "VIBE CODING log",
     "lbl_language":     "Language",
+    # v1.37: tray menu i18n (shared by tray.py / tray_v2.py)
+    "tray_home":        "Open home (feature guide)",
+    "tray_shortcut":    "Create desktop shortcut",
+    "tray_zoom_on":     "Zoom camera: running · click to restart",
+    "tray_zoom_off":    "Zoom camera: stopped · click to start",
+    "tray_lang_zh":     "语言：中文（点击切换）",
+    "tray_lang_en":     "Language: English (click to switch)",
     "wait_data":        "Waiting…",
     "no_data":          "No data",
     "phone_off":        "Disconnected",

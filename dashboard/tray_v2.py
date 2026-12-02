@@ -173,16 +173,29 @@ _PHONE_TEXT = {
 }
 
 
-# ---- v1.04：托盘版本项 ------------------------------------------------------
-# 语言只认中文 / 英文，按 Windows 显示语言挑：zh-CN / zh-TW / zh-HK → 中文，
-# 其它一律英文。用户正在用的看板语言（apps.json.lang）暂时不影响托盘。
+# ---- v1.04：托盘版本项 / v1.37：整个菜单 -----------------------------------
+# v1.37 起语言唯一来源 = 服务端 CONFIG.lang（apps.json），与 legacy tray.py
+# 共用同一个 tray_locale()：托盘切 → 手机/看板跟着变，手机切 → 托盘跟着变。
+# 只有读不到 apps.json 时才回退到 Windows 显示语言。
 def _tray_ui():
+    return i18n.ui_strings(legacy.tray_locale())
+
+
+def _T(key):
+    return _tray_ui().get(key, key)
+
+
+def _lang_label():
+    return _T("tray_lang_zh") if legacy.tray_locale() == "zh" else _T("tray_lang_en")
+
+
+def _toggle_language():
+    nxt = "en" if legacy.tray_locale() == "zh" else "zh"
     try:
-        lid = ctypes.windll.kernel32.GetUserDefaultUILanguage()
-        loc = "zh" if ((lid & 0xFF) == 0x04 or lid in (2052, 1028, 3076)) else "en"
+        _post_update("/api/config", {"lang": nxt})
+        log.info("托盘切换语言 -> %s" % nxt)
     except Exception:
-        loc = "en"
-    return i18n.ui_strings(loc)
+        log.error("托盘切换语言失败", exc_info=True)
 
 
 def _confirm(text, title="AgentDash"):
@@ -192,10 +205,12 @@ def _confirm(text, title="AgentDash"):
         return False
 
 
-def _post_update(path):
+def _post_update(path, body=None):
+    """POST 到本地看板。body 缺省 {}；v1.37 起语言切换也走这条路（带 X-Token）。"""
     url = "http://127.0.0.1:%d%s" % (legacy.PORT, path)
+    data = json.dumps(body if body is not None else {}, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
-        url, data=b"{}", method="POST",
+        url, data=data, method="POST",
         headers={"X-Token": legacy.TOKEN, "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=8) as r:
         return json.loads(r.read().decode("utf-8", "ignore") or "{}")
@@ -568,22 +583,24 @@ def main():
     tray.add_item(lambda: phone_line(), None)           # v0.27 手机端安装状态，右键时实时重建
     tray.add_item(lambda: _update_line(), _update_click)  # v1.04 版本 / 更新（双语）
     tray.add_separator()
-    tray.add_item("打开主界面（功能说明）", open_desktop)  # v0.40 → /desktop
-    tray.add_item("打开看板", open_dash)
-    tray.add_item("安装手机端（引导）", open_setup)      # v0.27 → /setup
-    tray.add_item("开通 Pro（CA$4.99）", open_buy)       # v1.01 直达付款页
-    tray.add_item("Pro 激活 / 授权状态", open_license)   # v0.28 → 电脑端设置页
-    tray.add_item("复制手机地址", copy_url)
-    tray.add_item("打开USB共享设置", usb_tether)
+    # v1.37：菜单文案一律走 i18n（用 lambda，右键重建菜单时按当前语言取最新值）
+    tray.add_item(lambda: _T("tray_home"), open_desktop)  # v0.40 → /desktop
+    tray.add_item(lambda: _T("desk_m1"), open_dash)
+    tray.add_item(lambda: _T("desk_m2"), open_setup)      # v0.27 → /setup
+    tray.add_item(lambda: _T("lic_buy"), open_buy)        # v1.01 直达付款页
+    tray.add_item(lambda: _T("desk_m3"), open_license)    # v0.28 → 电脑端设置页
+    tray.add_item(lambda: _T("desk_m4"), copy_url)
+    tray.add_item(lambda: _T("desk_m5"), usb_tether)
     tray.add_separator()
-    tray.add_item("重启服务", do_restart)
-    tray.add_item("重试自动安装手机端", retry_install)   # v0.27 不用等 30 秒巡检
-    tray.add_item("打开日志", open_logs)
-    tray.add_item("重设麦克风默认设备", audio_fix)
-    tray.add_item("放行防火墙", firewall_fix)
-    tray.add_item("开机自启", toggle_auto, checked=autostart_get)
+    tray.add_item(lambda: _T("desk_m6"), do_restart)
+    tray.add_item(lambda: _T("desk_m7"), retry_install)   # v0.27 不用等 30 秒巡检
+    tray.add_item(lambda: _T("desk_m8"), open_logs)
+    tray.add_item(lambda: _T("desk_m9"), audio_fix)
+    tray.add_item(lambda: _T("desk_m10"), firewall_fix)
+    tray.add_item(lambda: _T("desk_m11"), toggle_auto, checked=autostart_get)
+    tray.add_item(lambda: _lang_label(), _toggle_language)  # v1.37 语言切换
     tray.add_separator()
-    tray.add_item("退出", do_quit)
+    tray.add_item(lambda: _T("desk_m12"), do_quit)
     tray.on_double_click = open_desktop      # v0.40：双击先给说明页，不再是裸看板
 
     if not tray.start():
