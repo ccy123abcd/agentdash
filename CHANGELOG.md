@@ -709,3 +709,42 @@ v1.34/v1.35 的安装器外部用户根本拿不到；③ 没有任何自动检�
 ## v1.36 → v1.37 · 2026-12-02
 
 - feat(tray): 托盘菜单全量走 i18n（11 项 + v2 的 15 项），语言唯一来源改为服务端 apps.json.lang，托盘内加中英切换（走 /api/config 带 X-Token），三边联动
+
+### 起因
+
+LABOR 单 `t_d0c4d5be9f48`（Morty 派）：托盘菜单 11 项硬编码中文，不跟语言设置走；
+托盘里要加语言切换，切完托盘、手机、电脑看板三边一起变。
+
+### 改动
+
+- **`tray.py`（pystray 版）**：11 项菜单改 `lambda: T("desk_mN")`；新增
+  `tray_locale()` / `T()` / `toggle_language()`，语言读 `apps.json.lang`，
+  切换走 `POST /api/config`（带 `X-Token`，**不直接改文件**——正在跑的服务看不到），
+  切完 `icon.update_menu()`。
+- **`tray_v2.py`（实际在跑的 Win32 版）**：`_tray_ui()` 不再按 Windows 显示语言猜，
+  改为复用 `legacy.tray_locale()`；15 项菜单全部走 `_T()`；新增「语言」项。
+  `_post_update()` 增加可选 body，语言切换与更新检查共用一条带鉴权的通道。
+- `i18n.py` 新增 6 个键（`tray_home` / `tray_shortcut` / `tray_zoom_on` /
+  `tray_zoom_off` / `tray_lang_zh` / `tray_lang_en`），`check_parity()` 四项全空。
+  其余 12 项复用已有的 `desk_m1~m12` 和 `lic_buy`。
+
+### 坑（已写 README 续开发注意）
+
+1. **有两个托盘**：`tray.py` 和 `tray_v2.py`，本机自启跑的是 **v2**；
+   任务单里只写了 `tray.py:591-607`，只改那份等于白改。两个都要动。
+2. **老 v2 的语言来源是 Windows 显示语言**（`GetUserDefaultUILanguage`），
+   跟 `apps.json.lang` 无关；这正是「看板切英文、托盘还是中文」的根因。
+3. **「英文零中文」要注意语言项自己**：`tray_lang_zh` 这条键在英文表里也有中文，
+   但英文模式下代码只用 `tray_lang_en`，所以实际渲染零中文（实测扫描确认）。
+
+### 验证
+
+- 语法编译通过；`check_parity()` 四项全空。
+- 英文模式下 19 个菜单键扫描：只有永远不会在英文模式下渲染的 `tray_lang_zh` 含中文，
+  实际菜单项零中文；patch `tray_locale()` 后 `tray_v2._T()` 立即跟着变，联动成立。
+- 实测 `POST /api/config {"lang":"en"}` → 新进程读到 `en`；再切回 `zh` → 读到 `zh`，
+  已恢复用户原来的语言。
+- **未验证**：真机托盘右键菜单截图（当前托盘进程还是旧代码，需用户重启托盘才生效）；
+  打包后的红线扫描（等最终打包统一做）。
+- 本次只动 PC 端；APK / AAB / zip / exe 未重打包，仍为 v1.33。
+

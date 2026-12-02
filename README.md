@@ -167,6 +167,21 @@
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
 
+### v1.37 续开发注意（托盘有两个；语言唯一来源是 apps.json.lang）
+
+- ⚠️ **托盘有两份：`tray.py`（pystray）和 `tray_v2.py`（Win32，本机自启跑的就是它）**。
+  只改一份等于没改——Molecular / LABOR 单里往往只写 `tray.py`，别被带偏。
+  `tray_v2.py` 是 `import tray as legacy` 复用业务逻辑，新增共用函数放 `tray.py` 里。
+- **语言只有一个来源：`apps.json.lang`**（服务端 CONFIG）。老 `tray_v2._tray_ui()` 用
+  `GetUserDefaultUILanguage` 按 Windows 显示语言猜，跟看板语言无关——这是「看板切英文托盘还是
+  中文」的根因。切换必须 `POST /api/config`（带 `X-Token`），**不要直接改文件**：正在跑的服务
+  看不到文件变化，重启才生效。切完 `icon.update_menu()` / 右键重建菜单刷新显示。
+- **托盘菜单 i18n 复用 `desk_m1~m12` 和 `lic_buy`**，不用另造一套键；新增了 `tray_home` /
+  `tray_shortcut` / `tray_zoom_on|off` / `tray_lang_zh|en`。英文模式扫描含中文的只有
+  `tray_lang_zh`——它在英文模式下永远不会被渲染，所以实际菜单零中文。
+- **改 `dashboard/*.py` 必须重启 8865 才生效**；托盘自己也要重启（它常驻在内存里）。
+  注意别从 WorkBuddy 后台任务起常驻托盘，见用户级铁律三。
+
 ### v1.34~v1.36 续开发注意（HERMES 接进 DASH：审批只读通知 + 任务完成通知 + 一键接入）
 
 - ⚠️ **HERMES 的审批提示不会自己进 DASH，缺的是「上报方」不是前端**：DASH 的 AI 审批卡片只是
