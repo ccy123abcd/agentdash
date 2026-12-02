@@ -628,3 +628,37 @@ HERMES 自己的「拒绝 / 运行」是本地 TUI 阻塞提示，不外发、�
 ## v1.34 → v1.35 · 2026-12-02
 
 - feat(hermes): 补「任务完成」通知（post_llm_call）—— L0 适配器只在会话结束时发，实测 27 个会话 ended_at 全空导致永不触发；hermes_notify.py 按 hook_event_name 分支，安装器同时注册两个事件并支持重写已有 hooks 段
+
+### 起因（用户：「HERMES 现在做完任务会通知吗？我都没听到呀」）
+
+v1.34 只接了**审批**通知，任务完成根本没接。原来那条路是 `dashboard/hermes_l0.py`
+读 `state.db` 的 `sessions.ended_at`，**只有会话结束**（`cli_close` /
+`webhook_complete` / `orphan_reap`）才发一句「已完成」。实测本机：
+**27 个会话 `ended_at` 为空**，最近一条结束记录停在 **11-20** —— Desktop 聊天会话
+一直挂着不结束，这条链路等于永久失效。
+
+### 改动
+
+- `dashboard/hermes_approval_notify.py` → **`dashboard/hermes_notify.py`**（改名，职责扩成两类事件）：
+  - `pre_approval_request` → `kind=approval`，文案「待确认：…（请在电脑上确认）」
+  - `post_llm_call` → `kind=done`，文案「已完成：{用户消息前 28 字}」
+  - `post_llm_call` 只在**成功轮次**触发；`platform` 是 cron / subagent / batch 的跳过，
+    没产出 `assistant_response` 的轮次也跳过（避免「空完成」通知）
+  - 新开关 `AGENTDASH_NOTIFY_DONE=0`：只关完成通知，审批通知照发
+  - 载荷里的 `conversation_history` 整段不落盘，只取 `user_message` 摘要
+- `tools/install_hermes_hook.py`：注册**两个**事件（`pre_approval_request` + `post_llm_call`），
+  白名单同时登记两条；已有 `hooks:` 段时**整段重写**而不是「保留」——
+  v1.34 的实现只追加、不补，新事件永远进不去（这次踩到了，已修）。
+  marker 检测改成按前缀 `# --- AgentDash`，兼容 v1.34 写下的旧注释。
+
+### 验证
+
+- 用 HERMES 同构载荷实跑 `post_llm_call`：`events.jsonl` 落 `kind=done`、
+  `speak_text=任务完成了`；手机前台截图确认日志首行
+  `00:33 done HERMES · 已完成：帮我看看 C…`。
+- 审批链路回归：同一次安装后 `pre_approval_request` 白名单仍在，00:15 / 00:25 两条真实
+  powershell 审批都正常落盘。
+- **未验证**：HERMES 真实一轮对话结束时的触发（要等下一次真实回答，且 Desktop 需开新会话
+  才注册新钩子）。
+- 本次只动 PC 端；APK / AAB / zip / exe 未重打包，仍为 v1.33。
+
