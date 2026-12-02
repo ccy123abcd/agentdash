@@ -3,6 +3,8 @@
 
 Silent install is allowed only for the child installer window. The product must
 still disclose origin + donationware + donation opportunity in EULA and app.
+v1.43: the version stamp now follows VERSION, so this gate stays valid when the
+whole package is bumped to a single unified version.
 """
 import os
 import sys
@@ -28,15 +30,19 @@ def read(rel):
 
 
 def main():
-    print("== v1.42 VB-CABLE attribution gates ==")
-    iss = read("installer/AgentDash-Setup-v1.42.iss")
-    ck("#define MyAppVersion \"1.42\"" in iss, "v1.42 installer script exists")
-    ck("AgentDash-v1.42" in iss and "AgentDash-Setup-v1.42" in iss,
-       "v1.42 staged folder and output name")
+    version = read("VERSION").strip()
+    print("== VB-CABLE attribution gates (current %s) ==" % version)
+    iss = read("installer/AgentDash-Setup-%s.iss" % version)
+    ck('#define MyAppVersion "%s"' % version in iss,
+       "installer script exists for current version")
+    ck("AgentDash-v%s" % version in iss and "AgentDash-Setup-v%s" % version in iss,
+       "staged folder and output name follow current version")
 
     eula = read("installer/EULA.txt")
-    ck("Third-party components (v1.42)" in eula, "English EULA title v1.42")
-    ck("第三方组件说明（v1.42）" in eula, "Chinese EULA title v1.42")
+    ck("Third-party components (v%s)" % version in eula,
+       "English EULA title follows current version")
+    ck("第三方组件说明（v%s）" % version in eula,
+       "Chinese EULA title follows current version")
     ck("www.vb-cable.com" in eula, "VB-CABLE origin in EULA")
     ck("VB-CABLE is donationware" in eula, "donationware in EULA")
     ck("All participations are welcome" in eula, "donation invitation in English EULA")

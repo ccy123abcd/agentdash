@@ -970,3 +970,32 @@ v1.40 的「VB-CABLE 自装」决定，把官方原版驱动包也静默融合�
 - 授权风险本身不因本版消失：官网页面允许署名嵌入，官方包内 readme 更严；
   用户已接受，记录保留在 `RELEASE.md` 四章与 v1.41 changelog。
 - PC zip / 最终 Setup 仍未重打；最终打包从 v1.42 tag 出包并跑全量红线扫描。
+
+## v1.42 → v1.43 · 2026-12-02
+
+LABOR 五单合一发版：托盘语言、字体自适应、包名更新、安装器 EULA、依赖融合与署名合规
+全部合进同一版。用户明确「改动就加 0.01，别问」，所以本次为版本对齐和交付再升一版。
+
+### 改动
+
+- `apk/AndroidManifest.xml` 的 `versionCode`/`versionName` 从 139/1.39 对齐到 143/1.43。
+- 新增 `installer/AgentDash-Setup-v1.43.iss`：沿用 v1.42 的一次 UAC、OBS `/S`、
+  VB-CABLE 官方原包 helper 与署名路线，staging / 输出名 / 应用版本全部改 1.43。
+- `installer/EULA.txt` 版本戳与第三方说明标题改 v1.43；英文优先、中文在后不变。
+- `tools/test_v142_attribution.py` 从 v1.43 起跟随 `VERSION`，保持署名闸门有效。
+- 新增 `tools/test_v143_release.py`：检查 VERSION / tag / Manifest / EULA / `.iss`
+  同号；加 `--artifacts` 后检查四件产物文件名存在。
+- `RELEASE.md` 三章补「v1.43 起四件同号」；README 补 v1.43 续开发注意。
+
+### 验证
+
+- i18n `check_parity()` 四项全空；v1.41 安装器静态闸门 19/19；
+  v1.42 署名闸门在版本标记调整前为 12/12，调整后随 VERSION 继续检查。
+- `scan_private.py --self-test` 命中 v1.29 老包两处内网 IP，确认红线闸门有效。
+- 四件产物版本号、包名、Play 变体开关和全文红线结果在构建后回填，未验前不写已验收。
+
+### 未验证 / 边界
+
+- 干净 Windows VM 内 EULA 页、OBS `/S`、VB-CABLE helper 窗口消息、UAC 和重启后
+  虚拟设备识别仍未验证，静态闸门不能替代真机安装。
+- 线上 `latest.json` 仍由 Morty 维护；本站内更新端到端测试受当前 manifest 版本限制。

@@ -153,6 +153,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **四章「第三方依赖随 Setup 融合」**：OBS 官方包构建时下载 + SHA 校验 + NSIS `/S` 静默装；VB-CABLE 因授权冲突不嵌，只给自装指引 | 用户要求一次装齐、不要多个软件弹窗，但 VB-CABLE 官方许可自相矛盾 |
 | 2026-12-02 | **四章改为 v1.41「VB-CABLE 静默捆绑，风险由用户接受」**：官方原包不改不拆，helper 隐藏窗口点 Install Driver；必须 EULA 署名并留风险记录 | 用户改口：「先不管了，直接静默安装吧……等作者找过来再说」 |
 | 2026-12-02 | **四章「合规底线」**：静默只许静默子安装窗口，EULA + 应用提示必须明示 VB-CABLE 来源、donationware、可捐助；对外安装不得用 `/VERYSILENT` 跳 EULA | 用户指出「完全静默不提来源和 donationware 会落入未授权再分发」 |
+| 2026-12-02 | **三章「四件同号」**：Setup exe / PC zip / APK / AAB 与 tag、Manifest、EULA 全部同号；`tools/test_v143_release.py` 为闸门 | LABOR 五单合一验收要求四件版本号一致；v1.42 时出现仓库号与 APK 号不一致 |
 
 ## 三、产品版专属边界
 
@@ -248,10 +249,14 @@ UA 天然每个请求都带，所以选 UA。判断用 `"play/1" in ua`（UA 已
 `aapt2 dump badging` 读回 versionName/versionCode，`apksigner verify` 验签 ——
 versionName/versionCode 必须与同批普通版 APK 完全一致。
 
-### 3. 版本号政策（两版同号）
+### 3. 版本号政策（两版同号；v1.43 起四件同号）
 
 - **AAB 与 APK 用同一个 versionName、同一个 versionCode**，不许两边各定各的。
 - 改 `apk/AndroidManifest.xml` 的 `versionCode`/`versionName` 后，两版都要重编。
+- v1.43 起 LABOR 五单合一发版要求 **Setup exe / PC zip / 普通 APK / Play AAB 四件同号**；
+  Manifest 也必须跟仓库 tag 同号，不许再出现「仓库 v1.42 / APK v1.39」。
+  `tools/test_v143_release.py` 是版本一致性闸门；历史版本允许包落后一位的条款
+  已被用户 2026-12-02 的统一版本要求覆盖，只保留在旧记录里不照搬。
 - 只改文档/工具：`release.py --docs`，不升版本、不打 tag。
 - 对外包版本可以比仓库 tag 低一位（例如仓库 v1.30 只为新增 Play 变体，对外包仍是 v1.29），
   但必须在 README 进度表的状态列写明原因。
