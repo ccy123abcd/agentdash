@@ -122,8 +122,11 @@ def build_aab(proto_apk, dex, out_aab):
             elif n.startswith("res/"):
                 zout.writestr(n, zin.read(n))
         zout.write(dex, "dex/classes.dex")
+    # v1.43：bundletool 1.18+ 默认拒绝覆盖已存在的 .aab。用户红线是「旧产物不删」，
+    # 所以不能先删旧包再生成；这里显式 --overwrite，让新版本覆盖同名输出文件，
+    # dist 里的其它历史版本仍原样保留。
     run([JAVA, "-jar", BUNDLETOOL, "build-bundle",
-         "--modules", module_zip, "--output", out_aab],
+         "--modules", module_zip, "--output", out_aab, "--overwrite"],
         "bundletool build-bundle（拼 AAB）")
     # validate 会真解析一遍 proto 清单/资源表，比自己看文件大小靠谱
     run([JAVA, "-jar", BUNDLETOOL, "validate", "--bundle=" + out_aab],
