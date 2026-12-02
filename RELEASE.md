@@ -154,6 +154,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **四章改为 v1.41「VB-CABLE 静默捆绑，风险由用户接受」**：官方原包不改不拆，helper 隐藏窗口点 Install Driver；必须 EULA 署名并留风险记录 | 用户改口：「先不管了，直接静默安装吧……等作者找过来再说」 |
 | 2026-12-02 | **四章「合规底线」**：静默只许静默子安装窗口，EULA + 应用提示必须明示 VB-CABLE 来源、donationware、可捐助；对外安装不得用 `/VERYSILENT` 跳 EULA | 用户指出「完全静默不提来源和 donationware 会落入未授权再分发」 |
 | 2026-12-02 | **三章「四件同号」**：Setup exe / PC zip / APK / AAB 与 tag、Manifest、EULA 全部同号；`tools/test_v143_release.py` 为闸门 | LABOR 五单合一验收要求四件版本号一致；v1.42 时出现仓库号与 APK 号不一致 |
+| 2026-12-02 | **README v1.43「staging 层级」**：ZIP 顶层目录自带 `AgentDash-v1.43/`，要解压到 `staged-v143/` 根；编译副本目录进 `.gitignore` | 解压进 `staged/AgentDash-v1.43/` 多嵌一层，ISCC 能编过但文件落到错误安装目录 |
 
 ## 三、产品版专属边界
 

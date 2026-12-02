@@ -183,6 +183,10 @@
 - 构建顺序固定：普通 APK → Play APK+AAB → `package_pc.py` → 解压 staging →
   `fetch_deps.py` → `ISCC.exe installer/AgentDash-Setup-v1.43.iss`。
   `package_pc.py` 会把 `apk/dist/agent-dash.apk` 作为包内 `AgentDash.apk`。
+- 🚨 **staging 层级**：ZIP 自带顶层 `AgentDash-v1.43/`，必须解压到 `installer/staged-v143/`
+  根目录，让 `.iss` 的 `AgentDash-v1.43\*` 直接命中 `dashboard/` / `runtime/`；
+  若解压到 `installer/staged/AgentDash-v1.43/` 会多嵌一层，Setup 虽能编译但装错目录。
+  `installer/staged-v143/` 已进 `.gitignore`，只作编译副本，不入库。
 - `tools/test_v142_attribution.py` 从 v1.43 起跟随 `VERSION`，仍保留 VB-CABLE
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
