@@ -177,6 +177,22 @@
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
 
+### v1.47 续开发注意（常亮标志只在关开关时才清）
+
+- 用户 2026-12-02 19:28 报「常亮又又又灭了」。复测结论：**前台常亮本来有效**
+  （解锁 + 前台不动，连续 12 分钟 `mScreenState=ON`，系统超时只有 30 秒）。
+  真正让屏幕灭的是**手机锁屏**——`deviceLocked=1` 后 Activity 必被系统 stop，
+  窗口不再可见，任何 App 都保不住屏幕，这条改不了。
+- 老写法（v0.47~v1.46）在 `onPause`/`onStop` 里 `clearFlags`，会在
+  「已 resume、标志还没加上」的瞬间留空档。**v1.47 起不再清**：
+  停掉的窗口本来就不在可见窗口列表，WindowManager 不会把它算成持屏窗口，
+  留着标志对省电零影响。**只有用户关掉设置开关时才清**。
+- 加 View 级 `web.setKeepScreenOn(...)` 作第二道保险。
+- **排查手段**：`adb logcat -s AgentDashKeep` 会打印每次加/清的 reason
+  （`onCreate` / `onStart` / `onResume` / `settings=` / `onStop flag-kept`）。
+  下次用户再说灭屏，先拉这个日志，能直接看出是谁清的、还是压根没加上。
+- 闸门 `tools/test_v147_keep_screen.py`（18 项，断言 onPause/onStop 都不许清）。
+
 ### v1.46 续开发注意（屏幕常亮做成设置项）
 
 - 设置页「手机端」新增**屏幕常亮**开关，默认开。`keep_screen` 存 `apps.json`，
@@ -185,7 +201,8 @@
   关掉时 `clearFlags(FLAG_KEEP_SCREEN_ON)`，跟随系统自动熄屏。
 - 前端 `wakeLock` 也受开关控制（`visibilitychange` 里 `if (prefOn('keep_screen'))`）。
 - 实测结论：**App 在前台时原本就是常亮的**（35 秒不暗）；会暗的是退后台/切走，
-  这是 v0.47 的既定设计，不是 bug。别把 onPause 清 flag 当 bug 改回去。
+  这是 v0.47 的既定设计，不是 bug。
+- ⚠️ **v1.47 已推翻其中「退后台就清标志」那半句**，见下面 v1.47 小节。别照 v0.47 的老写法改回去。
 - 闸门 `tools/test_v146_keep_screen.py`（Java/Web/Server 三端接线 + i18n parity）。
 - **PC 四件同号补记**：v1.44~v1.46 三次只出了 APK+AAB，PC 侧停在 v1.43。用户 2026-12-02
   定「PC 也改版本，没变化就直接加版本号，保持一致即可」，所以 v1.46 补出了

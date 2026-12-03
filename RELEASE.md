@@ -377,3 +377,4 @@ tag 在本地和裸仓库 `backup` 上都有：`git ls-remote --tags backup` 可
   但共用 adb server（15037），`adb forward` 规则会冲突，建议不要同时跑。
 - 动运行态（重启服务、改 USB 共享）前确认手机 cam/mic 是否在推；
   收工前必须亲手恢复，不能只丢一句"你自己点一下"。
+| 2026-12-02 | **四章 §6 修订「常亮标志只在关开关时清」**：`onPause`/`onStop` 都不许 `clearFlags`，停掉的窗口不在可见列表里、留着对省电零影响；清掉只会在 resume 瞬间留空档；`tools/test_v147_keep_screen.py` 为闸门；排查用 `adb logcat -s AgentDashKeep` | 用户报「常亮又灭了」，实测前台本来有效，老写法在 onPause 清标志留空档 |
