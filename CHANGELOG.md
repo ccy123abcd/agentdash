@@ -1110,7 +1110,7 @@ LABOR `t_5b06f34b00e8`：Play Console 以目标 API 34 为由拦截 v1.43 发布
   窗口 `fl=KEEP_SCREEN_ON`，说明前台常亮本来有效；会暗的是退到后台/切走（v0.47 设计）。
   本版把这件事交给用户自己选。
 
-### 未验证 / 边界
+### 产物与装机验证（构建后回填）
 
 - **产物身份**（回读 `aapt2 dump badging`）：`com.agentdash.app`，`versionCode=146`、
   `versionName=1.46`、`minSdk=24`、`targetSdk=36`、`compileSdk=34`（本机 SDK 只有 34）。
@@ -1126,9 +1126,41 @@ LABOR `t_5b06f34b00e8`：Play Console 以目标 API 34 为由拦截 v1.43 发布
 - **常亮真机**：App 窗口 `mAttrs` 带 `fl=KEEP_SCREEN_ON`（默认开生效）；
   dex 内 `setKeepScreenOn` / `keep_screen_on` / `applyKeepScreenFlag` 各 1 处。
   注意 `FLAG_KEEP_SCREEN_ON` 是编译期内联常量（0x80），dex 里查不到属正常。
+- 装机后麦克风运行态恢复确认：`kbps 755`（单路正常值，双路会是 1505）、
+  8869 上 1 条 ESTABLISHED、`drop 0`、`under 0`、`sink_ok true`。
+
+### 未验证 / 边界
+
 - **关闭路径未做真机切换**：本想 `POST /api/config {"keep_screen":false}` 后重启 App
   验证 flag 被清，该写入被本机安全策略拦下，按规矩不换等价命令重试。
   关闭路径目前只有 `test_v146_keep_screen.py` 的接线校验（17/17），**未真机验收**。
 - 关闭开关后的「跟随系统熄屏」依赖系统 `screen_off_timeout`（本机 30 秒），不同 ROM 可能不同。
-- 装机后麦克风运行态恢复确认：`kbps 755`（单路正常值，双路会是 1505）、
-  8869 上 1 条 ESTABLISHED、`drop 0`、`under 0`、`sink_ok true`。
+
+### 打包补记：PC 四件补齐到 v1.46
+
+v1.44~v1.46 三次只出了手机端两件，PC 侧（Setup exe / PC zip）停在 v1.43，
+导致四件不同号。用户 2026-12-02 定：「PC 也改版本就好了，没变化就直接加版本号，
+保持一致即可」。所以按 **不改运行代码、只跟随版本号** 重出 PC 两件：
+
+- `installer/AgentDash-Setup-v1.46.iss`：照 v1.43 复制，只改 `MyAppVersion`、
+  `OutputBaseFilename`、`MyExeName`、`SourceDir`（`staged-v143` → `staged-v146`）
+  与文件源路径；OBS / VB-CABLE 融合逻辑一行未动。
+- `installer/EULA.txt`：三处版本戳 v1.43 → v1.46（标题、英文第三方组件标题、
+  中文第三方组件标题），正文条款一字未改。
+- `dist/AgentDash-PC-v1.46.zip` 46799974 B / SHA-256 `4b211f56…dea53`；
+  `dist/AgentDash-Setup-v1.46.exe` 226228914 B / SHA-256 `adfc5050…99290`
+  （第二次编译，第一次漏改 EULA 已废弃重编）。exe `ProductVersion=1.46`。
+- ZIP 内 `AgentDash-v1.46/`：`VERSION` = v1.46、内嵌 `AgentDash.apk` 与
+  `dist/AgentDash-v1.46.apk` **SHA-256 完全一致**、`dashboard/` 含 v1.45 的
+  `_CUR_SOCK` 与 v1.46 的 `keep_screen`（12/7/2 处），确认不是旧快照。
+- 新增 `tools/test_four_artifacts.py`：把 v1.43 那份写死版本的闸门改成**跟 `VERSION` 推导**，
+  一版到底不用再新建测试文件。查 tag / Manifest / EULA / iss / i18n parity，
+  加 `--artifacts` 再查四件存在性、ZIP 顶层目录、包内 VERSION、包内 APK 哈希、
+  exe 的 `ProductVersion`（用 ctypes 调 `version.dll`，按 `VarFileInfo\Translation`
+  枚举语言块，不写死语言 ID）。本次 **21/21**。
+  `tools/test_v143_release.py` 保留不动，作 v1.43 历史闸门。
+- 红线：四件（含桌面副本）`scan_private.py` 零命中；exe 只报一处
+  `1.0.0.0`（Inno 版本资源里的占位 IP，非本机地址）。
+- **未做**：Setup exe 未在本机跑一遍安装（本机已装 OBS/VB-CABLE，装一遍会动运行态）；
+  干净环境安装验证按用户决定留到次日。exe 的安装行为相对 v1.43 无任何脚本改动，
+  只是版本号变了。

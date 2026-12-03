@@ -159,6 +159,8 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **三章「每版 APK + AAB 成对」**：普通版 APK 与 Play AAB 每次更新都必须同版本成对交付，缺一不可 | v1.44 只补了 AAB、漏普通 APK，用户 18:00 明确「以后 APK 和 PLAY 两个版本每次更新都要有」 |
 | 2026-12-02 | **四章「单活跃连接」**：`mic_bridge._CUR_SOCK` 记录当前连接，新连接顶替旧连接；被顶替者退出不得关新连接的 sink；`tools/test_v145_single_conn.py` 为闸门 | 换包名后旧包未卸，两个 App 双路推流到 8869 → 码率翻倍、丢帧一半、语音识别变差 |
 | 2026-12-02 | **四章 §6「屏幕常亮是设置项」**：`keep_screen` 存 config + APK 偏好；Java 走 `applyKeepScreenFlag()` 不再写死；前端 wakeLock 同受控；`tools/test_v146_keep_screen.py` 为闸门 | 用户反馈「过一段时间屏幕就暗」，要求加进设置；实测前台本来常亮，退后台才暗 |
+| 2026-12-02 | **三章「PC 侧也要跟版本号走」**：`VERSION` 一动，PC 侧 Setup exe / PC zip 必须同版重出，即使代码零改动；闸门换成跟 `VERSION` 推导的 `tools/test_four_artifacts.py`（原 `test_v143_release.py` 写死 1.43，保留作历史） | v1.44~v1.46 只出手机端两件，PC 停在 v1.43，四件长期不同号；用户：「PC 也改版本就好了呀，没变化就直接加版本号，保持一致即可」 |
+| 2026-12-02 | **四章「EULA 版本戳也是四件同号的一部分」**：`installer/EULA.txt` 三处戳（标题 / 英文第三方 / 中文第三方）必须与 `VERSION` 同步，改完要**重编 Setup exe**，否则 exe 里嵌的是旧版 EULA | v1.46 补打 PC 时只改了 iss 忘了 EULA，编译出来的 exe 里 EULA 还写 v1.43，只能废弃重编 |
 
 ## 三、产品版专属边界
 
@@ -264,8 +266,16 @@ versionName/versionCode 必须与同批普通版 APK 完全一致。
   交付（如 v1.44 最初只交 AAB），也要主动补齐另一版，别等用户发现。
 - v1.43 起 LABOR 五单合一发版要求 **Setup exe / PC zip / 普通 APK / Play AAB 四件同号**；
   Manifest 也必须跟仓库 tag 同号，不许再出现「仓库 v1.42 / APK v1.39」。
-  `tools/test_v143_release.py` 是版本一致性闸门；历史版本允许包落后一位的条款
-  已被用户 2026-12-02 的统一版本要求覆盖，只保留在旧记录里不照搬。
+- **PC 侧也要跟版本号走（用户 2026-12-02 定）**：`VERSION` 一动，就算 PC 代码零改动，
+  也要按新号重出 `AgentDash-PC-vX.YZ.zip` 与 `AgentDash-Setup-vX.YZ.exe`——
+  照上一版 iss 复制，只改 `MyAppVersion` / `OutputBaseFilename` / `MyExeName` /
+  `SourceDir` / 文件源路径，并把 `installer/EULA.txt` 三处版本戳同步，然后重编 exe。
+  用户原话：「PC 也改版本就好了呀，没变化就直接加版本号，保持一致即可」。
+- **闸门用 `tools/test_four_artifacts.py --artifacts`**（跟 `VERSION` 推导，不再写死版本）：
+  查 tag / Manifest / EULA 三戳 / iss / i18n parity，加 `--artifacts` 再查四件存在性、
+  ZIP 顶层目录、包内 `VERSION`、**包内 APK 与 dist APK 的 SHA-256 是否相同**、
+  exe 的 `ProductVersion`。「包是旧快照」「exe 版本没跟上」跑一遍就露。
+  `tools/test_v143_release.py` 保留作 v1.43 历史闸门，不再改。
 - 只改文档/工具：`release.py --docs`，不升版本、不打 tag。
 - 对外包版本可以比仓库 tag 低一位（例如仓库 v1.30 只为新增 Play 变体，对外包仍是 v1.29），
   但必须在 README 进度表的状态列写明原因。

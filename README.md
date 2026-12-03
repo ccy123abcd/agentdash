@@ -186,6 +186,13 @@
 - 实测结论：**App 在前台时原本就是常亮的**（35 秒不暗）；会暗的是退后台/切走，
   这是 v0.47 的既定设计，不是 bug。别把 onPause 清 flag 当 bug 改回去。
 - 闸门 `tools/test_v146_keep_screen.py`（Java/Web/Server 三端接线 + i18n parity）。
+- **PC 四件同号补记**：v1.44~v1.46 三次只出了 APK+AAB，PC 侧停在 v1.43。用户 2026-12-02
+  定「PC 也改版本，没变化就直接加版本号，保持一致即可」，所以 v1.46 补出了
+  `AgentDash-PC-v1.46.zip` 与 `AgentDash-Setup-v1.46.exe`（`installer/AgentDash-Setup-v1.46.iss`
+  只改版本号与 `staged-v146`，EULA 三处版本戳同步，融合逻辑未动）。
+- **以后每版都跑 `tools/test_four_artifacts.py --artifacts`**（跟 `VERSION` 推导，21 项）。
+  它会验 ZIP 顶层目录、包内 VERSION、**包内 APK 与 dist APK 的 SHA-256 是否相同**、
+  exe 的 `ProductVersion`——「包是旧快照」这类问题跑一遍就露。
 
 ### v1.45 续开发注意（单活跃连接，防双路推流）
 
