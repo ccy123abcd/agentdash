@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
 
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         // v1.46：按「屏幕常亮」偏好决定，默认开（原行为）
-        applyKeepScreenFlag();
+        applyKeepScreenFlag("onCreate");
         hideSystemUi();
         // v1.29：横屏沉浸式下，WebView 的布局视口比窗口矮约 10dp（系统手势条区域），
         // 窗口默认黑底 → 页面底部露出一条黑边，用户报「APP 没占满手机」。
@@ -532,13 +532,46 @@ public class MainActivity extends Activity {
                 .getBoolean(KEY_KEEP_ON, true);
     }
 
-    /** v1.46：按偏好加/清常亮标志。onResume 与设置页切换都走这里。 */
-    private void applyKeepScreenFlag() {
-        if (keepScreenOnEnabled()) {
+    /** v1.46：按偏好加/清常亮标志。onStart / onResume / 设置页切换都走这里。
+     *  v1.47：加 reason 参数并打日志——用户反复报「过一会儿还是暗」，得能查出是谁清的。 */
+    private void applyKeepScreenFlag(String reason) {
+        boolean on = keepScreenOnEnabled();
+        if (on) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
+        // v1.47：View 级也挂一份。窗口 flag 在「Activity 已暂停但窗口仍可见」的
+        // 场景（权限弹窗、系统 sheet 盖在上面）会短暂失效，View 级是第二道保险。
+        try {
+            if (web != null) web.setKeepScreenOn(on);
+        } catch (Throwable ignored) {
+        }
+        Log.i("AgentDashKeep", "keepScreen=" + on + " reason=" + reason
+                + " hasWindowFocus=" + hasWindowFocus());
+    }
+
+    private void applyKeepScreenFlag() {
+        applyKeepScreenFlag("direct");
+    }
+
+    /** v1.47：回到可见状态就把标志补上。
+     *  以前在 onPause 里清、onResume 里加，中间那段「暂停了但界面还看得见」
+     *  （权限弹窗、系统 sheet、启动瞬间的 stop/start 抖动）是空档，屏幕会照常超时。 */
+    @Override
+    protected void onStart() {
+        super.onStart();
+        applyKeepScreenFlag("onStart");
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // v1.47：**这里不清标志**。停掉的窗口本来就不在可见窗口列表里，
+        // WindowManager 不会把它算成持屏窗口，所以留着标志对省电零影响；
+        // 清掉反而会在下一次回来时留出「已 resume、标志还没加上」的空档。
+        // 只有用户把设置里的开关关掉时才清（见 applyKeepScreenFlag 的 else 分支）。
+        Log.i("AgentDashKeep", "onStop flag-kept on=" + keepScreenOnEnabled());
     }
 
     /** 启动时自动开麦克风（用当前 base 的主机）；设置页关掉后整段跳过 */
@@ -742,7 +775,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
-                        applyKeepScreenFlag();
+                        applyKeepScreenFlag("settings=" + on);
                     } catch (Throwable ignored) {
                     }
                 }
@@ -1263,7 +1296,7 @@ public class MainActivity extends Activity {
         ttsForeground = true;
         hideSystemUi();
         // v1.46：回到前台按偏好恢复常亮；关掉的用户继续跟随系统熄屏
-        applyKeepScreenFlag();
+        applyKeepScreenFlag("onResume");
         pumpQueue();
         // v1.02：回到前台就主动重发现一次。开机后 RNDIS 网段漂移、电脑晚开机
         // 等场景，用户点亮手机即触发，不必等页面轮询失败或 20 秒待机兜底。
@@ -1280,10 +1313,9 @@ public class MainActivity extends Activity {
         // APP 退到后台 / 锁屏 / 划掉：立刻停播、清队列、放开麦克风，不补播。
         ttsForeground = false;
         clearSpeech();
-        // v0.47：常亮只属于「APP 显示期间」。退后台立即还清屏标志，
-        // 让手机回到系统默认的 30 秒自动变暗；麦克风 PARTIAL_WAKE_LOCK
-        // 仍持有，推流不受影响（这是设计特性，别一起关掉）。
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // v1.47：常亮的「清」从 onPause 挪到 onStop。onPause 也会因为权限弹窗 /
+        // 系统 sheet 盖上来触发，那时界面还看得见，清了就会在弹窗期间熄屏。
+        // 麦克风 PARTIAL_WAKE_LOCK 仍持有，推流不受影响（这是设计特性，别一起关掉）。
     }
 
     /** 返回键不退出，改成刷新页面；想退出按 Home 或最近任务划掉 */

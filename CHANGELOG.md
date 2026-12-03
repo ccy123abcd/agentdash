@@ -1164,3 +1164,44 @@ v1.44~v1.46 三次只出了手机端两件，PC 侧（Setup exe / PC zip）停�
 - **未做**：Setup exe 未在本机跑一遍安装（本机已装 OBS/VB-CABLE，装一遍会动运行态）；
   干净环境安装验证按用户决定留到次日。exe 的安装行为相对 v1.43 无任何脚本改动，
   只是版本号变了。
+
+## v1.46 → v1.47 · 2026-12-02
+
+用户报「常亮又又又灭了，说明刚才没解决」。复测后确认机制本身有效，但**清标志的时机**
+留了空档，本版把空档堵掉，并加上可观测日志。
+
+### 诊断结论（先说事实）
+
+- 19:29~19:41 手机**解锁**、App 在前台不动，`mScreenState` 连续 12 分钟 `ON`
+  （系统超时只有 30 秒），`mWakeLockSummary=0x23` 含 `STAY_AWAKE` —— 前台常亮是好的。
+- 19:41 手机进入锁屏（`dumpsys trust` 里 `deviceLocked=1`、`mDreamingLockscreen=true`），
+  Activity 被系统 stop，`fl=KEEP_SCREEN_ON` 随之失效，屏幕正常熄灭。
+  **锁屏状态下任何 App 都保不住屏幕**，这不是本 App 能改的。
+- 熄屏记录里 `mLastSleepReason=timeout`，但有一次只过了 10 秒（超时设置是 30 秒），
+  说明当时窗口已不在「可见持屏窗口」里。
+
+### 改动
+
+- **不再在 `onStop` 里清 `FLAG_KEEP_SCREEN_ON`**。停掉的窗口本来就不在可见窗口列表，
+  WindowManager 不会把它算成持屏窗口，留着标志对省电零影响；而清掉会在
+  「已 resume、标志还没加上」的瞬间留空档。现在只在用户关开关时才清。
+- `onPause` 里也不再清（v0.47 的老写法），改为 `onStart` 补标志。
+- 新增 View 级 `web.setKeepScreenOn(...)`，作为窗口 flag 之外的第二道保险。
+- 新增日志 `AgentDashKeep`：每次加/清都带 reason（`onCreate` / `onStart` / `onResume` /
+  `settings=` / `onStop`），下次再灭可以直接 `adb logcat -s AgentDashKeep` 查出是谁清的。
+- 新增 `tools/test_v147_keep_screen.py`（18 项）；`tools/test_v146_keep_screen.py` 的
+  调用计数断言跟着改成数带 reason 的调用。
+
+### 验证
+
+- `test_v147_keep_screen.py` **18/18**；`test_v146_keep_screen.py` **17/17**。
+- 装机（Pixel 3 XL）后日志实测：`keepScreen=true reason=onCreate` → `onStart` → `onResume`
+  → `onStop flag-kept on=true`（**确认不再清**）→ 页面回调 `settings=true`。
+- 窗口 `fl=KEEP_SCREEN_ON` 已加；`mWakefulness=Awake`。
+
+### 未验证 / 边界
+
+- **锁屏状态下的常亮无法实现**：手机锁屏后 Activity 必被系统 stop，
+  系统不会让后台 App 持屏。若在锁屏状态下期待常亮，属系统限制，本 App 改不了。
+- 本机测试期间手机处于锁屏（无 PIN 无法解锁），因此「解锁 + 前台长时间不动」的
+  完整回归只在 19:29~19:41 那段做过（12 分钟），本版改动后未再跑满一轮。

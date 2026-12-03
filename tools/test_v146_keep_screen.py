@@ -40,10 +40,11 @@ def main():
        "Bridge exposes setKeepScreenOn")
     ck("clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)" in java,
        "turning it off clears the flag")
-    # onCreate / onResume 必须走偏好，不能写死 addFlags
-    ck(java.count("applyKeepScreenFlag();") >= 3,
-       "flag applied in onCreate, onResume and Bridge",
-       java.count("applyKeepScreenFlag();"))
+    # onCreate / onStart / onResume / Bridge 必须走偏好，不能写死 addFlags。
+    # v1.47 起调用点带 reason 参数（打日志用），所以按带引号的调用数来数。
+    applied = java.count('applyKeepScreenFlag("')
+    ck(applied >= 4,
+       "flag applied in onCreate, onStart, onResume and Bridge", applied)
 
     html = read("dashboard/index.html")
     ck('data-pref="keep_screen"' in html, "settings tile exists")
