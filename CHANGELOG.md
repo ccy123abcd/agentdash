@@ -1017,3 +1017,26 @@ LABOR 五单合一发版：托盘语言、字体自适应、包名更新、安�
 - 干净 Windows VM 内 EULA 页、OBS `/S`、VB-CABLE helper 窗口消息、UAC 和重启后
   虚拟设备识别仍未验证，静态闸门不能替代真机安装。
 - 线上 `latest.json` 仍由 Morty 维护；本站内更新端到端测试受当前 manifest 版本限制。
+
+## v1.43 → v1.44 · 2026-12-02
+
+LABOR `t_5b06f34b00e8`：Play Console 以目标 API 34 为由拦截 v1.43 发布，
+按 Morty 要求只升 targetSdk 与版本号，其他功能/UI/包名/付费入口一字不动。
+
+### 改动
+
+- `apk/AndroidManifest.xml`：`targetSdkVersion` 34 → 36，`minSdkVersion` 保持 24；
+  `versionCode` 143 → 144，`versionName` 1.43 → 1.44，包名 `com.agentdash.app` 不变。
+- `apk/build.py`：两处 `aapt2 link --target-sdk-version` 由 34 → 36。
+  **只改 Manifest 不够**——aapt2 link 的参数会覆盖清单值，必须同步改这两处。
+- 新增 `tools/test_v144_aab.py`：检查 VERSION/tag/Manifest/build.py 同号与 targetSdk 36，
+  并从成品 AAB 回读包名、版本、targetSdk，扫 dex 付费串。
+
+### 验证
+
+- 构建与回读结果在 AAB 产出后回填，未验前不写已验收。
+
+### 未验证 / 边界
+
+- 不动普通版 APK / PC ZIP / Setup EXE；本版只交付 Play AAB。
+- Play Console 上传与发布由 Morty 用官方上传密钥重签后完成，本机不冒充已验证。

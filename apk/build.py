@@ -168,7 +168,7 @@ def main():
          "-I", ANDROID_JAR,
          "--manifest", "AndroidManifest.xml",
          "--min-sdk-version", MIN_API,
-         "--target-sdk-version", "34",
+         "--target-sdk-version", "36",
          "--auto-add-overlay",
          res_zip],
         "aapt2 link（清单+资源打包）", cwd=APK_DIR)
@@ -181,7 +181,7 @@ def main():
              "-I", ANDROID_JAR,
              "--manifest", "AndroidManifest.xml",
              "--min-sdk-version", MIN_API,
-             "--target-sdk-version", "34",
+             "--target-sdk-version", "36",
              "--auto-add-overlay",
              res_zip],
             "aapt2 link --proto-format（AAB 用的 proto 资源）", cwd=APK_DIR)

@@ -65,6 +65,7 @@
 | v1.41 | feat(installer): VB-CABLE 官方原包静默融合，风险按用户决定接受并留痕 | 已提交 + tag；详见 CHANGELOG |
 | v1.42 | docs(compliance): VB-CABLE 静默捆绑必须显式署名来源/donationware/捐助入口 | 已提交 + tag；详见 CHANGELOG |
 | v1.43 | chore(release): v1.43 五单合一四件同号，补版本一致性闸门与合规说明 | 已提交 + tag；详见 CHANGELOG |
+| v1.44 | feat(play): targetSdk 36, versionCode 144 (v1.44), AAB-only release | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -172,6 +173,20 @@
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
+
+### v1.44 续开发注意（Play 目标 API 36）
+
+- LABOR `t_5b06f34b00e8` 只要求 Play AAB 过 Play Console 的 target API 门槛：
+  `versionCode` 144 > 143、`versionName` 1.44、`targetSdkVersion` 36、包名不变，
+  `minSdkVersion` 仍 24，功能/UI/付费入口一字不动。
+- **改 targetSdk 必须两处一起改**：`apk/AndroidManifest.xml` 的 `uses-sdk` 与
+  `apk/build.py` 两处 `aapt2 link --target-sdk-version`。只改 Manifest 会被
+  aapt2 link 参数覆盖回 34，成品 AAB 回读仍是 34。
+- 本版只交 `AgentDash-v1.44.aab`，不重打普通 APK / PC ZIP / Setup；
+  `tools/test_v143_release.py` 保留为 v1.43 四件同号的历史闸门，
+  v1.44 用 `tools/test_v144_aab.py`（加 `--aab` 回读成品）。
+- 本版用 debug 签名，Morty 收到后用 Play 官方上传密钥重签再传；
+  Play Console 的最终上传结果由 Morty 确认，本机不冒充已验证。
 
 ### v1.43 续开发注意（五单合一：四件同号）
 
