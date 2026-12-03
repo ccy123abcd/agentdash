@@ -60,6 +60,10 @@ def main():
        "no stale aapt2 targetSdk 34")
 
     if "--aab" in sys.argv:
+        apk = os.path.join(ROOT, "dist", "AgentDash-v1.44.apk")
+        ck(os.path.isfile(apk) and os.path.getsize(apk) > 0,
+           "paired APK exists: dist/AgentDash-v1.44.apk",
+           os.path.getsize(apk) if os.path.isfile(apk) else "missing")
         ck(os.path.isfile(AAB) and os.path.getsize(AAB) > 0,
            "AAB exists: dist/AgentDash-v1.44.aab",
            os.path.getsize(AAB) if os.path.isfile(AAB) else "missing")

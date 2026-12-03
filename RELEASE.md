@@ -156,6 +156,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **三章「四件同号」**：Setup exe / PC zip / APK / AAB 与 tag、Manifest、EULA 全部同号；`tools/test_v143_release.py` 为闸门 | LABOR 五单合一验收要求四件版本号一致；v1.42 时出现仓库号与 APK 号不一致 |
 | 2026-12-02 | **README v1.43「staging 层级」**：ZIP 顶层目录自带 `AgentDash-v1.43/`，要解压到 `staged-v143/` 根；编译副本目录进 `.gitignore` | 解压进 `staged/AgentDash-v1.43/` 多嵌一层，ISCC 能编过但文件落到错误安装目录 |
 | 2026-12-02 | **四章「targetSdk 两处改」**：`apk/AndroidManifest.xml` 的 `uses-sdk` 和 `apk/build.py` 两处 `aapt2 link --target-sdk-version` 必须同步升，minSdk 与包名不动；`tools/test_v144_aab.py` 回读成品 AAB 为闸门 | LABOR Play Console 拦 v1.43（target 34 < 36）；只改 Manifest 会被 aapt2 link 参数覆盖回 34 |
+| 2026-12-02 | **三章「每版 APK + AAB 成对」**：普通版 APK 与 Play AAB 每次更新都必须同版本成对交付，缺一不可 | v1.44 只补了 AAB、漏普通 APK，用户 18:00 明确「以后 APK 和 PLAY 两个版本每次更新都要有」 |
 
 ## 三、产品版专属边界
 
@@ -255,6 +256,10 @@ versionName/versionCode 必须与同批普通版 APK 完全一致。
 
 - **AAB 与 APK 用同一个 versionName、同一个 versionCode**，不许两边各定各的。
 - 改 `apk/AndroidManifest.xml` 的 `versionCode`/`versionName` 后，两版都要重编。
+- **每版必成对（用户 2026-12-02 18:00 定）：普通版 `AgentDash-vX.YZ.apk` 与 Play 版
+  `AgentDash-vX.YZ.aab` 每次更新都要有，两个同版本号，缺一不可 —— 不许只出一版。**
+  普通 APK 走 `apk/build.py`，Play AAB 走 `apk/build.py --play`；即便某一版只派了单页
+  交付（如 v1.44 最初只交 AAB），也要主动补齐另一版，别等用户发现。
 - v1.43 起 LABOR 五单合一发版要求 **Setup exe / PC zip / 普通 APK / Play AAB 四件同号**；
   Manifest 也必须跟仓库 tag 同号，不许再出现「仓库 v1.42 / APK v1.39」。
   `tools/test_v143_release.py` 是版本一致性闸门；历史版本允许包落后一位的条款

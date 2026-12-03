@@ -1041,6 +1041,17 @@ LABOR `t_5b06f34b00e8`：Play Console 以目标 API 34 为由拦截 v1.43 发布
 - `bundletool validate` 与 `jarsigner` 签名均通过（debug 证书，Morty 需用官方上传密钥重签）。
 - SHA-256：`f9a5cf74dee6aec55d735a0f33aa988a558540a9321f379c468c962cfec417e2`。
 
+### v1.44 补打普通版 APK（用户 18:00 定「每版 APK + Play 成对」）
+
+- 用户明确：以后每次更新普通版 APK 和 Play AAB 两个版本都要有、同号、缺一不可。
+  v1.44 初版只交了 AAB，本轮补齐 `dist/AgentDash-v1.44.apk`。
+- 从 v1.44 tag 的同一套代码构建（`apk/build.py`，`BuildFlags.PLAY=false`），
+  回读 `com.agentdash.app / 144 / 1.44 / targetSdk 36 / minSdk 24`；`apksigner verify` 通过。
+- 签名证书 SHA-256 `3a8b0bf5...c34aa6` 与 v1.43 **完全一致**（同一把 debug keystore），
+  手机可直接覆盖安装，无需卸载。
+- 红线扫描零命中；SHA-256 `00438458bc61b90213364e81f22a0e141602ed4fd320f3d808f6e6815146715a`。
+- `RELEASE.md` 三章加「每版 APK + AAB 成对」规矩 + 规范变更记录一行。
+
 ### 未验证 / 边界
 
 - 不动普通版 APK / PC ZIP / Setup EXE；本版只交付 Play AAB。

@@ -182,7 +182,9 @@
 - **改 targetSdk 必须两处一起改**：`apk/AndroidManifest.xml` 的 `uses-sdk` 与
   `apk/build.py` 两处 `aapt2 link --target-sdk-version`。只改 Manifest 会被
   aapt2 link 参数覆盖回 34，成品 AAB 回读仍是 34。
-- 本版只交 `AgentDash-v1.44.aab`，不重打普通 APK / PC ZIP / Setup；
+- **每版 APK + AAB 成对**（用户 18:00 定）：本版初版只交了 `AgentDash-v1.44.aab`，
+  已补齐 `AgentDash-v1.44.apk`（同一套代码、同号 144/1.44、同一把 debug 签名）。
+  以后每次更新两个版本都要有、不许只出一版。PC ZIP / Setup 本版仍不重打。
   `tools/test_v143_release.py` 保留为 v1.43 四件同号的历史闸门，
   v1.44 用 `tools/test_v144_aab.py`（加 `--aab` 回读成品）。
 - 本版用 debug 签名，Morty 收到后用 Play 官方上传密钥重签再传；
