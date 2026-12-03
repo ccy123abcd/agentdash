@@ -1112,5 +1112,23 @@ LABOR `t_5b06f34b00e8`：Play Console 以目标 API 34 为由拦截 v1.43 发布
 
 ### 未验证 / 边界
 
-- v1.46 APK/AAB 构建、装机与开关真机切换结果在构建后回填，未验前不写已验收。
+- **产物身份**（回读 `aapt2 dump badging`）：`com.agentdash.app`，`versionCode=146`、
+  `versionName=1.46`、`minSdk=24`、`targetSdk=36`、`compileSdk=34`（本机 SDK 只有 34）。
+  APK 57830 B / SHA-256 `c304f230…116e6`；AAB 52745 B / SHA-256 `011bde9f…efe48`。
+- **签名**：APK `apksigner verify` 过，证书 SHA-256 `3a8b0bf5…34aa6`；
+  AAB 用 `jarsigner -verify` 过（AAB 是 zip 结构、manifest 在 `base/manifest/`，
+  `apksigner` 不适用，会报 `Missing AndroidManifest.xml`）。
+- **红线闸门**：APK / Play APK / AAB 三件 `scan_private.py` 零命中；交付到
+  `D:/Desktop/AgentDash-v1.46-交付/` 后对副本复扫仍零命中；dex 内
+  `stripe/checkout/payment/purchase/buy/upsell` 关键词全 0。
+- **装机**：手机（Pixel 3 XL / `8AEY0JPP7`）上 `base.apk` 的 md5 `7613e850…4f0f1`
+  与 `dist/AgentDash-v1.46.apk` 完全一致，确认跑的就是本次构建的包。
+- **常亮真机**：App 窗口 `mAttrs` 带 `fl=KEEP_SCREEN_ON`（默认开生效）；
+  dex 内 `setKeepScreenOn` / `keep_screen_on` / `applyKeepScreenFlag` 各 1 处。
+  注意 `FLAG_KEEP_SCREEN_ON` 是编译期内联常量（0x80），dex 里查不到属正常。
+- **关闭路径未做真机切换**：本想 `POST /api/config {"keep_screen":false}` 后重启 App
+  验证 flag 被清，该写入被本机安全策略拦下，按规矩不换等价命令重试。
+  关闭路径目前只有 `test_v146_keep_screen.py` 的接线校验（17/17），**未真机验收**。
 - 关闭开关后的「跟随系统熄屏」依赖系统 `screen_off_timeout`（本机 30 秒），不同 ROM 可能不同。
+- 装机后麦克风运行态恢复确认：`kbps 755`（单路正常值，双路会是 1505）、
+  8869 上 1 条 ESTABLISHED、`drop 0`、`under 0`、`sink_ok true`。
