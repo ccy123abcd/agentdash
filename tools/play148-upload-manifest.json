@@ -1,0 +1,30 @@
+[
+  {
+    "name": "AgentDash-v1.48-test-record.json",
+    "size": 3194,
+    "sha256": "ed70ad77d844f8f812ac0d999186ea372ebd398d1a181ccd16244681c8d3dff7",
+    "parts": [],
+    "file_id": "f_3gt612q54i2y"
+  },
+  {
+    "name": "AgentDash-v1.48-play.apk",
+    "size": 57830,
+    "sha256": "a870430994cca745ad087164fc34757654990dd305b3dd8dee09a18b374dfb15",
+    "parts": [],
+    "file_id": "f_6b1c4v1b2j3g"
+  },
+  {
+    "name": "AgentDash-v1.48-site.apk",
+    "size": 57830,
+    "sha256": "eb8c0a731a28f4f768c97cbca404acebd2b7ead748a335832f3ce475be20b396",
+    "parts": [],
+    "file_id": "f_3c5k5l24191l"
+  },
+  {
+    "name": "AgentDash-v1.48-play.aab",
+    "size": 52740,
+    "sha256": "24f3a2a5485aca7337432ac8e1a67fdfb9b320d0bdcaec6a1dbbf38d8d2d1239",
+    "parts": [],
+    "file_id": "f_5s1n6yj525i6"
+  }
+]

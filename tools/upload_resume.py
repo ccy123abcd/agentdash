@@ -246,6 +246,29 @@ SETS = {
             ("dist/latest.json", "AgentDash-v1.33-latest.json"),
         ],
     },
+    # v1.48 · 安装器单（t_e3004049f59c）：小件先探平台健康，zip 居中，226MB 的 exe 最后。
+    "v148": {
+        "task": "t_e3004049f59c",
+        "manifest": "tools/v148-upload-manifest.json",
+        "files": [
+            ("tools/v148-test-record.json", "AgentDash-v1.48-test-record.json"),
+            ("installer/AgentDash-Setup-v1.48.iss", "AgentDash-Setup-v1.48.iss"),
+            ("dist/latest.json", "AgentDash-v1.48-latest.json"),
+            ("dist/AgentDash-PC-v1.48.zip", "AgentDash-PC-v1.48.zip"),
+            ("dist/AgentDash-Setup-v1.48.exe", "AgentDash-Setup-v1.48.exe"),
+        ],
+    },
+    # v1.48 · Play 拆分单（t_cc77ae2801dc）：两版 APK + AAB + 测试记录。
+    "play148": {
+        "task": "t_cc77ae2801dc",
+        "manifest": "tools/play148-upload-manifest.json",
+        "files": [
+            ("tools/v148-test-record.json", "AgentDash-v1.48-test-record.json"),
+            ("apk/dist/agent-dash-play.apk", "AgentDash-v1.48-play.apk"),
+            ("apk/dist/agent-dash.apk", "AgentDash-v1.48-site.apk"),
+            ("apk/dist/agent-dash-play.aab", "AgentDash-v1.48-play.aab"),
+        ],
+    },
     "v123": {
         "task": "t_a5c9e9b71bf3",
         "manifest": "tools/v123-upload-manifest.json",
@@ -357,5 +380,5 @@ def _dump(results, mpath, old):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in SETS:
-        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131|v132|v133|v133b|v133c")
+        sys.exit("用法: python tools/upload_resume.py v109|v110|v113|v115|v120|v121|promo|promo2|promo3|v123|v129|play|v131|v132|v133|v133b|v133c|v148|play148")
     raise SystemExit(main(sys.argv[1]))
