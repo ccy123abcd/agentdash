@@ -259,6 +259,27 @@
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
 
+### v1.48 续开发注意（Play 版彻底无自更新；安装器自己停旧版）
+
+- **Play 版不许有应用内更新**：清单里 `REQUEST_INSTALL_PACKAGES` 与 `AgentFileProvider`
+  包在 `<!-- AGENTDASH:PLAY_STRIP_BEGIN/END -->` 之间，`apk/build.py --play` 会整段剔除
+  并另存 `apk/build/manifest-play.xml`。**别再手工维护第二份清单**；新增「只有网站 APK 才要」
+  的声明就放进这对标记里。代码侧只有 `Updater.check()` 开头一行 `if (BuildFlags.PLAY) return;`。
+- 两版仍然同号：改 Java/清单要同步 `versionCode`（1.48 → 148）与 `versionName`，
+  然后**两条命令都要跑**：`apk/build.py` 和 `apk/build.py --play`，出包后
+  `aapt2 dump permissions` 对一遍（网站版必须有 `REQUEST_INSTALL_PACKAGES`，Play 版必须没有）。
+- **安装器升级不再弹「关闭应用程序」**：`installer/AgentDash-Setup-v1.48.iss` 里
+  `CloseApplications=no`，靠 `PrepareToInstall` → `StopOldAgentDash()` 停旧版。
+  判据是**可执行文件路径**（`{app}\` 前缀），不是进程名 —— 别图省事写 `taskkill /IM`，
+  那会连用户别的 pythonw / adb 一起杀。先停 `watchdog` 再停其余，否则托盘会被重新拉起来。
+- **Inno `[Code]` 注释别写花括号占位符**：`{ … }` 是块注释，正文出现 `{app}` 会提前闭合，
+  报 `'BEGIN' expected`（v1.48 第一次编译就栽这）。写 `(* *)` 时正文也别出现那对符号。
+- **测「装完自动起托盘」必须在同一条命令里装+验**：WorkBuddy 工具命令结束时会清理它拉起的
+  进程树，安装器 `[Run]` 起的托盘会被连带杀掉，看着像功能失效（v1.48 实测踩过两次）。
+  测安装器期间要暂停开发实例的看门狗，用仓库自带钩子：建 `<安装目录父目录>/.agentdash-updating`。
+- 现行安装器闸门：`tools/test_v141_installer.py` + `tools/test_v142_attribution.py`；
+  四件同号核对用 `tools/test_four_artifacts.py`（这次没改它，仍按 VERSION 推导）。
+
 ### v1.42 续开发注意（VB-CABLE 署名是硬约束）
 
 - **静默只许静默子安装窗口，不许静默掉署名**。VB-CABLE 按官网要求必须让用户看到：

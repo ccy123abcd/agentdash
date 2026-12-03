@@ -1,0 +1,74 @@
+{
+  "version": "1.48",
+  "version_code": 148,
+  "date": "2026-12-03",
+  "machine": "WB 本机（Windows，Inno Setup 6，非打包机）",
+  "tasks": [
+    "t_cc77ae2801dc",
+    "t_e3004049f59c"
+  ],
+  "artifacts": {
+    "installer_exe": {
+      "path": "dist/AgentDash-Setup-v1.48.exe",
+      "size": 226229195,
+      "sha256": "214b4605112d3d121bdcda875880be6eeac4686bc0e43de0f9b00cec0d3945a0"
+    },
+    "pc_zip": {
+      "path": "dist/AgentDash-PC-v1.48.zip",
+      "size": 46800311,
+      "sha256": "778e31062d76a240c39ebe6a77976746ae6e5d9a70b33aed5bab2cf799ea5a62"
+    },
+    "apk_site": {
+      "path": "apk/dist/agent-dash.apk",
+      "sha256": "eb8c0a731a28f4f768c97cbca404acebd2b7ead748a335832f3ce475be20b396",
+      "has_request_install_packages": true,
+      "has_fileprovider": true,
+      "size": 57830
+    },
+    "apk_play": {
+      "path": "apk/dist/agent-dash-play.apk",
+      "sha256": "a870430994cca745ad087164fc34757654990dd305b3dd8dee09a18b374dfb15",
+      "has_request_install_packages": false,
+      "has_fileprovider": false,
+      "size": 57830
+    },
+    "aab_play": {
+      "path": "apk/dist/agent-dash-play.aab",
+      "sha256": "24f3a2a5485aca7337432ac8e1a67fdfb9b320d0bdcaec6a1dbbf38d8d2d1239",
+      "has_request_install_packages": false,
+      "has_fileprovider": false,
+      "jarsigner_verified": true,
+      "size": 52740
+    }
+  },
+  "installer_test": {
+    "case_a_old_running": {
+      "setup": "先静默装 v1.47 到 %LOCALAPPDATA%\\AgentDash，起它的托盘+看板（8865 有响应），再跑 v1.48 安装器 /SILENT",
+      "before": "升级前 3 个旧版进程在跑（PID 10684/14304/10656），HTTP 200",
+      "log": "StopOldAgentDash 退出码 = 0；Installation process succeeded",
+      "after": "VERSION=v1.48；HTTP 200；进程全换新（PID 10460/4232/6264/14320），旧 PID 一个不剩",
+      "file_in_use_error": false,
+      "restart_manager_prompt": false
+    },
+    "case_b_old_not_running": {
+      "setup": "确认 %LOCALAPPDATA%\\AgentDash 无任何进程后，直接跑 v1.48 安装器 /SILENT",
+      "log": "StopOldAgentDash 退出码 = 0（目录里没进程，直接跳过）；Installation process succeeded",
+      "after": "VERSION=v1.48；托盘+看板自动起来（PID 2488/6176/11988/11220），HTTP 200"
+    },
+    "notes": [
+      "/SILENT 与普通双击走同一套 [Code] 与文件复制；Restart Manager 提示已由 CloseApplications=no 从配置上关掉，日志里 Restart Manager 命中 0 次。",
+      "测试用的安装副本在测完已卸载，残留目录已清；本机开发实例（E:\\Projects\\agentdash）配置 apps.json 的 SHA256 未变。"
+    ]
+  },
+  "privacy_scan": {
+    "tool": "tools/scan_private.py",
+    "apk_site": "干净",
+    "apk_play": "干净",
+    "aab_play": "干净",
+    "zip": "包内审计通过（无 token / api key / 配置备份）"
+  },
+  "not_verified": [
+    "没有在真机上点一遍 GUI 向导（EULA 页需人工点 I accept）；用的是 /SILENT 同代码路径。",
+    "卸载时若托盘在跑，Inno 默认仍会提示关闭程序 —— 本版不在范围内。"
+  ]
+}

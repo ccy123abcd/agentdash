@@ -145,6 +145,8 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-11-30 | **〇章 红线**（内网 IP / 绝对路径 / token 一律不许进包，附闸门与白名单） | `MainActivity` 写死开发机 IP，v0.06~v1.29 每个 APK 都带 |
 | 2026-11-30 | **〇·二章 行为规范**（恢复运行态 / 只增量 / 只复制 / 不虚报 / 隐私必上报） | 用完用户手机没恢复 DASH；隐私问题没主动告诉 Morty |
 | 2026-11-30 | **五章 回滚**（增量纪律 / 源码 / 二进制 / 对外） | 用户要求「版本管理可以回滚」 |
+| 2026-12-03 | **四章 §1 差异两处**（应用内更新按变体剔除，清单标记 + 唯一源文件） | Play Console 以 `REQUEST_INSTALL_PACKAGES` 拦 v1.44 |
+| 2026-12-03 | **四章 §7 安装器停旧版**（`CloseApplications=no` + 路径判据 + 先停看门狗 + Pascal 注释坑 + 测试作业清理坑） | 升级时弹「请关闭 adb / Python」，用户不敢点 |
 | 2026-11-30 | **二章第 6 步 回写规范**（本条） | 用户要求「规范和规矩也要慢慢更新」 |
 | 2026-12-02 | **〇·二章第 6 条 报障先查链路两端**（谁生产 / 在生产吗 / 通道通不通） | 「HERMES 审批没在 DASH 弹出」实为缺上报方，不是前端 BUG |
 | 2026-12-02 | **一章「不打包也照样 +0.01、别问、打包用最新 tag、旧包不清理」** | 用户：「我们每次加 0.01 就是防止乱的」「以后就别问我了」 |
@@ -212,6 +214,7 @@ Google Play 不许应用里出现站外购买入口（内购必须走 Play Billi
 | 构建命令 | `python apk/build.py` | `python apk/build.py --play` |
 | 产物 | `apk/dist/agent-dash.apk` | `apk/dist/agent-dash-play.apk` + `dist/AgentDash-vX.YZ.aab` |
 | 站外付费入口 | 有（Buy Pro Stripe 外链、「在电脑上开通」） | **无**，连 DOM 节点都不留 |
+| 应用内更新（v1.48 起分开） | **有**：`REQUEST_INSTALL_PACKAGES` + `AgentFileProvider` + `Updater.check()` 照常跑 | **无**：清单里两项都删、`Updater.check()` 开头 `if (BuildFlags.PLAY) return;` |
 | 兑换码 / 试用 / 功能 / 界面 | 完全一致 | 完全一致 |
 | 签名 | 本机 debug 证书 | 上传时同一把证书，**上架后由 Google App Signing 重签** |
 
@@ -225,7 +228,7 @@ Google Play 不许应用里出现站外购买入口（内购必须走 Play Billi
 `apk/build.py` 的工具链根目录可用环境变量 `AGENTDASH_TOOLCHAIN_DIR` 覆盖；
 仓库里只留 `<工具链目录>` 占位符，**不许把开发机绝对路径写回脚本**。
 
-### 1. 差异只有一个开关，禁止两份代码
+### 1. 差异只有一个开关，禁止两份代码（v1.48 起开关管两件事）
 
 1. `apk/build.py --play` 生成 `apk/build/gen/com/agentdash/app/BuildFlags.java`，
    里面只有一行 `public static final boolean PLAY = true;`。
@@ -237,6 +240,12 @@ Google Play 不许应用里出现站外购买入口（内购必须走 Play Billi
    `renderProGate()` 只输出一句「去设置里输激活码/兑换码」，不生成任何按钮。
 
 ⚠️ **禁止手改两份代码、禁止拉分支分叉、禁止两个版本各写一套。** 新功能只写一遍，两版自动同步。
+5. **v1.48 起第二处差异：应用内更新**。清单里用成对标记圈出「只有网站 APK 才要」的声明：
+   `<!-- AGENTDASH:PLAY_STRIP_BEGIN -->` … `<!-- AGENTDASH:PLAY_STRIP_END -->`；
+   `apk/build.py` 在 `--play` 时把标记内整段删掉，另存 `apk/build/manifest-play.xml` 交给 aapt2。
+   **清单仍然只有一份源文件**；产物写 `build/` 下、按**相对路径**传给 aapt2
+   （绝对路径会被记进资源表，撞 v1.31 那条红线）。
+   代码侧只加一行 `if (BuildFlags.PLAY) return;` 在 `Updater.check()` 开头，不复制文件、不删类。
 ⚠️ **开关不要走 URL 参数**（`?play=1` 之类）：WebView 的每个子请求都得带，还会跟 `?k=` / `?lang=` 打架；
 UA 天然每个请求都带，所以选 UA。判断用 `"play/1" in ua`（UA 已 lowercase）。
 
@@ -323,6 +332,30 @@ versionName/versionCode 必须与同批普通版 APK 完全一致。
   否则设置项会被覆盖。
 - 别把 `onPause` 清 flag 当 bug：v0.47 定的是「只在前台常亮」，退后台/切走就该跟随系统。
 - 闸门 `tools/test_v146_keep_screen.py`，改这三端任一必须跑。
+
+### 7. 安装器升级必须自己停旧版（v1.48 起）
+
+- **不许让 Inno 弹「关闭应用程序」框**。默认 `CloseApplications=yes` 时，文件被占用会弹
+  Restart Manager 提示（「以下应用程序正在使用需要更新的文件…」），用户看不懂、不敢点。
+  v1.48 起 `.iss` 里写死 `CloseApplications=no` + `RestartApplications=no`，
+  由 `PrepareToInstall` → `StopOldAgentDash()` 自己停进程，停完文件不占用。
+- **判据只认可执行文件路径**：`ExecutablePath` 必须以 `{app}\` 开头才杀。
+  **绝不用进程名** —— 用户机器上别的 `pythonw.exe`（别的工具）、别的 `adb.exe`
+  （调其它安卓设备）一个都不许碰，这是单子里写明的边界。
+- **先停看门狗再停其余**：看门狗 15 秒一轮，先杀托盘它会把托盘重新拉起来、文件又锁上。
+  脚本里先按 `CommandLine -match 'watchdog'` 停，再停全部，最后轮询确认清空（24×250ms）。
+- **装完自动起托盘**：`[Run]` 里 `Flags: nowait runasoriginaluser`，
+  必须 `runasoriginaluser` —— 托盘要跑在普通用户身份下（HKCU 配置、托盘图标、8865 端口）。
+- **Pascal 注释的坑**：Inno 的 `[Code]` 段里 `{ … }` 是块注释，正文出现 `{app}` 这种占位符
+  会**提前闭合注释**，编译器报 `'BEGIN' expected`；注释里写 `(* *)` 也不行，
+  正文提到那对符号同样会嵌套。写注释时**不要出现花括号占位符和注释符号本身**。
+- **测安装器的坑（WorkBuddy 侧）**：工具命令结束时作业对象会清理它拉起的进程树，
+  安装器 `[Run]` 起出来的托盘会被连带杀掉，看起来像「自动启动没生效」。
+  验证必须**在同一条命令里**完成「装 → 等 → 查进程/HTTP」；
+  真实用户从资源管理器双击安装不受影响。
+- 测安装器时别去杀用户的看门狗：仓库自带升级钩子 ——
+  `watchdog.once()` 看到 `<安装目录的父目录>/.agentdash-updating` 就整轮跳过，
+  建这个标记即可让看门狗暂停，测完删掉它就会自动把开发实例拉回来。
 
 ## 五、回滚（每个版本都要能退回去）
 

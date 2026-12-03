@@ -128,16 +128,19 @@ begin
     Result := RegKeyExists(HKLM64, Key);
 end;
 
-{ v1.48：停掉旧版 AgentDash 自己的进程。
+(* v1.48：停掉旧版 AgentDash 自己的进程。
   用户 2026-12-03 的痛点：升级时 Inno 弹「请关闭 adb / Python」，用户看不懂、不敢关。
   根因是旧版托盘（pythonw + tray_v2.py）、看门狗、自带的 adb.exe 占着文件。
 
-  红线：只停 AgentDash 自己的进程。判据用**可执行文件路径**（必须以 {app} + 反斜杠开头），
-  不用进程名 —— 用户机器上可能还有别的 pythonw.exe（别的工具）、
+  红线：只停 AgentDash 自己的进程。判据用**可执行文件路径**（必须以安装目录 + 反斜杠
+  开头），不用进程名 —— 用户机器上可能还有别的 pythonw.exe（别的工具）、
   别的 adb.exe（调其它安卓设备 / 别的开发工具），一个都不许碰。
 
   做法：写一个临时 .ps1，用 CIM 列进程、按路径前缀过滤，先停看门狗
-  （否则它 1 分钟内把托盘重新拉起来、文件又锁上），再停其余，最后轮询确认全清空。 }
+  （否则它 1 分钟内把托盘重新拉起来、文件又锁上），再停其余，最后轮询确认全清空。
+  注意：这里的块注释用圆括号星号那种写法，不能用花括号 —— 正文里的安装目录占位符
+  会提前闭合花括号注释，编译器报 'BEGIN' expected（v1.48 第一次编译就栽在这）。 *)
+
 function StopOldAgentDash(): Boolean;
 var
   Script, Ps1, Args, AppDir: String;
@@ -145,7 +148,7 @@ var
 begin
   Result := True;
   AppDir := ExpandConstant('{app}');
-  { 全新安装：目录还不存在，没有任何东西可停 }
+  (* 全新安装：目录还不存在，没有任何东西可停 *)
   if not DirExists(AppDir) then
     Exit;
 
@@ -154,7 +157,7 @@ begin
     '$ErrorActionPreference = ''SilentlyContinue''' + #13#10 +
     '$r = $Root.TrimEnd([char]92).ToLower() + [char]92' + #13#10 +
     'function Get-T { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.ToLower().StartsWith($r) } }' + #13#10 +
-    '{ 先停看门狗，否则它会马上把托盘重新拉起来 }' + #13#10 +
+    '# 先停看门狗，否则它会马上把托盘重新拉起来' + #13#10 +
     'foreach ($p in (Get-T | Where-Object { $_.CommandLine -match ''watchdog'' })) { Stop-Process -Id $p.ProcessId -Force }' + #13#10 +
     'Start-Sleep -Milliseconds 400' + #13#10 +
     'foreach ($p in (Get-T)) { Stop-Process -Id $p.ProcessId -Force }' + #13#10 +
