@@ -19,21 +19,21 @@
       "sha256": "778e31062d76a240c39ebe6a77976746ae6e5d9a70b33aed5bab2cf799ea5a62"
     },
     "apk_site": {
-      "path": "apk/dist/agent-dash.apk",
+      "path": "dist/AgentDash-v1.48.apk",
       "sha256": "eb8c0a731a28f4f768c97cbca404acebd2b7ead748a335832f3ce475be20b396",
       "has_request_install_packages": true,
       "has_fileprovider": true,
       "size": 57830
     },
     "apk_play": {
-      "path": "apk/dist/agent-dash-play.apk",
+      "path": "dist/AgentDash-v1.48-play.apk",
       "sha256": "a870430994cca745ad087164fc34757654990dd305b3dd8dee09a18b374dfb15",
       "has_request_install_packages": false,
       "has_fileprovider": false,
       "size": 57830
     },
     "aab_play": {
-      "path": "apk/dist/agent-dash-play.aab",
+      "path": "dist/AgentDash-v1.48.aab",
       "sha256": "24f3a2a5485aca7337432ac8e1a67fdfb9b320d0bdcaec6a1dbbf38d8d2d1239",
       "has_request_install_packages": false,
       "has_fileprovider": false,
@@ -70,5 +70,11 @@
   "not_verified": [
     "没有在真机上点一遍 GUI 向导（EULA 页需人工点 I accept）；用的是 /SILENT 同代码路径。",
     "卸载时若托盘在跑，Inno 默认仍会提示关闭程序 —— 本版不在范围内。"
-  ]
+  ],
+  "gates": {
+    "four_artifacts": "tools/test_four_artifacts.py --artifacts → 21 passed, 0 failed（四件同号 + zip 内 APK 与 dist 一致 + exe ProductVersion=1.48）",
+    "installer_static": "tools/test_v141_installer.py 19/19；tools/test_v142_attribution.py 12/12",
+    "keep_screen": "tools/test_v147_keep_screen.py 18/18（本版未动 Java 常亮逻辑）"
+  },
+  "delivery_folder": "D://Desktop//AgentDash-v1.48-交付（四件 + SHA256SUMS.txt）"
 }
