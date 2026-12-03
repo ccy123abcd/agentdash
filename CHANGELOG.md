@@ -1072,9 +1072,15 @@ LABOR `t_5b06f34b00e8`：Play Console 以目标 API 34 为由拦截 v1.43 发布
 
 ### 验证
 
-- `test_v145_single_conn.py` 7 项行为检查全过（VERSION 项待发版脚本写入 1.45 后复验）；
-  `py_compile` 过；i18n parity 四项全空。
-- 两版产物构建、回读、红线和桌面交付结果在构建后回填，未验前不写已验收。
+- `test_v145_single_conn.py` **8/8**（发版后复验）；`py_compile` 过；i18n parity 四项全空。
+- 两版产物：`AgentDash-v1.45.apk` / `AgentDash-v1.45.aab` 均回读
+  `com.agentdash.app / 145 / 1.45 / targetSdk 36 / minSdk 24`；
+  签名 SHA-256 `3a8b0bf5...c34aa6` 与 v1.44 一致；dex 四个付费串零命中；
+  构建内闸门与独立 `scan_private.py` 均零命中。
+- SHA-256：APK `f89b9e5d...b9ab42f5`，AAB `2987f0f4...a14761cf`；
+  桌面 `D:/Desktop/AgentDash-v1.45-交付/` 副本哈希与仓库一致，复制后复扫零命中。
+- 补记：`release.py` 只写 `VERSION`、不改 `apk/AndroidManifest.xml`，首轮构建回读仍是
+  144/1.44；已单独提交 `01bcf5e` 把 Manifest 同步到 145/1.45 并把 tag 重指到该提交。
 
 ### 未验证 / 边界
 
