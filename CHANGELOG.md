@@ -1034,7 +1034,12 @@ LABOR `t_5b06f34b00e8`：Play Console 以目标 API 34 为由拦截 v1.43 发布
 
 ### 验证
 
-- 构建与回读结果在 AAB 产出后回填，未验前不写已验收。
+- `tools/test_v144_aab.py --aab`：20/20。成品 AAB 用 bundletool 回读为
+  `com.agentdash.app / versionCode 144 / versionName 1.44 / targetSdkVersion 36 /
+  minSdkVersion 24`；dex 内 `stripe/checkout/payment/buy` 全零命中。
+- `scan_private.py` 对 `dist/AgentDash-v1.44.aab` 零命中；构建脚本内的红线闸门也零命中。
+- `bundletool validate` 与 `jarsigner` 签名均通过（debug 证书，Morty 需用官方上传密钥重签）。
+- SHA-256：`f9a5cf74dee6aec55d735a0f33aa988a558540a9321f379c468c962cfec417e2`。
 
 ### 未验证 / 边界
 
