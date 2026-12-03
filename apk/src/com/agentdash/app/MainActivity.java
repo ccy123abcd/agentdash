@@ -85,6 +85,9 @@ public class MainActivity extends Activity {
     private static final String QR_EN = "iVBORw0KGgoAAAANSUhEUgAAAMYAAADGAQAAAACh4MLwAAABQ0lEQVR42u1YQQ7DIAyzxgN4El/nSX0AUubEtDt10i6TD0WIwbhYieOYIm7GwnPz9eYAR+PaY3Fi5BljvXA3/nVDbIMYG2H2uQDt+acJNkapxWQAm/a1ccIWmdlg6PywEUzm1C5uyTEirELg0YlvqtNxTaM6veSkzx00HS2wzfzpWQtJuTOzJnHbhdCnEupVp32iijRzKvqZ5FRR2hI34mpeHjlVnYp4XFdyzyWnLVQC0Mq0Lh9sB5RQYiv62WhIadoqvW21d4pbcoxpRclI6e5Ed4lbKm0JrxTYylsSkpzbxTcbfZM7QilweXJ1LhNs279Fci/7woCN9oYM29aTUQi9/FvZpJCS+OhbWRHUi3BUx4cP3/YbYdtLyM5ZvWXUvM6uavXOKr3N6RU3Wd8P8Yz4JqM7zydD7O7v9M56vmT9cvMGyibOpgeSDckAAAAASUVORK5CYII=";
     /** 设置页「麦克风自动开启」，由页面的 setMicAutoStart() 写进来，默认开 */
     private static final String KEY_MIC_AUTO = "mic_auto_start";
+    /** v1.46：设置页「屏幕常亮」，由页面的 setKeepScreenOn() 写进来，默认开。
+     *  开 = App 在前台时加 FLAG_KEEP_SCREEN_ON（原行为）；关 = 跟随系统自动熄屏。 */
+    private static final String KEY_KEEP_ON = "keep_screen_on";
 
     /** 第一次装、还没记过地址时的占位地址。连不上会自动广播搜，所以写错也没关系。
      *  ⚠️ **这里只能写通用占位（路由器网关），绝不能写开发机自己的内网 IP。**
@@ -134,7 +137,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // v1.46：按「屏幕常亮」偏好决定，默认开（原行为）
+        applyKeepScreenFlag();
         hideSystemUi();
         // v1.29：横屏沉浸式下，WebView 的布局视口比窗口矮约 10dp（系统手势条区域），
         // 窗口默认黑底 → 页面底部露出一条黑边，用户报「APP 没占满手机」。
@@ -522,6 +526,21 @@ public class MainActivity extends Activity {
                 .getBoolean(KEY_MIC_AUTO, true);
     }
 
+    /** v1.46：屏幕常亮是否开启（默认开，保持老用户原行为）。 */
+    private boolean keepScreenOnEnabled() {
+        return getSharedPreferences(PREF, MODE_PRIVATE)
+                .getBoolean(KEY_KEEP_ON, true);
+    }
+
+    /** v1.46：按偏好加/清常亮标志。onResume 与设置页切换都走这里。 */
+    private void applyKeepScreenFlag() {
+        if (keepScreenOnEnabled()) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
     /** 启动时自动开麦克风（用当前 base 的主机）；设置页关掉后整段跳过 */
     private void autoStartMic() {
         if (!micAutoStartEnabled()) return;
@@ -711,6 +730,23 @@ public class MainActivity extends Activity {
                     }
                 });
             }
+        }
+
+        /** v1.46：设置页「屏幕常亮」。存偏好并立刻生效，不用等下次 onResume。
+         *  关掉后清 FLAG_KEEP_SCREEN_ON，手机回到系统自动熄屏（本机 30 秒）。 */
+        @JavascriptInterface
+        public void setKeepScreenOn(final boolean on) {
+            MainActivity.this.getSharedPreferences(PREF, MODE_PRIVATE)
+                    .edit().putBoolean(KEY_KEEP_ON, on).apply();
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        applyKeepScreenFlag();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
         }
     }
 
@@ -1226,7 +1262,8 @@ public class MainActivity extends Activity {
         super.onResume();
         ttsForeground = true;
         hideSystemUi();
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // v1.46：回到前台按偏好恢复常亮；关掉的用户继续跟随系统熄屏
+        applyKeepScreenFlag();
         pumpQueue();
         // v1.02：回到前台就主动重发现一次。开机后 RNDIS 网段漂移、电脑晚开机
         // 等场景，用户点亮手机即触发，不必等页面轮询失败或 20 秒待机兜底。

@@ -950,6 +950,7 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
             <div class="blkGrid" id="prefGrid">
               <div class="blk" data-pref="haptic"><i></i><span data-i18n="haptic_label">震动反馈</span></div>
               <div class="blk" data-pref="mic_auto"><i></i><span data-i18n="mic_auto_label">麦克风自动开启</span></div>
+              <div class="blk" data-pref="keep_screen"><i></i><span data-i18n="keep_screen_label">屏幕常亮</span></div>
             </div>
             <!-- v0.23：删掉 phone_hint 三行说明（用户说「震动反馈已经很明显了，不用说明」）。
                  v1.40：VB-CABLE 因官方授权冲突不嵌入安装器，只在这里给自装指引。 -->
@@ -1283,7 +1284,7 @@ function releaseAwake(){
 keepAwake();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
-    keepAwake();
+    if (prefOn('keep_screen')) keepAwake();
     // 回到前台只对齐「此刻」：APP 关着期间攒下的事件一律不补播
     EVENT_CURSOR = null;
     resetEventCursor();
@@ -2400,6 +2401,25 @@ function renderPrefs(){
 function applyPrefs(){
   HAPTIC_ON = prefOn('haptic');
   renderPrefs();
+  applyKeepScreen();
+}
+
+// v1.46：屏幕常亮开关。默认开（保持原来「App 在前台就常亮」的行为）。
+// 关掉后立刻放开：前端释放 wakeLock，原生层清 FLAG_KEEP_SCREEN_ON，
+// 让手机回到系统默认的自动熄屏（本机实测 30 秒）。
+function applyKeepScreen(){
+  const on = prefOn('keep_screen');
+  try {
+    if (window.AgentDash && AgentDash.setKeepScreenOn) AgentDash.setKeepScreenOn(on);
+  } catch(_) {}
+  if (on) keepAwake(); else releaseAwake();
+}
+
+function setKeepScreen(on){
+  CFG.keep_screen = !!on;
+  renderPrefs();
+  saveCfg({keep_screen: CFG.keep_screen});
+  applyKeepScreen();
 }
 
 // 每次页面加载把电脑端的开关同步给 APK 原生层，
@@ -2435,6 +2455,7 @@ $('prefGrid').querySelectorAll('.blk').forEach(el => {
   el.addEventListener('click', () => {
     const k = el.dataset.pref;
     if (k === 'mic_auto') { setMicAuto(!prefOn('mic_auto')); return; }
+    if (k === 'keep_screen') { setKeepScreen(!prefOn('keep_screen')); haptic(12); return; }
     // 震动：开的时候给一下确认，关之前给最后一下
     const on = !prefOn('haptic');
     if (!on) haptic(25);
@@ -2856,6 +2877,7 @@ function saveCfg(patch){
           CFG.blocks = j.blocks; CFG.apps = j.apps; CFG.folder = j.folder;
           if (j.haptic !== undefined) CFG.haptic = j.haptic;
           if (j.mic_auto !== undefined) CFG.mic_auto = j.mic_auto;
+          if (j.keep_screen !== undefined) CFG.keep_screen = j.keep_screen;
           if (j.usb_tether !== undefined) CFG.usb_tether = j.usb_tether;
           if (j.api_keys_configured) CFG.api_keys_configured = j.api_keys_configured;
           applyBlocks();
@@ -3168,6 +3190,7 @@ async function loadConfig(){
     applyBlocks();
     renderSettings();
     syncMicAutoNative();     // 把「是否自启麦克风」同步给 APK 原生层
+    applyKeepScreen();       // v1.46：配置回来后按开关决定是否保持常亮
     // v1.38：首屏偶发量不到 board 宽度（showPage 在布局完成前调用，applyBoard 直接早退），
     // 结果 --k / --cols 一直没写进去，字号回落到 CSS 默认 9.5px。布局稳后再补算一次。
     requestAnimationFrame(() => setTimeout(applyBoard, 120));

@@ -1143,6 +1143,10 @@ def apply_config(body):
             CONFIG["haptic"] = bool(body["haptic"])
         if "mic_auto" in body:
             CONFIG["mic_auto"] = bool(body["mic_auto"])
+        # v1.46：屏幕常亮开关。存这里是为了换手机/重装后仍保留；
+        # 真正的 flag 由 APK 原生层按这个值加/清 FLAG_KEEP_SCREEN_ON。
+        if "keep_screen" in body:
+            CONFIG["keep_screen"] = bool(body["keep_screen"])
         # v1.04：自动更新开关，默认关；打开后只自动下载，切换仍要确认
         if "auto_update" in body:
             CONFIG["auto_update"] = bool(body["auto_update"])
@@ -1715,6 +1719,8 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                  "default_folder": DEFAULT_FOLDER, "apps": APPS,
                  "haptic": CONFIG.get("haptic", True),
                  "mic_auto": CONFIG.get("mic_auto", True),
+                 # v1.46：屏幕常亮，默认开（不动老用户原行为）
+                 "keep_screen": CONFIG.get("keep_screen", True),
                  "auto_update": bool(CONFIG.get("auto_update", False)),
                  "diag_enabled": bool(CONFIG.get("diag_enabled", False)),
                  "usb_tether": CONFIG.get("usb_tether", "auto"),
@@ -1990,6 +1996,7 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                                           "apps": APPS,
                                           "haptic": CONFIG.get("haptic", True),
                                           "mic_auto": CONFIG.get("mic_auto", True),
+                                          "keep_screen": CONFIG.get("keep_screen", True),
                                           "usb_tether": CONFIG.get("usb_tether", "auto"),
                                           "lang": current_locale(),
                                           "theme": current_theme(),

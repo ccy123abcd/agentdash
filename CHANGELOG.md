@@ -1086,3 +1086,31 @@ LABOR `t_5b06f34b00e8`：Play Console 以目标 API 34 为由拦截 v1.43 发布
 
 - 双路现场已在上版通过卸载旧包消除，本版防护用 mock 验证，未在真机上重造双 App 并存场景。
 - 防护只作用于电脑端桥接，手机旧包不卸仍会连上来，但会被新连接立刻顶替、不再双路写声卡。
+
+## v1.45 → v1.46 · 2026-12-02
+
+用户反馈「App 要能常亮，现在过一段时间屏幕就暗」，要求做成设置项。
+
+### 改动
+
+- 设置页「手机端」新增 **屏幕常亮** 开关（默认开，不动老用户原行为）。
+  - `apk/src/.../MainActivity.java`：新增偏好键 `keep_screen_on` + Bridge 方法
+    `setKeepScreenOn(boolean)`；`onCreate` / `onResume` 改为按偏好调
+    `applyKeepScreenFlag()`（开=加 `FLAG_KEEP_SCREEN_ON`，关=清掉跟随系统熄屏）。
+  - `dashboard/index.html`：`#prefGrid` 加开关、`applyKeepScreen()` / `setKeepScreen()`；
+    前端 `wakeLock` 也遵守该开关（关掉后页面可见时不再无条件重新锁屏）。
+  - `dashboard/server.py`：`/api/config` 读写 `keep_screen`（默认 true），换手机/重装仍保留。
+  - `dashboard/i18n.py`：中英 `keep_screen_label`。
+- 新增 `tools/test_v146_keep_screen.py`：三端（Java / Web / Server）接线一致性 + i18n parity。
+
+### 验证
+
+- `test_v146_keep_screen.py` **17/17**；i18n parity 四项全空；`py_compile` 过。
+- 实测本机手机（v1.45）：App 真正在前台 35 秒（> 系统 30 秒超时）后仍 `Awake`、
+  窗口 `fl=KEEP_SCREEN_ON`，说明前台常亮本来有效；会暗的是退到后台/切走（v0.47 设计）。
+  本版把这件事交给用户自己选。
+
+### 未验证 / 边界
+
+- v1.46 APK/AAB 构建、装机与开关真机切换结果在构建后回填，未验前不写已验收。
+- 关闭开关后的「跟随系统熄屏」依赖系统 `screen_off_timeout`（本机 30 秒），不同 ROM 可能不同。

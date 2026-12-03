@@ -67,6 +67,7 @@
 | v1.43 | chore(release): v1.43 五单合一四件同号，补版本一致性闸门与合规说明 | 已提交 + tag；详见 CHANGELOG |
 | v1.44 | feat(play): targetSdk 36, versionCode 144 (v1.44), AAB-only release | 已提交 + tag；详见 CHANGELOG |
 | v1.45 | fix(mic): 单活跃连接防护，防双 APK 双路推流导致识别变差（v1.45） | 已提交 + tag；详见 CHANGELOG |
+| v1.46 | feat(settings): 屏幕常亮做成设置项，默认开可关（v1.46） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -174,6 +175,17 @@
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
+
+### v1.46 续开发注意（屏幕常亮做成设置项）
+
+- 设置页「手机端」新增**屏幕常亮**开关，默认开。`keep_screen` 存 `apps.json`，
+  APK 原生层另有 `keep_screen_on` 偏好；页面加载后 `applyKeepScreen()` 把两边对齐。
+- Java 侧不再写死 `addFlags`：`onCreate`/`onResume` 都走 `applyKeepScreenFlag()`，
+  关掉时 `clearFlags(FLAG_KEEP_SCREEN_ON)`，跟随系统自动熄屏。
+- 前端 `wakeLock` 也受开关控制（`visibilitychange` 里 `if (prefOn('keep_screen'))`）。
+- 实测结论：**App 在前台时原本就是常亮的**（35 秒不暗）；会暗的是退后台/切走，
+  这是 v0.47 的既定设计，不是 bug。别把 onPause 清 flag 当 bug 改回去。
+- 闸门 `tools/test_v146_keep_screen.py`（Java/Web/Server 三端接线 + i18n parity）。
 
 ### v1.45 续开发注意（单活跃连接，防双路推流）
 
