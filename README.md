@@ -69,6 +69,7 @@
 | v1.45 | fix(mic): 单活跃连接防护，防双 APK 双路推流导致识别变差（v1.45） | 已提交 + tag；详见 CHANGELOG |
 | v1.46 | feat(settings): 屏幕常亮做成设置项，默认开可关（v1.46） | 已提交 + tag；详见 CHANGELOG |
 | v1.47 | fix(keep-screen): 不再在 onStop 清常亮标志，堵住 resume 空档并加日志（v1.47） | 已提交 + tag；详见 CHANGELOG |
+| v1.48 | feat(play+installer): Play 版去掉应用内更新与安装权限；安装器升级自动停旧版不弹框 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 

@@ -13,6 +13,7 @@
   <项目根>\\apk\\dist\\
 """
 import glob
+import io
 import os
 import shutil
 import subprocess
@@ -97,6 +98,35 @@ def write_build_flags(play):
     return path
 
 
+def write_manifest(play):
+    """v1.48：按构建变体出清单 —— Play 版剔除应用内更新相关声明。
+
+    源码只有一份 AndroidManifest.xml，用成对标记圈出"只有网站 APK 才要"的块：
+        <!-- AGENTDASH:PLAY_STRIP_BEGIN --> ... <!-- AGENTDASH:PLAY_STRIP_END -->
+    Play 版编译时把标记内（含标记）整段删掉，另存一份到 build/ 下再交给 aapt2。
+    产物写在 build/ 里、按相对路径传给 aapt2，避免绝对路径被记进资源表
+    （v1.31 那条红线：aapt2 会记录资源源路径）。
+    """
+    src = os.path.join(APK_DIR, "AndroidManifest.xml")
+    with io.open(src, encoding="utf-8") as f:
+        text = f.read()
+    if not play:
+        return "AndroidManifest.xml"
+    begin, end = "<!-- AGENTDASH:PLAY_STRIP_BEGIN -->", "<!-- AGENTDASH:PLAY_STRIP_END -->"
+    while begin in text:
+        i = text.index(begin)
+        j = text.index(end, i) + len(end)
+        text = text[:i] + text[j:]
+    # 注释里提到权限名没关系（注释不进二进制），要保证的是**声明元素**被删干净
+    assert 'android:name="android.permission.REQUEST_INSTALL_PACKAGES"' not in text, \
+        "Play 清单里还留着 REQUEST_INSTALL_PACKAGES 声明"
+    out = os.path.join(BUILD, "manifest-play.xml")
+    with io.open(out, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    rel = os.path.relpath(out, APK_DIR)
+    return rel if not rel.startswith("..") else out
+
+
 def build_aab(proto_apk, dex, out_aab):
     """v1.30：手工组装 AAB 的 base 模块（本机没有 Gradle）。
 
@@ -151,6 +181,7 @@ def main():
 
     # 0. v1.30：按构建变体生成 BuildFlags.java —— 普通版/Play 版唯一的代码差异
     flags = write_build_flags(a.play)
+    manifest = write_manifest(a.play)
     print(f"\n>>> 构建变体  {'Play 版（UA 带 play/1，无站外付费入口）' if a.play else '普通版'}",
           flush=True)
 
@@ -166,7 +197,7 @@ def main():
     base_apk = os.path.join(BUILD, "base.apk")
     run([AAPT2, "link", "-o", base_apk,
          "-I", ANDROID_JAR,
-         "--manifest", "AndroidManifest.xml",
+         "--manifest", manifest,
          "--min-sdk-version", MIN_API,
          "--target-sdk-version", "36",
          "--auto-add-overlay",
@@ -179,7 +210,7 @@ def main():
         proto_apk = os.path.join(BUILD, "proto.apk")
         run([AAPT2, "link", "--proto-format", "-o", proto_apk,
              "-I", ANDROID_JAR,
-             "--manifest", "AndroidManifest.xml",
+             "--manifest", manifest,
              "--min-sdk-version", MIN_API,
              "--target-sdk-version", "36",
              "--auto-add-overlay",

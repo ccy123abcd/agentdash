@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.agentdash.app"
-    android:versionCode="147"
-    android:versionName="1.47">
+    android:versionCode="148"
+    android:versionName="1.48">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
 
@@ -24,8 +24,12 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- 屏幕熄灭时仍要持续采集麦克风，必须持有一个 PARTIAL_WAKE_LOCK -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- v1.10：APK 侧载自更新，拉起系统安装器需要 -->
+    <!-- v1.10：APK 侧载自更新，拉起系统安装器需要。
+         v1.48：只有网站 APK 需要；Play 版由 apk/build.py 按标记整段剔除
+         （Play 自己管更新，应用不许自己下包安装，Console 会拦这个权限）。 -->
+    <!-- AGENTDASH:PLAY_STRIP_BEGIN -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- AGENTDASH:PLAY_STRIP_END -->
     <!-- 按钮按下 / 音量档位的震动反馈：WebView 的 navigator.vibrate 需要宿主持有此权限 -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -58,12 +62,15 @@
             </intent-filter>
         </activity>
 
-        <!-- v1.10：只放行 cacheDir/agent-dash-update.apk，给系统安装器读更新包 -->
+        <!-- v1.10：只放行 cacheDir/agent-dash-update.apk，给系统安装器读更新包。
+             v1.48：与 REQUEST_INSTALL_PACKAGES 同属应用内更新，Play 版一并剔除。 -->
+        <!-- AGENTDASH:PLAY_STRIP_BEGIN -->
         <provider
             android:name=".AgentFileProvider"
             android:authorities="com.agentdash.app.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- AGENTDASH:PLAY_STRIP_END -->
 
         <receiver
             android:name=".BootReceiver"

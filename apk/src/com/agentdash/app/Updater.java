@@ -40,6 +40,10 @@ public final class Updater {
 
     /** 在 onResume 里调；后台线程执行，6 小时内最多查一次。 */
     public static void check(final Context c, final String baseUrl) {
+        // v1.48：Play 版由 Google Play 管更新，应用不许自己下包安装 ——
+        // 清单里已没有 REQUEST_INSTALL_PACKAGES，这条链路在 Play 版直接不启动，
+        // 连电脑端的 /api/apk/latest 都不问。网站 APK 仍照旧。
+        if (BuildFlags.PLAY) return;
         if (c == null || busy) return;
         SharedPreferences sp = c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         long last = sp.getLong(KEY_LAST_CHECK, 0L);

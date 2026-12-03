@@ -1210,3 +1210,44 @@ v1.44~v1.46 三次只出了手机端两件，PC 侧（Setup exe / PC zip）停�
   没有 `onStop` 抖动。
 - 采样期间每 15 秒连打三次 `dumpsys`，把手机压出 `under 428` / `drop 10`；
   停手后两者不再增长，帧率 51.7 fps、`kbps 755`、`sink_ok true`，属压测副作用不是回归。
+
+## v1.47 → v1.48 · 2026-12-03
+
+两件（LABOR 单 `t_cc77ae2801dc` Play 版拆分 / `t_e3004049f59c` 安装器自动停旧版）。
+
+### Play 版（AAB）与网站 APK 正式分开
+
+- **清单按变体生成**：`AndroidManifest.xml` 用成对标记
+  `<!-- AGENTDASH:PLAY_STRIP_BEGIN -->` / `PLAY_STRIP_END` 圈出「只有网站 APK 才要」的声明；
+  `apk/build.py --play` 编译时把标记内整段删掉，另存 `build/manifest-play.xml` 再交 aapt2
+  （**只一份源码**，不搞两份清单；产物写 `build/` 且用相对路径，避免 v1.31 那条
+  「aapt2 把绝对路径记进资源表」的红线）。
+- Play 版剔除：`REQUEST_INSTALL_PACKAGES` 权限 + `AgentFileProvider`（只为装更新包存在）。
+- `Updater.check()` 开头加 `if (BuildFlags.PLAY) return;` —— Play 版连
+  `/api/apk/latest` 都不问，更新完全交给 Google Play；网站 APK 行为不变。
+- 两件同版本号：`versionCode 148` / `versionName 1.48`，包名仍 `com.agentdash.app`。
+
+### 安装器升级不再弹「关闭应用程序」
+
+- 新增 `PrepareToInstall` → `StopOldAgentDash()`：写一个临时 `.ps1`，
+  用 CIM 按**可执行文件路径**过滤（必须以 `{app}\` 开头）停进程，**先停看门狗**
+  （否则它会把托盘重新拉起来、文件又锁上），再停其余，最后轮询确认清空。
+  判据是路径不是进程名：用户机器上别的 `pythonw.exe`、别的 `adb.exe`（调其它设备）一个不碰。
+- `[Setup]` 加 `CloseApplications=no` / `RestartApplications=no`：
+  Inno 的 Restart Manager 提示从配置上就出不来，不是「尽量不弹」。
+- `[Run]` 装完直接拉起新版托盘，`runasoriginaluser`（不能继承管理员令牌）；
+  旧行为「装完不启动」作废。
+- 停不下来时给一句人话提示（退出托盘再继续），不硬装。
+
+### 验证
+
+- 两版清单核对：网站 APK 有 `REQUEST_INSTALL_PACKAGES` + fileprovider；
+  Play APK/AAB 两者都没有；`bundletool dump manifest` 复核 AAB 一致。
+- Play AAB 的 `dex/classes.dex` 搜 `stripe/buy/checkout/payment` **零命中**。
+- 两包 `scan_private.py` 零命中。
+- 安装器两场景实测（旧版在跑 / 旧版没跑）见 LABOR 单 handoff。
+
+### 边界
+
+- 只动「应用内更新 + 权限」和「安装器进程处理」；不动功能、不动 UI、不改包名、不动电脑端主程序。
+- 卸载器仍是 Inno 默认行为（卸载时若托盘在跑仍会提示关程序），本版不在范围内。
