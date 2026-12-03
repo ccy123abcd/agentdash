@@ -1313,9 +1313,10 @@ public class MainActivity extends Activity {
         // APP 退到后台 / 锁屏 / 划掉：立刻停播、清队列、放开麦克风，不补播。
         ttsForeground = false;
         clearSpeech();
-        // v1.47：常亮的「清」从 onPause 挪到 onStop。onPause 也会因为权限弹窗 /
-        // 系统 sheet 盖上来触发，那时界面还看得见，清了就会在弹窗期间熄屏。
-        // 麦克风 PARTIAL_WAKE_LOCK 仍持有，推流不受影响（这是设计特性，别一起关掉）。
+        // v1.47：这里**不清**常亮标志。onPause 会因为权限弹窗 / 系统 sheet 盖上来触发，
+        // 那时界面还看得见，清了就会在弹窗期间熄屏。标志只在用户关设置开关时才清
+        // （applyKeepScreenFlag 的 else 分支）。麦克风 PARTIAL_WAKE_LOCK 仍持有，
+        // 推流不受影响（这是设计特性，别一起关掉）。
     }
 
     /** 返回键不退出，改成刷新页面；想退出按 Home 或最近任务划掉 */
