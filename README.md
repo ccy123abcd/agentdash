@@ -66,6 +66,7 @@
 | v1.42 | docs(compliance): VB-CABLE 静默捆绑必须显式署名来源/donationware/捐助入口 | 已提交 + tag；详见 CHANGELOG |
 | v1.43 | chore(release): v1.43 五单合一四件同号，补版本一致性闸门与合规说明 | 已提交 + tag；详见 CHANGELOG |
 | v1.44 | feat(play): targetSdk 36, versionCode 144 (v1.44), AAB-only release | 已提交 + tag；详见 CHANGELOG |
+| v1.45 | fix(mic): 单活跃连接防护，防双 APK 双路推流导致识别变差（v1.45） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -173,6 +174,17 @@
 - **v1.10 协议兼容**：老 APK 的 UA 没有 `proto/N` 段，服务端兼容放行；新 APK 报不上的版本会被 426 更新页拦住。
 - **v1.09 双端语义**：手机 WebView 只保留输码框（无购买入口），授权判断仍在电脑端；一个码两端通用靠"本地验签即激活 + 联网后台同步吊销"。
 - **真机验收权在用户**：本环境无法验证采样率降级出声、协议提示弹窗、APK 安装拉起，别在记录里冒充已测。
+
+### v1.45 续开发注意（单活跃连接，防双路推流）
+
+- 2026-12-02 事故：换包名后旧包 `com.zombieold.agentdash` 没卸，两个 App 各推一路到
+  8869，码率从 755 翻到 1505 kbps、丢帧一半、语音识别变差。用户卸载旧包后恢复。
+- **防护在电脑端桥接**：`mic_bridge.py` 的 `_CUR_SOCK` + 新连接顶替旧连接（shutdown+close），
+  被顶替的旧连接退出时不再关新连接的声卡（`if mine: _close_sink()`）。
+  这样即便用户手机两个包都在，VB-CABLE 也永远只有一个音频源。
+- 闸门 `tools/test_v145_single_conn.py`（mock，不碰真实端口/声卡）。
+- 手机旧包不卸仍会连上来，但会被立刻顶替；根治仍建议用户卸载旧包。
+- 改的是运行代码，按铁律 +0.01 到 v1.45，APK + AAB 成对发版。
 
 ### v1.44 续开发注意（Play 目标 API 36）
 

@@ -157,6 +157,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **README v1.43「staging 层级」**：ZIP 顶层目录自带 `AgentDash-v1.43/`，要解压到 `staged-v143/` 根；编译副本目录进 `.gitignore` | 解压进 `staged/AgentDash-v1.43/` 多嵌一层，ISCC 能编过但文件落到错误安装目录 |
 | 2026-12-02 | **四章「targetSdk 两处改」**：`apk/AndroidManifest.xml` 的 `uses-sdk` 和 `apk/build.py` 两处 `aapt2 link --target-sdk-version` 必须同步升，minSdk 与包名不动；`tools/test_v144_aab.py` 回读成品 AAB 为闸门 | LABOR Play Console 拦 v1.43（target 34 < 36）；只改 Manifest 会被 aapt2 link 参数覆盖回 34 |
 | 2026-12-02 | **三章「每版 APK + AAB 成对」**：普通版 APK 与 Play AAB 每次更新都必须同版本成对交付，缺一不可 | v1.44 只补了 AAB、漏普通 APK，用户 18:00 明确「以后 APK 和 PLAY 两个版本每次更新都要有」 |
+| 2026-12-02 | **四章「单活跃连接」**：`mic_bridge._CUR_SOCK` 记录当前连接，新连接顶替旧连接；被顶替者退出不得关新连接的 sink；`tools/test_v145_single_conn.py` 为闸门 | 换包名后旧包未卸，两个 App 双路推流到 8869 → 码率翻倍、丢帧一半、语音识别变差 |
 
 ## 三、产品版专属边界
 
@@ -290,6 +291,16 @@ versionName/versionCode 必须与同批普通版 APK 完全一致。
   再跑 `tools/test_v141_installer.py`；**没有校验过的安装包不许进 Setup**。
 - 静态闸门**不等于**干净 VM 实测：必须另做一次真机/VM 安装，确认 OBS `/S`、
   VB-CABLE helper 的窗口消息点击、UAC 路径和重启后虚拟设备都正常。
+
+### 5. 麦克风只许一个活跃连接（v1.45 起）
+
+- **VB-CABLE 永远只能有一个音频源**：`mic_bridge._CUR_SOCK` 记当前连接，新连接握手成功后
+  必须 `shutdown` + `close` 上一条；被顶替的旧连接退出时**不得** `_close_sink()`
+  （只在 `mine` 即自己仍是当前连接时才关），否则会把新连接正在用的声卡流关掉。
+- 起因：换包名后旧包未卸，手机两个 App 各推一路到 8869 → 码率 755→1505 kbps、
+  丢帧一半、语音识别变差（2026-12-02 用户实测）。卸载旧包是根治，桥接顶替是兜底。
+- 闸门 `tools/test_v145_single_conn.py` 用 mock 两条连接验证顶替与 sink 不被误关，
+  不碰真实端口和声卡。改 `mic_bridge.py` 连接管理必须跑它。
 
 ## 五、回滚（每个版本都要能退回去）
 

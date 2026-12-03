@@ -83,6 +83,9 @@ _STATE = {
 }
 _CONN_SEQ = 0
 _CUR_CONN = 0
+# v1.45：当前活跃连接 socket。新连接接管时要主动关掉上一条，否则两个 App
+# （换包名后旧包未卸）会各推一路到同一个 VB-CABLE，码率翻倍、丢帧一半、识别变差。
+_CUR_SOCK = None
 _RECENT = []                     # 最近 3 秒 (时间, 字节)，算码率
 _SAMPLE = []                     # 最近 SAMPLE_SECONDS 秒的 PCM 块
 _SAMPLE_BYTES = 0
@@ -685,7 +688,7 @@ def _note_arrival():
 
 
 def _serve_conn(conn, addr):
-    global _CONN_SEQ, _CUR_CONN, _SAMPLE_RATE, _SAMPLE_BYTES
+    global _CONN_SEQ, _CUR_CONN, _CUR_SOCK, _SAMPLE_RATE, _SAMPLE_BYTES
     global _last_arrival, _gap_cnt, _gap_max, _gap_hist, _under_cnt, _prime_gen
     global _dr_ratio, _dr_in, _dr_at, _dr_lsum, _dr_ln, _dr_pos, _dr_hist
     global _drop_cnt, _primed, _wbuf
@@ -718,11 +721,27 @@ def _serve_conn(conn, addr):
     with _LOCK:
         _CONN_SEQ += 1
         my_id = _CONN_SEQ
+        # v1.45：单活跃连接。旧包没卸时手机有两个 App 各推一路到 8869，
+        # 原来两条连接都往同一个 VB-CABLE 写 → 码率翻倍、丢帧一半 → 识别差。
+        # 新连接一旦握手成功就顶替旧连接：记下旧 socket，锁外关掉它，
+        # 让它那条 recv 立刻报错退出（进它自己的 finally，且那里有 my_id 保护，
+        # 不会误清新连接状态、也不会把新连接的声卡关掉）。
+        old_sock = _CUR_SOCK
+        _CUR_SOCK = conn
         _CUR_CONN = my_id
         _STATE.update({"on": True, "client": ip, "error": "", "since": time.time(),
                        "frames": 0, "level": 0.0, "kbps": 0.0})
         _RECENT.clear()
         _SAMPLE.clear()
+    if old_sock is not None and old_sock is not conn:
+        try:
+            old_sock.shutdown(socket.SHUT_RDWR)
+        except Exception:
+            pass
+        try:
+            old_sock.close()
+        except Exception:
+            pass
     _SAMPLE_BYTES = 0
     _last_arrival = 0.0
     _gap_cnt = 0
@@ -792,13 +811,20 @@ def _serve_conn(conn, addr):
             conn.close()
         except Exception:
             pass
+        mine = False
         with _LOCK:
             if _CUR_CONN == my_id:
+                mine = True
+                if _CUR_SOCK is conn:
+                    _CUR_SOCK = None
                 _STATE["on"] = False
                 _STATE["level"] = 0.0
                 _STATE["kbps"] = 0.0
                 _RECENT.clear()
-        _close_sink()
+        # v1.45：只有当前连接退出才关声卡。被顶替的旧连接退出时若也关，
+        # 会把新连接正在用的 VB-CABLE 流一起关掉（原来的无条件 _close_sink 是隐患）。
+        if mine:
+            _close_sink()
         _write_status()
 
 
