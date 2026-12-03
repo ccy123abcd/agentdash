@@ -1203,5 +1203,10 @@ v1.44~v1.46 三次只出了手机端两件，PC 侧（Setup exe / PC zip）停�
 
 - **锁屏状态下的常亮无法实现**：手机锁屏后 Activity 必被系统 stop，
   系统不会让后台 App 持屏。若在锁屏状态下期待常亮，属系统限制，本 App 改不了。
-- 本机测试期间手机处于锁屏（无 PIN 无法解锁），因此「解锁 + 前台长时间不动」的
-  完整回归只在 19:29~19:41 那段做过（12 分钟），本版改动后未再跑满一轮。
+- 解锁 + 前台长时间回归**已补做**（2026-12-02 19:52~19:58，v1.47 装机后）：
+  解锁后启动 App，`mResumedActivity` 一直是 MainActivity，连续 **5 分 8 秒**
+  （20 次采样 × 15 秒）`mWakefulness=Awake`、`mScreenState=ON`，系统超时只有 30 秒，
+  **一次没掉**；`AgentDashKeep` 日志里只有 `onResume` 与 `settings=true`，
+  没有 `onStop` 抖动。
+- 采样期间每 15 秒连打三次 `dumpsys`，把手机压出 `under 428` / `drop 10`；
+  停手后两者不再增长，帧率 51.7 fps、`kbps 755`、`sink_ok true`，属压测副作用不是回归。
