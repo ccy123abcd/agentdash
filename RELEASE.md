@@ -150,6 +150,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-11-30 | **〇·二章 行为规范**（恢复运行态 / 只增量 / 只复制 / 不虚报 / 隐私必上报） | 用完用户手机没恢复 DASH；隐私问题没主动告诉 Morty |
 | 2026-11-30 | **五章 回滚**（增量纪律 / 源码 / 二进制 / 对外） | 用户要求「版本管理可以回滚」 |
 | 2026-12-03 | **四章 §1 差异两处**（应用内更新按变体剔除，清单标记 + 唯一源文件） | Play Console 以 `REQUEST_INSTALL_PACKAGES` 拦 v1.44 |
+| 2026-12-03 | **四章 §8 连手机一条命令**（adb 固定路径 / IP 从 mic status 取 / 端口别硬试 5555） | 用户：「ADB 为什么不一次修好？好几次都出问题了」 |
 | 2026-12-03 | **〇·二 §3 桌面只放最新版**（旧版交付夹/素材夹送回收站，用 `tools/recycle.py`） | 用户：「以后桌面只放最新版，老版本放回收站」 |
 | 2026-12-03 | **四章 §7 安装器停旧版**（`CloseApplications=no` + 路径判据 + 先停看门狗 + Pascal 注释坑 + 测试作业清理坑） | 升级时弹「请关闭 adb / Python」，用户不敢点 |
 | 2026-11-30 | **二章第 6 步 回写规范**（本条） | 用户要求「规范和规矩也要慢慢更新」 |
@@ -361,6 +362,30 @@ versionName/versionCode 必须与同批普通版 APK 完全一致。
 - 测安装器时别去杀用户的看门狗：仓库自带升级钩子 ——
   `watchdog.once()` 看到 `<安装目录的父目录>/.agentdash-updating` 就整轮跳过，
   建这个标记即可让看门狗暂停，测完删掉它就会自动把开发实例拉回来。
+
+### 8. 连手机只跑一条命令（v1.48 起）
+
+用户 2026-12-03 原话：「ADB 为什么不一次修好？好几次都出问题了」。
+根因不是 adb 坏了，是每次都在重复猜三件事。全部固化进 `tools/adb_dev.py`：
+
+```
+runtime/python/python.exe tools/adb_dev.py                       # 自检 + 自动接入
+runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdash.app | grep versionName"
+```
+
+- **adb 路径只有一处**：仓库根 `platform-tools/adb.exe`。
+  **不要去 `E:/AndroidDev` 找**（那是 sdk/jdk/bundletool，没有 platform-tools），
+  `runtime/` 下也没有；`dist/`、`installer/staged*/` 里那些是给安装包用的副本，别调。
+- **手机 IP 不用问用户**：8865 的 `/api/mic/status` 里 `client` 就是手机地址
+  （麦克风常开，所以基本总能拿到）。脚本自己取。
+- **端口别再硬试 5555**：那是老式 `adb tcpip 5555` 的默认值。Android 11+ 的
+  「无线调试」是**随机端口**，必须 `adb pair <ip>:<配对端口>` 配对后才出现在
+  `adb mdns services` 里（`_adb-tls-connect._tcp`）。脚本先扫 mdns、再试 5555 兜底。
+- **USB 优先**：插线最快。`unauthorized` 状态说明手机上的「允许 USB 调试」没点。
+- `adb shell` 传路径必须 `MSYS_NO_PATHCONV=1`，否则 Git Bash 把 `/sdcard/x` 改写成 `C:/...`。
+- Pixel 唤醒用 `input keyevent 26`（`KEYCODE_WAKEUP` 叫不醒），解锁 PIN 存在
+  `~/.workbuddy-ai/memory/device-pin.md`（**不进仓库**）。
+- 脚本退出码：0 = 有设备；1 = 没有（已打印人要做的那一步）。
 
 ## 五、回滚（每个版本都要能退回去）
 

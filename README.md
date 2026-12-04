@@ -277,6 +277,10 @@
 - **测「装完自动起托盘」必须在同一条命令里装+验**：WorkBuddy 工具命令结束时会清理它拉起的
   进程树，安装器 `[Run]` 起的托盘会被连带杀掉，看着像功能失效（v1.48 实测踩过两次）。
   测安装器期间要暂停开发实例的看门狗，用仓库自带钩子：建 `<安装目录父目录>/.agentdash-updating`。
+- **连手机别再现找现猜**：`runtime/python/python.exe tools/adb_dev.py` 一条命令做完全部
+  （固定 adb 路径 `platform-tools/adb.exe`、手机 IP 从 `/api/mic/status` 的 `client` 取、
+  端口先扫 mdns 再试 5555）。加 `--shell "..."` 可顺手执行一条 shell 命令。
+  **Android 11+ 无线调试是随机端口**，必须 `adb pair` 配对，别再硬试 5555。
 - 现行安装器闸门：`tools/test_v141_installer.py` + `tools/test_v142_attribution.py`；
   四件同号核对用 `tools/test_four_artifacts.py`（这次没改它，仍按 VERSION 推导）。
 
