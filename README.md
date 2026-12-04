@@ -277,6 +277,9 @@
 - **测「装完自动起托盘」必须在同一条命令里装+验**：WorkBuddy 工具命令结束时会清理它拉起的
   进程树，安装器 `[Run]` 起的托盘会被连带杀掉，看着像功能失效（v1.48 实测踩过两次）。
   测安装器期间要暂停开发实例的看门狗，用仓库自带钩子：建 `<安装目录父目录>/.agentdash-updating`。
+- **命令行 adb 必须带 `-P 15037`**：`dashboard/adb_port.py` 把 server 端口改成了 15037
+  （5037 在 Windows 保留段里），项目内部 subprocess 继承、命令行不继承 —— 裸敲
+  `adb devices` 会连到空的 5037 永远返回空，看着像「手机没插」。
 - **连手机别再现找现猜**：`runtime/python/python.exe tools/adb_dev.py` 一条命令做完全部
   （固定 adb 路径 `platform-tools/adb.exe`、手机 IP 从 `/api/mic/status` 的 `client` 取、
   端口先扫 mdns 再试 5555）。加 `--shell "..."` 可顺手执行一条 shell 命令。

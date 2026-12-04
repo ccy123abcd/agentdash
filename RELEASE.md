@@ -373,9 +373,21 @@ runtime/python/python.exe tools/adb_dev.py                       # 自检 + 自�
 runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdash.app | grep versionName"
 ```
 
+- **端口是 15037，不是 5037**（最容易栽的一条，2026-12-03 栽了整整一轮）：
+  `dashboard/adb_port.py` 把 `ANDROID_ADB_SERVER_PORT` 设成 **15037**，因为 5037 落在
+  Windows 保留端口段里（Hyper-V/WinNAT），起 server 会失败。托盘 / `mic_bridge` /
+  `autoinstall` / `wake` 全都继承这个值 —— **只有从命令行手敲 `adb` 时不会继承**。
+  所以手敲 `adb devices` 会连到一个空的 5037 server，永远返回空列表，
+  **看起来像「手机没插」，实际设备好好的**。命令行一律：
+  `adb -P 15037 devices`（或先 `set ANDROID_ADB_SERVER_PORT=15037`）。
+  `tools/adb_dev.py` 已自动从 `adb_port.py` 读端口，别再手敲裸 adb。
 - **adb 路径只有一处**：仓库根 `platform-tools/adb.exe`。
   **不要去 `E:/AndroidDev` 找**（那是 sdk/jdk/bundletool，没有 platform-tools），
   `runtime/` 下也没有；`dist/`、`installer/staged*/` 里那些是给安装包用的副本，别调。
+- **判断「手机在不在」别只看 `adb devices`**：设备没被当前端口的 server 认领时也是空。
+  先在 Windows 侧看 PnP：`Get-PnpDevice -PresentOnly | ? { $_.InstanceId -match 'VID_18D1' }`
+  —— 有 `AndroidUsbDeviceClass / Android Composite ADB Interface` 且 Status=OK，
+  就说明线和驱动都没问题，问题在端口/授权。
 - **手机 IP 不用问用户**：8865 的 `/api/mic/status` 里 `client` 就是手机地址
   （麦克风常开，所以基本总能拿到）。脚本自己取。
 - **端口别再硬试 5555**：那是老式 `adb tcpip 5555` 的默认值。Android 11+ 的

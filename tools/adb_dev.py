@@ -41,6 +41,32 @@ ADB_CANDIDATES = [
     os.path.join(ROOT, "platform-tools", "adb"),
 ]
 
+
+def adb_server_port():
+    """本项目的 adb server 端口 —— 这一条是最容易栽的坑。
+
+    `dashboard/adb_port.py` 把 `ANDROID_ADB_SERVER_PORT` 设成 **15037**，
+    原因是 5037 落在 Windows 的保留端口段里（Hyper-V/WinNAT），起 server 会失败。
+    整个项目（托盘 / mic_bridge / autoinstall / wake）都用 15037，
+    所以命令行**必须**跟着用 15037 —— 用默认 5037 会连到一个空的 server，
+    `adb devices` 永远是空列表，看起来像「手机没插」。
+
+    值从 adb_port.py 读，不在这里写第二份常量（写死两份迟早对不上）。
+    """
+    env = os.environ.get("ANDROID_ADB_SERVER_PORT")
+    if env and env.strip().isdigit():
+        return env.strip()
+    p = os.path.join(ROOT, "dashboard", "adb_port.py")
+    if os.path.isfile(p):
+        try:
+            m = re.search(r'^PORT\s*=\s*["\'](\d+)["\']',
+                          open(p, encoding="utf-8").read(), re.M)
+            if m:
+                return m.group(1)
+        except Exception:  # noqa: BLE001
+            pass
+    return "5037"
+
 API = "http://127.0.0.1:8865/api/"
 
 
@@ -70,9 +96,9 @@ def run(adb, *args, timeout=30):
         return 1, str(e)
 
 
-def devices(adb):
-    """返回 [(serial, state)]，已过滤空行。"""
-    rc, txt = run(adb, "devices")
+def devices(adb, port):
+    """返回 [(serial, state)]，已过滤空行。端口必须显式传（见 adb_server_port）。"""
+    rc, txt = run(adb, "-P", str(port), "devices")
     rows = []
     for line in txt.splitlines()[1:]:
         line = line.strip()
@@ -106,9 +132,9 @@ def phone_ip_from_dashboard():
     return ip, "从 /api/mic/status 拿到 %s" % ip
 
 
-def mdns_candidates(adb):
+def mdns_candidates(adb, port):
     """扫无线调试服务。开了「无线调试」的手机在这里会出现 _adb-tls-connect。"""
-    rc, txt = run(adb, "mdns", "services", timeout=20)
+    rc, txt = run(adb, "-P", str(port), "mdns", "services", timeout=20)
     found = []
     for line in txt.splitlines():
         m = re.search(r"(_adb-tls-connect\._tcp)\s+(\S+)", line)
@@ -131,12 +157,15 @@ def main():
         out("[X] 找不到 adb。期望在 %s" % ADB_CANDIDATES[0])
         out("    仓库根 platform-tools/ 是不是被删了？git checkout -- platform-tools")
         return 1
+    port = adb_server_port()
+    os.environ["ANDROID_ADB_SERVER_PORT"] = port   # 子进程（含 adb server）继承
     out("[1] adb: %s" % adb)
+    out("[2] server 端口: %s（取自 dashboard/adb_port.py，5037 在 Windows 保留段里用不了）" % port)
 
     # ---- USB / 已连接 ----
-    rows = devices(adb)
+    rows = devices(adb, port)
     ready = [s for s, st in rows if st == "device"]
-    out("[2] adb devices: %s" % (", ".join("%s(%s)" % r for r in rows) if rows else "空"))
+    out("[3] adb devices: %s" % (", ".join("%s(%s)" % r for r in rows) if rows else "空"))
     if ready:
         out("[OK] 设备可用: %s" % ready[0])
         _maybe_shell(adb, ready[0])
@@ -149,20 +178,19 @@ def main():
         return 1
 
     # ---- 无线兜底：先 mdns，再已知 IP ----
-    cands = mdns_candidates(adb)
-    out("[3] mdns 无线调试服务: %s" % (", ".join(cands) if cands else "无"))
+    cands = mdns_candidates(adb, port)
+    out("[4] mdns 无线调试服务: %s" % (", ".join(cands) if cands else "无"))
 
     ip, why = phone_ip_from_dashboard()
-    out("[4] 手机 IP: %s" % (why if not ip else why))
+    out("[5] 手机 IP: %s" % (why if not ip else why))
 
     targets = list(cands)
     if ip:
         targets.append("%s:5555" % ip)  # 老式 adb tcpip，失败无妨
     for t in targets:
-        rc, txt = run(adb, "connect", t, timeout=20)
+        rc, txt = run(adb, "-P", str(port), "connect", t, timeout=20)
         if "connected" in txt.lower() and "cannot" not in txt.lower():
-            rc2, txt2 = run(adb, "devices")
-            if any(st == "device" for _, st in devices(adb)):
+            if any(st == "device" for _, st in devices(adb, port)):
                 out("[OK] 无线接入成功: %s" % t)
                 return 0
         out("    %s → %s" % (t, txt.splitlines()[0] if txt else "无输出"))
@@ -185,7 +213,8 @@ def _maybe_shell(adb, serial):
     if len(sys.argv) >= 3 and sys.argv[1] == "--shell":
         cmd = sys.argv[2]
         env = dict(os.environ, MSYS_NO_PATHCONV="1")
-        p = subprocess.run([adb, "-s", serial, "shell", cmd],
+        p = subprocess.run([adb, "-P", os.environ.get("ANDROID_ADB_SERVER_PORT", "5037"),
+                            "-s", serial, "shell", cmd],
                            capture_output=True, env=env, timeout=120)
         sys.stdout.write((p.stdout or b"").decode("utf-8", "replace"))
         sys.stdout.write((p.stderr or b"").decode("utf-8", "replace"))
