@@ -69,12 +69,18 @@
   },
   "not_verified": [
     "没有在真机上点一遍 GUI 向导（EULA 页需人工点 I accept）；用的是 /SILENT 同代码路径。",
-    "卸载时若托盘在跑，Inno 默认仍会提示关闭程序 —— 本版不在范围内。"
+    "卸载时若托盘在跑，Inno 默认仍会提示关闭程序 —— 本版不在范围内。",
+    "APK 装机未走 adb 读 versionName（见 apk_runtime：由用户实机确认，非命令行验证）。"
   ],
   "gates": {
     "four_artifacts": "tools/test_four_artifacts.py --artifacts → 21 passed, 0 failed（四件同号 + zip 内 APK 与 dist 一致 + exe ProductVersion=1.48）",
     "installer_static": "tools/test_v141_installer.py 19/19；tools/test_v142_attribution.py 12/12",
     "keep_screen": "tools/test_v147_keep_screen.py 18/18（本版未动 Java 常亮逻辑）"
   },
-  "delivery_folder": "D://Desktop//AgentDash-v1.48-交付（四件 + SHA256SUMS.txt）"
+  "delivery_folder": "D://Desktop//AgentDash-v1.48-交付（四件 + SHA256SUMS.txt）",
+  "apk_runtime": {
+    "status": "用户实机确认可用",
+    "detail": "用户 2026-12-03 在手机上看到版本显示 1.48 并正常使用；未通过 adb 读取 versionName（当次 USB 未连、无线调试未开，adb devices 为空）。电脑端 /api/apk/latest 当时报 148，应用内更新下载源即 1.48 包。",
+    "verified_by": "user"
+  }
 }
