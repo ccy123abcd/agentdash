@@ -31,6 +31,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 项目根
 DASH = os.path.join(ROOT, "dashboard")
 PYW = os.path.join(ROOT, "runtime", "python", "pythonw.exe")
 SERVER = os.path.join(DASH, "server.py")
+TRAY = os.path.join(DASH, "tray_v2.py")
 ADB = os.path.join(ROOT, "platform-tools", "adb.exe")
 PORT = 8865
 PING_URL = "http://127.0.0.1:%d/api/ping" % PORT
@@ -83,6 +84,72 @@ def find_server_pids():
         except Exception:
             pass
     return pids
+
+
+def find_tray_pids():
+    """v1.49：找本项目的 tray_v2.py 进程。判据跟 find_server_pids 一样严格：
+    命令行必须同时含 `tray_v2.py` 和**本项目目录**，别的 pythonw 一个不算。"""
+    pids = []
+    try:
+        import psutil
+    except Exception:
+        return pids
+    here = os.path.normcase(os.path.dirname(os.path.abspath(TRAY)))
+    for p in psutil.process_iter(["pid", "cmdline", "name"]):
+        try:
+            cl = " ".join(p.info.get("cmdline") or [])
+            name = (p.info.get("name") or "").lower()
+            if ("tray_v2.py" not in cl) or ("python" not in name):
+                continue
+            if here not in os.path.normcase(cl):
+                continue
+            pids.append(p.info["pid"])
+        except Exception:
+            pass
+    return pids
+
+
+_TRAY_COOLDOWN = 30          # 秒：拉起失败时别每 15 秒重试，避免日志刷屏
+_last_tray_try = 0.0
+
+
+def ensure_tray():
+    """v1.49：托盘消失时拉起来。它只管托盘自身，不碰 server（服务健康由 once 管）。
+
+    为什么需要：托盘是唯一没人监护的进程 —— 看门狗只拉 server/mic/zoomcam，
+    用户点「退出」、进程被作业对象回收、崩溃时托盘就没了，而 HKCU Run 只在登录时生效。
+    为什么用 BREAKAWAY：看门狗自己可能是从 WorkBuddy 对话里起的（作业对象），
+    普通 Popen 起来的托盘会跟着被回收 —— 必须脱离父作业对象（同 launch_server）。
+    """
+    global _last_tray_try
+    if find_tray_pids():
+        return "alive"
+    now = time.time()
+    if now - _last_tray_try < _TRAY_COOLDOWN:
+        return "cooldown"
+    _last_tray_try = now
+    spawn_log = os.path.join(LOG_DIR, "watchdog-tray-spawn.log")
+    attempts = [
+        0x01000000 | 0x00000008 | 0x00000200,   # BREAKAWAY | DETACHED | NEW_GROUP
+        0x00000008 | 0x00000200,                # DETACHED | NEW_GROUP
+        0,
+    ]
+    for flags in attempts:
+        try:
+            f = open(spawn_log, "ab", buffering=1)
+            f.write(("\n--- tray spawn %s flags=0x%x ---\n"
+                     % (time.strftime("%Y-%m-%d %H:%M:%S"), flags)).encode("utf-8"))
+            subprocess.Popen([PYW, TRAY], cwd=ROOT,
+                             stdout=f, stderr=subprocess.STDOUT,
+                             creationflags=flags)
+            log.info("launched tray_v2.py (cwd=%s, flags=0x%x)", ROOT, flags)
+            time.sleep(2)
+            return "relaunched" if find_tray_pids() else "launch-no-process"
+        except Exception as e:
+            log.warning("tray launch flags=0x%x failed: %r", flags, e)
+            continue
+    log.error("tray launch failed on all attempts")
+    return "failed"
 
 
 def is_split():
@@ -341,6 +408,9 @@ def once():
         log.info("upgrade in progress -> watchdog paused")
         return "updating"
     ensure_usb_tether()          # 每次巡检按 apps.json 的 usb_tether 三态决定是否开 USB 共享
+    tray_state = ensure_tray()   # v1.49：托盘是唯一没人监护的进程，先补上
+    if tray_state not in ("alive", "cooldown"):
+        log.info("tray state: %s", tray_state)
     split = is_split()           # v0.47：多个 server.py 并存 = 分裂态，必须清理
     if not split and is_healthy():
         log.debug("server healthy, nothing to do")
