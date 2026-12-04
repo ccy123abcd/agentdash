@@ -260,6 +260,16 @@
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
 
+### v1.49 续开发注意（看门狗现在管托盘）
+
+- `dashboard/watchdog.py` 的 `ensure_tray()` 每 15s 检查托盘，没了就拉。
+  **判据按路径**（`tray_v2.py` + 本项目 `dashboard/` 目录），别改成进程名裸匹配。
+- 拉起必须 BREAKAWAY 三档降级（`0x1000208 → 0x208 → 0`）——从对话里起的看门狗
+  拉出的普通托盘会被作业对象连带回收（v1.49 实测踩过），别图省事删掉 flags。
+- 改看门狗要同时跑 `tools/test_v149_tray_watchdog.py`（21/21）和
+  `watchdog.py --once` 真机实测（杀托盘 → 8s 内自动回来）。
+- 托盘「退出」菜单会连带停服务，看门狗会把两者都拉回——这是常驻设计，不是 bug。
+
 ### v1.48 续开发注意（Play 版彻底无自更新；安装器自己停旧版）
 
 - **Play 版不许有应用内更新**：清单里 `REQUEST_INSTALL_PACKAGES` 与 `AgentFileProvider`
