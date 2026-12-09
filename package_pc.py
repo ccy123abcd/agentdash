@@ -813,6 +813,9 @@ IGNORE_PATTERNS = (
     "*.key", "*.pem", "*.bak", "*_code.txt",
     # v1.09：兑换码明文清单只用于生成签名哈希清单，绝不进分发包。
     "voucher_payload.json", "voucher_codes.txt",
+    # v1.53：portcfg 记的实际监听端口。是本机运行态（可能是 18865），
+    # 全新安装不该带着别人的端口走；服务起来会自己写。
+    ".port",
 )
 IGNORE = shutil.ignore_patterns(*IGNORE_PATTERNS)
 
@@ -987,6 +990,20 @@ def main():
                  os.path.join(OUT, "启动托盘.bat"))
     shutil.copy2(os.path.join(ROOT, "install-watchdog-task.bat"),
                  os.path.join(OUT, "install-watchdog-task.bat"))
+
+    # v1.53：运行时代码确实会用到 tools/ 里的两个文件 ——
+    #   tools/audio_route.py      tray「重设麦克风默认设备」+ mic_bridge 的 VB-Cable 默认播放设备保护
+    #   tools/fix_port_reserve.bat tray「修复端口被系统占用」（8865 被系统保留段吞掉时）
+    # 但 tools/ 从来不在 copy_dir 清单里，所以这两个功能在**分发包里一直是静默失效**的
+    # （都是 try/except 兜着，不报错，只是点了没反应）。这里按白名单只挑这两个，
+    # **绝不整目录复制** —— tools/ 里还有 sign_license.py 私钥签发工具，一个字节都不能发。
+    for _rel in ("audio_route.py", "fix_port_reserve.bat"):
+        _src = os.path.join(ROOT, "tools", _rel)
+        if not os.path.isfile(_src):
+            raise SystemExit("打包缺运行时工具: tools/" + _rel)
+        os.makedirs(os.path.join(OUT, "tools"), exist_ok=True)
+        shutil.copy2(_src, os.path.join(OUT, "tools", _rel))
+        print("  + tools/" + _rel)
 
     # 干净配置（不带自用版 token 以外的任何私人数据）
     with open(os.path.join(OUT, "dashboard", "apps.json"), "w", encoding="utf-8") as f:

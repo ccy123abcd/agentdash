@@ -1310,3 +1310,7 @@ v1.50 只做到「识别 + 别空转」，**没有出路**——用户仍然连�
 ## v1.52 → v1.53 · 2026-12-08
 
 - chore(pkg): 剔掉误装进随包 runtime 的 opencv，包体 91MB→45MB；打包加开发依赖硬闸门
+
+## v1.53 → v1.54 · 2026-12-08
+
+- fix(pkg): 分发包补 tools/audio_route.py 与 fix_port_reserve.bat（这两个功能一直静默失效）；.port 不再进包
