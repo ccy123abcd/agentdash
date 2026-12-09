@@ -171,6 +171,10 @@
 
 ### 续开发必须先读
 
+0. **唯一入口：仓库根目录 `开发必读.md`** —— 必读顺序、检查表、文档职责、老坑速查都在那里。
+   任何新功能 / 修复 / 接单都先读它；下面 1~5 是它展开后的专项索引。
+   🚨 工作区那份 `AGENTDASH-智能体协作规范.md` 和会话注入的 `workbench.md` 曾停在 v1.04 / v0.02，
+   **已标注过时，不要按里面的版本号干活**。
 1. **开会话先看 LABOR**：`python ~/.workbuddy-ai/tools/labor.py tasks`。铁律在用户级 `MEMORY.md`，手册 `~/.workbuddy-ai/workbench.md`。
 2. **动手机端前**：读 `README.md` 的常亮/唤醒锁约定、`apk/src/com/agentdash/app/MainActivity.java` 头注释。常亮 + 前台服务 + WakeLock 是设计特性，不是耗电 bug。
 3. **动授权/兑换前**：`dashboard/license_core.py`、`dashboard/voucher_core.py`、`tools/voucher_tool.py`。红线：私钥永不进包/仓库/附件；包内只有码哈希清单 + 公钥。
