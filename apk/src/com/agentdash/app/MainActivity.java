@@ -107,6 +107,9 @@ public class MainActivity extends Activity {
     private boolean retrying = false;
     private boolean discovering = false;
     private boolean offlineShown = false;
+    // v1.56：电脑离线时主动放掉常亮，让手机按系统 30 秒自动熄屏省电。
+    // 只影响屏幕：MicService/CamService 的前台服务与 PARTIAL_WAKE_LOCK 是设计特性，不动。
+    private volatile boolean pcOffline = false;
     private boolean preferring = false;
     // v0.26：首屏加载超时兜底。开机后 USB 网络共享还没起来时，
     // WebView 会一直停在纯黑空白、不回调 onReceivedError，得自己计时给提示页。
@@ -193,6 +196,11 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 retrying = false;
                 if (url != null && url.startsWith("http")) {
+                    // v1.56：页面真的加载成功 = 电脑在线，恢复屏幕常亮（若设置开着）
+                    if (pcOffline) {
+                        pcOffline = false;
+                        applyKeepScreenFlag("pc-online");
+                    }
                     pageLoaded = true;      // v0.26：取消首屏超时，别再弹提示页
                     if (loadTimeout != null) handler.removeCallbacks(loadTimeout);
                     offlineShown = false;   // 真的连上了，下次失败可以再显示提示页
@@ -535,7 +543,9 @@ public class MainActivity extends Activity {
     /** v1.46：按偏好加/清常亮标志。onStart / onResume / 设置页切换都走这里。
      *  v1.47：加 reason 参数并打日志——用户反复报「过一会儿还是暗」，得能查出是谁清的。 */
     private void applyKeepScreenFlag(String reason) {
-        boolean on = keepScreenOnEnabled();
+        // v1.56：电脑不在线时，即便设置里「屏幕常亮」是开的也不持屏。
+        // 电脑回来后 onPageFinished 会把 pcOffline 清掉并恢复常亮。
+        boolean on = keepScreenOnEnabled() && !pcOffline;
         if (on) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
@@ -1017,6 +1027,18 @@ public class MainActivity extends Activity {
     /** 提示页。第一次连不上就显示，之后每 2 秒静默重试，不反复重绘。
      *  v0.27：分两种 —— 从没连上过说明「还差电脑端」，别再误导用户去查网络。 */
     private void showOffline() {
+        // v1.56：电脑关机 / 休眠 / 关掉看板 -> 立即放弃常亮，30 秒后自动熄屏。
+        // 位置必须在 offlineShown 早退之前，否则第二次进离线就不会再处理。
+        if (!pcOffline) {
+            pcOffline = true;
+            applyKeepScreenFlag("pc-offline");
+            // WebView 换页时页面侧 wakeLock 会自动失效，这里显式再放一次兜底。
+            try {
+                if (web != null) web.evaluateJavascript(
+                        "if(window.releaseAwake)window.releaseAwake()", null);
+            } catch (Throwable ignored) {
+            }
+        }
         if (offlineShown || web == null) return;
         offlineShown = true;
         boolean ever = getSharedPreferences(PREF, MODE_PRIVATE)
