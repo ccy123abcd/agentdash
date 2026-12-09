@@ -1420,3 +1420,17 @@ MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）�
 ## v1.57 → v1.58 · 2026-12-08
 
 - fix(apk): showOffline 不再抢常亮状态，探活唯一决定（v1.58）
+
+**v1.57 真机验证结果（这次是真证据）**：停掉电脑端服务（含托盘/看门狗）后，
+5 秒内窗口 `KEEP_SCREEN_ON` 消失、`pc-probe-offline` 落日志；30 秒时
+`mScreenState=OFF`，50 秒仍 OFF。按项目规定的 BREAKAWAY 方式恢复服务后，
+`pc-probe-online` 回来、常亮恢复、`/api/ping` 200。
+
+**但发现重连抖动**：恢复期间 `showOffline()`（v1.56 留下的辅助触发）和探活
+互抢状态，日志出现 `pc-offline → pc-probe-online → pc-offline → pc-probe-online`
+来回翻，屏幕会跟着闪。
+
+- **v1.58 只删不改**：`showOffline()` 不再碰 `pcOffline` / 常亮标志，
+  屏幕常亮**只由 `pcProbeTick` 一个地方决定**。离线页照常显示，不再参与状态机。
+- 静态闸门 `tools/test_v158_standby.py` 16/16（新增「showOffline 不再改常亮」）。
+- 端口跟随、5s×3 次探活、30 秒熄屏等行为与 v1.57 一致。

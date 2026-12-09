@@ -273,6 +273,14 @@
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
 
+### v1.58 续开发注意（一个状态只能有一个主人）
+
+- **v1.57 实测通过**：停掉电脑服务后 5 秒撤常亮、30 秒熄屏；恢复服务后常亮回来。
+  但重连瞬间 `showOffline()` 和探活互抢，日志来回翻、屏幕闪。
+- **规矩**：`pcOffline` 只允许 `onPcProbe()` 写。`showOffline()` 只负责显示提示页，
+  **不得再改常亮标志**。一个 UI 状态有多个写入方，迟早抖动。
+- 静态闸门 `tools/test_v158_standby.py`（16 项，含「showOffline 不再改常亮」）。
+
 ### v1.57 续开发注意（屏幕常亮的恢复只由原生探活决定）
 
 - **v1.56 的做法是错的**：把恢复挂在 `onPageFinished()`、撤除挂在 `showOffline()`。

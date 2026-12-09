@@ -160,6 +160,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-03 | **〇·二 §4 工具否定结果≠事实**（两条独立证据 / 措辞「我这边没看到」） | 用空 adb 列表断言「手机没插」，被用户点名「犯了很多次」 |
 | 2026-12-08 | **四章 §10 端口被系统保留的识别与治本**：8865 绑不上先查 `excludedportrange` + `bind` 是否 10013，别只凭 netstat 判「服务没起」就狂重启；治本双击 `tools/fix_port_reserve.bat`（自动提权 + 重启 winnat，免重启电脑）；不动代码端口；watchdog 的 `port_reserved()` 只走异常路径 | 系统重启后 Hyper-V 保留段 8806-9405 吞掉 AgentDash 四端口，看门狗每 15s kill/launch 空转；用户「连不上」，且强调「改太多反而不稳定」 |
 | 2026-12-08 | **〇·二 §4 补充「别把沙箱限制说成用户环境问题」**：Agent 自身进程无管理员权限 ≠ 用户本机无权限；断言用户环境前先分清「我这边的限制」和「对方的配置」；修端口这类系统级操作，先读 README 里同类历史（adb 5037→15037 就是先例）再定方案 | 我把「沙箱进程没提权」说成「你本机没管理员权限」，被用户当场纠正「我本机就是管理员，你先查看项目 README」；同时我臆断「重启会重算保留段」，与 README 记录的「重启也无效」矛盾 |
+| 2026-12-08 | **四章 §15 补充「一个状态一个写入方」**：`pcOffline` 只由 `onPcProbe()` 写，`showOffline()` 不再改常亮 | v1.57 真机重连时 showOffline 与探活互抢，日志来回翻、屏幕闪 |
 | 2026-12-08 | **四章 §15 原生探活闭环**：外设在线状态不能依赖 WebView 页面回调（缓存页是假在线），原生 5s 探活 / 3 次失败翻离线 / 端口从 base 现读；验收要同时断 WiFi 与 USB 共享 | v1.56 把恢复挂 onPageFinished、撤除挂 showOffline，真机断网 65 秒常亮仍在；且第一次复现用的 `ip link set rndis0 down` 需 root 未生效，证据不成立 |
 | 2026-12-08 | **四章 §14 屏幕常亮让位省电**：前台常亮改为「设置开且电脑在线」，离线自动撤标志、恢复自动加；只允许一处 addFlags；验收读窗口标志与 mScreenState | 用户实测电脑关了手机亮到没电，断网 36 秒复现 KEEP_SCREEN_ON 仍在 |
 | 2026-12-08 | **四章 §13 通知权限与渠道**：13+ 必须运行时申请 POST_NOTIFICATIONS（放 start*Service 内部）；拒绝通知也照常起服务；改 importance 必须换 channel id；13+ 无真机要注明未实测 | LABOR t_c1147cd711c6：App 声明却从不申请通知权限，13+ 审核员看到的是后台静默采集；Android 12 开发机永远复现不出来 |
@@ -526,6 +527,9 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
   自己的探活闭环**，不能依赖 WebView 页面是否重载——缓存页是最常见的假在线。
 - **探活三要素**：周期 5 秒 / 连续 3 次失败才翻离线 / 一次成功立刻翻回。
   端口从当前 `base` 现读（`basePort()`），写死常量会在端口让位时永远误判离线。
+- **v1.58 补充：一个状态只能有一个写入方**。`showOffline()` 曾和探活同时写
+  `pcOffline`，重连时来回抖动、屏幕闪。现在 `pcOffline` 只允许 `onPcProbe()` 写，
+  提示页只管显示，不参与状态机。加新触发点前先问「谁拥有这个状态」。
 - **断网验收要断两条路**：WiFi + USB 网络共享。手机侧命令是
   `svc wifi disable` + `svc usb setFunctions none`，收工用 `svc wifi enable` +
   `svc usb setFunctions rndis` 原样恢复。`ip link set rndis0 down` 要 root，
