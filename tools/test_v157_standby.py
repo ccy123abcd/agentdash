@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v1.56 静态闸门：电脑离线时自动放弃屏幕常亮，电脑回来自动恢复。
+"""v1.57 静态闸门：电脑离线时自动放弃屏幕常亮，电脑回来自动恢复。
 
 只检查「常亮让位」这一条改动，不碰录音 / 相机 / 前台服务：
   - pcOffline 状态存在，且参与 FLAG_KEEP_SCREEN_ON 的判断
@@ -33,23 +33,26 @@ def check(name, cond):
     print(("  [OK] " if cond else "  [FAIL] ") + name)
 
 
-print("v1.56 离线省电静态闸门")
-check("Manifest versionCode=156", 'android:versionCode="156"' in manifest)
-check("Manifest versionName=1.56", 'android:versionName="1.56"' in manifest)
+print("v1.57 离线省电静态闸门")
+check("Manifest versionCode=157", 'android:versionCode="157"' in manifest)
+check("Manifest versionName=1.57", 'android:versionName="1.57"' in manifest)
 check("pcOffline 字段存在", "private volatile boolean pcOffline = false;" in main)
 check("常亮判断含 !pcOffline", "keepScreenOnEnabled() && !pcOffline" in main)
 check("离线时清标志", 'applyKeepScreenFlag("pc-offline")' in main)
-check("在线时恢复标志", 'applyKeepScreenFlag("pc-online")' in main)
+check("在线时恢复标志", 'applyKeepScreenFlag("pc-probe-online")' in main)
 
 # 清标志必须发生在 offlineShown 早退之前，否则第二次离线不会处理
 show = main.split("private void showOffline()", 1)[1].split("\n    }", 1)[0]
 check("清标志在 offlineShown 早退之前",
       show.find("pc-offline") < show.find("if (offlineShown"))
 
-# 页面加载成功才恢复，不能靠 load() 重试就提前恢复
-fin = main.split("public void onPageFinished(WebView v, String url)", 1)[1].split("\n            }", 1)[0]
-check("恢复标志在 onPageFinished 的 http 分支内",
-      'url.startsWith("http")' in fin and "pc-online" in fin)
+# v1.57：WebView 只显示缓存页时不会走 showOffline()，恢复必须由原生探活决定
+check("原生探活 tick 存在", "private final Runnable pcProbeTick" in main)
+check("探活确认离线", 'applyKeepScreenFlag("pc-probe-offline")' in main)
+check("探活恢复在线", 'applyKeepScreenFlag("pc-probe-online")' in main)
+check("连续失败才判离线", "pcFails >= PC_OFFLINE_TICKS" in main)
+check("探活跟随实际端口", "private int basePort()" in main and "tcpAlive(host, port)" in main)
+check("onPageFinished 不再决定常亮", "pc-online" not in main)
 
 # 只允许 applyKeepScreenFlag 一处 addFlags，别处直加会绕过离线判断
 check("addFlags 只有一处",

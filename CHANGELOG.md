@@ -1394,3 +1394,7 @@ MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）�
 - **真机证据待编译装机后补**（Pixel 3 XL / Android 12）：在线 `pc-online` +
   `KEEP_SCREEN_ON`；断网 36 秒 `pc-offline` + 标志消失 + `mScreenState=OFF`；
   恢复网络后 `pc-online` + 标志回来。未验前不写「已验收」。
+
+## v1.56 → v1.57 · 2026-12-08
+
+- fix(apk): 改用原生 TCP 探活决定屏幕常亮，修掉 v1.56 缓存页不触发离线的问题（v1.57）

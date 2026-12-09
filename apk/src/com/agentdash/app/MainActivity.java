@@ -110,6 +110,12 @@ public class MainActivity extends Activity {
     // v1.56：电脑离线时主动放掉常亮，让手机按系统 30 秒自动熄屏省电。
     // 只影响屏幕：MicService/CamService 的前台服务与 PARTIAL_WAKE_LOCK 是设计特性，不动。
     private volatile boolean pcOffline = false;
+    /** v1.57：原生探活。WebView 只显示缓存页时不会走 showOffline()，
+     *  所以常亮的恢复必须由原生层自己探电脑端口决定。5s × 3 次 = 15 秒确认离线。 */
+    private static final long PC_PROBE_MS = 5000L;
+    private static final int PC_OFFLINE_TICKS = 3;
+    private volatile boolean pcProbing = false;
+    private int pcFails = 0;   // 只在主线程改
     private boolean preferring = false;
     // v0.26：首屏加载超时兜底。开机后 USB 网络共享还没起来时，
     // WebView 会一直停在纯黑空白、不回调 onReceivedError，得自己计时给提示页。
@@ -196,11 +202,6 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 retrying = false;
                 if (url != null && url.startsWith("http")) {
-                    // v1.56：页面真的加载成功 = 电脑在线，恢复屏幕常亮（若设置开着）
-                    if (pcOffline) {
-                        pcOffline = false;
-                        applyKeepScreenFlag("pc-online");
-                    }
                     pageLoaded = true;      // v0.26：取消首屏超时，别再弹提示页
                     if (loadTimeout != null) handler.removeCallbacks(loadTimeout);
                     offlineShown = false;   // 真的连上了，下次失败可以再显示提示页
@@ -251,6 +252,7 @@ public class MainActivity extends Activity {
         }, 1200);
 
         registerNetworkCallback();
+        handler.postDelayed(pcProbeTick, PC_PROBE_MS);   // v1.57：原生探活常亮
     }
 
     // ---- v0.47：网络恢复立即重连 --------------------------------------------
@@ -544,7 +546,7 @@ public class MainActivity extends Activity {
      *  v1.47：加 reason 参数并打日志——用户反复报「过一会儿还是暗」，得能查出是谁清的。 */
     private void applyKeepScreenFlag(String reason) {
         // v1.56：电脑不在线时，即便设置里「屏幕常亮」是开的也不持屏。
-        // 电脑回来后 onPageFinished 会把 pcOffline 清掉并恢复常亮。
+        // v1.57：恢复由原生 pcProbeTick 探到电脑端口通了来做，不看 WebView 回调。
         boolean on = keepScreenOnEnabled() && !pcOffline;
         if (on) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -874,6 +876,52 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---- v1.57：原生电脑探活（屏幕常亮的唯一决定者）----------------------
+    private final Runnable pcProbeTick = new Runnable() {
+        @Override
+        public void run() {
+            handler.postDelayed(this, PC_PROBE_MS);
+            if (pcProbing) return;
+            pcProbing = true;
+            final String host = baseHost();
+            final int port = basePort();
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final boolean ok = tcpAlive(host, port);
+                    handler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            pcProbing = false;
+                            onPcProbe(ok);
+                        }
+                    });
+                }
+            }).start();
+        }
+    };
+
+    private void onPcProbe(boolean ok) {
+        if (ok) {
+            pcFails = 0;
+            if (pcOffline) {
+                pcOffline = false;
+                applyKeepScreenFlag("pc-probe-online");
+            }
+            return;
+        }
+        pcFails++;
+        if (!pcOffline && pcFails >= PC_OFFLINE_TICKS) {
+            pcOffline = true;
+            applyKeepScreenFlag("pc-probe-offline");
+            try {
+                if (web != null) web.evaluateJavascript(
+                        "if(window.releaseAwake)window.releaseAwake()", null);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     /** 后台重新发现（已经在发现中就不重复起线程） */
     private void reconnectAsync() {
         if (discovering) return;
@@ -891,6 +939,23 @@ public class MainActivity extends Activity {
         boolean ok = false;
         boolean oldPc = false;
         String token = "";
+    }
+
+    /** v1.57：base 里的端口。UDP 发现可能回 18865 等备选端口，
+     *  探活用写死的 8865 会永远判离线，所以必须从 base 现读。 */
+    private int basePort() {
+        String h = base;
+        if (h != null) {
+            try {
+                int colon = h.lastIndexOf(':');
+                if (colon > 0) {
+                    int p = Integer.parseInt(h.substring(colon + 1).trim());
+                    if (p > 0 && p < 65536) return p;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return PORT;
     }
 
     /** base 形如 http://ip:8865，取纯主机名给 /api/pair 用。 */
@@ -1320,10 +1385,15 @@ public class MainActivity extends Activity {
 
     /** TCP 连一下 8865，通就算找到（比 UDP 广播可靠，能穿过路由器隔离） */
     private boolean tcpAlive(String ip) {
+        return tcpAlive(ip, PORT);
+    }
+
+    /** v1.57：探活要跟当前 base 的端口走（电脑可能已让位到 18865）。 */
+    private boolean tcpAlive(String ip, int port) {
         Socket s = null;
         try {
             s = new Socket();
-            s.connect(new InetSocketAddress(ip, PORT), 350);
+            s.connect(new InetSocketAddress(ip, port), 350);
             return true;
         } catch (Exception e) {
             return false;
