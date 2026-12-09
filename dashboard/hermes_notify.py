@@ -172,6 +172,24 @@ def _extract_done(payload):
     return {"kind": "done", "cmd": task, "desc": ""}
 
 
+def _port():
+    """v1.52：实际监听端口从看板目录的 .port 读。
+
+    8865 被 Windows 保留段独占时 server 会自动换端口并写 .port，这里不跟着
+    读的话，通知会全部发到空端口上，静默丢失。读不到就回落 8865（旧行为）。
+    """
+    d = dashboard_dir()
+    if d:
+        try:
+            with open(os.path.join(d, ".port"), "r", encoding="utf-8") as f:
+                p = int((f.read() or "").strip())
+            if 1 <= p <= 65535:
+                return p
+        except (OSError, ValueError):
+            pass
+    return PORT
+
+
 def _post(body):
     token, _lang = _settings()
     if not token:
@@ -179,7 +197,7 @@ def _post(body):
         return False
     data = json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
-        "http://127.0.0.1:%d/api/events" % PORT, data=data, method="POST",
+        "http://127.0.0.1:%d/api/events" % _port(), data=data, method="POST",
         headers={"Content-Type": "application/json", "X-Token": token})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
@@ -206,7 +224,7 @@ def main(argv):
     if "--print-config" in argv:
         tok, lang = _settings()
         print("dashboard_dir=%s" % (dashboard_dir() or "<not found>"))
-        print("port=%d" % PORT)
+        print("port=%d" % _port())
         print("token=%s" % ("<set>" if tok else "<missing>"))
         print("lang=%s" % lang)
         print("done_notify=%s" % os.environ.get("AGENTDASH_NOTIFY_DONE", "1"))

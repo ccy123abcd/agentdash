@@ -142,7 +142,15 @@ def _serve_conn(conn, addr):
 def _accept_loop():
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(("0.0.0.0", PORT))
+    try:
+        srv.bind(("0.0.0.0", PORT))
+    except OSError as e:
+        # v1.52：端口被 Windows 保留段独占时，别只抛裸 traceback —— 说清原因和治法。
+        if getattr(e, "winerror", None) == 10013:
+            print(f"[cam_bridge] 端口 {PORT} 被 Windows 保留段独占（WinError 10013），"
+                  f"摄像头推流不可用；以管理员运行 tools/fix_port_reserve.bat 后重启看板。")
+            return
+        raise
     srv.listen(4)
     while True:
         try:

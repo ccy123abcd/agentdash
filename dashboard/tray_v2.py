@@ -46,6 +46,7 @@ if DASH not in sys.path:
 import tray as legacy                      # noqa: E402  复用业务逻辑
 import adb_port                            # noqa: E402  v0.39：adb 控制端口 15037
 import i18n                                # noqa: E402  v1.04：托盘版本项中英文案
+import portcfg                              # noqa: E402  v1.52：端口可能自动换
 import updater                             # noqa: E402  v1.04：只读更新状态，不在此下载
 from tray_win import Tray                  # noqa: E402
 
@@ -132,7 +133,8 @@ def ensure_icons():
 def ping(timeout=2.0):
     """极快、不鉴权，用来判断服务活着没有。"""
     try:
-        with OPENER.open("http://127.0.0.1:%d/api/ping" % legacy.PORT,
+        # v1.52：端口现读，服务换端口后这里立刻跟上
+        with OPENER.open("http://127.0.0.1:%d/api/ping" % portcfg.read(),
                          timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8")).get("ok") is True
     except Exception:
@@ -159,6 +161,8 @@ _CAM = {"fps": 0.0, "on": False, "link": "", "at": 0.0}
 # 托盘只读它，不自己调 adb，避免两个进程抢同一个 adb server。
 AUTOINSTALL_STATE = os.path.join(LOG_DIR, "autoinstall.json")
 SETUP_HINT_FLAG = os.path.join(LOG_DIR, "setup_hint.json")
+# v1.52：这两个是 import 期算好的常量，取 legacy.PORT（= portcfg.read()）的初值；
+# 菜单里现开页面走 legacy.dash_url()，那边是每次现读的。
 SETUP_URL = "http://127.0.0.1:%d/setup" % legacy.PORT
 # v0.40：PC 端主界面。带 ?k= 页面才会拉实时状态（免 token 打开时只显示说明）。
 DESKTOP_URL = "http://127.0.0.1:%d/desktop?k=%s" % (legacy.PORT, legacy.TOKEN)
@@ -207,7 +211,7 @@ def _confirm(text, title="AgentDash"):
 
 def _post_update(path, body=None):
     """POST 到本地看板。body 缺省 {}；v1.37 起语言切换也走这条路（带 X-Token）。"""
-    url = "http://127.0.0.1:%d%s" % (legacy.PORT, path)
+    url = "http://127.0.0.1:%d%s" % (portcfg.read(), path)
     data = json.dumps(body if body is not None else {}, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         url, data=data, method="POST",
@@ -295,7 +299,7 @@ def refresh_stats():
     """慢接口：只用来补摄像头信息。失败**保留上次结果**，不影响图标颜色。"""
     try:
         req = urllib.request.Request(
-            "http://127.0.0.1:%d/api/stats" % legacy.PORT,
+            "http://127.0.0.1:%d/api/stats" % portcfg.read(),
             headers={"X-Token": legacy.TOKEN})
         with OPENER.open(req, timeout=8.0) as r:
             d = json.loads(r.read().decode("utf-8"))
@@ -570,6 +574,53 @@ def main():
         except Exception:
             log.error("防火墙放行失败", exc_info=True)
 
+    def port_fix():
+        """v1.52：8865 被 Windows 保留段独占（WinError 10013）时的自愈入口。
+
+        为什么要从托盘起、而不是从 server 里起：Agent 自己的进程常常不在交互
+        会话里，ShellExecute 的 runas 会被系统直接拒（返回 5）。托盘是用户自己
+        双击起来的，在交互会话里，弹 UAC 是正常的 —— 用户点「是」，脚本把动态
+        端口范围恢复默认并重启 winnat，这里再自动重启一次服务，8865 就回来了。
+
+        修完不用用户自己去点「重启服务」：后台线程盯着 8865 一旦能绑就重启。
+        """
+        import ctypes
+        bat = os.path.join(ROOT, "tools", "fix_port_reserve.bat")
+        if not os.path.exists(bat):
+            legacy.msgbox("找不到 tools\\fix_port_reserve.bat，安装可能不完整。")
+            return
+        try:
+            # 用 cmd /k 保留窗口，用户能看到 [1/5]~[5/5] 的过程和结果
+            rc = ctypes.windll.shell32.ShellExecuteW(
+                None, "runas", "cmd.exe", '/c ""%s""' % bat, None, 1)
+            log.info("修复端口占用 ShellExecute rc=%s" % rc)
+            if rc <= 32:
+                legacy.msgbox("需要管理员权限，操作被取消了。\n"
+                              "端口没修，看板会继续用备选端口（手机端照样能连）。")
+                return
+        except Exception:
+            log.error("修复端口占用失败", exc_info=True)
+            return
+
+        def wait_then_restart():
+            # 最长等 3 分钟：用户可能还在看 UAC 提示或读输出
+            for _ in range(60):
+                time.sleep(3)
+                if portcfg.bindable(portcfg.BASE)[0]:
+                    log.info("8865 已可绑定，重启服务回默认端口")
+                    try:
+                        srv.restart()
+                        time.sleep(4)
+                        tray.notify("AgentDash", "端口已修复，看板已回到 %d"
+                                    % portcfg.BASE)
+                    except Exception:
+                        log.warning("修完重启服务失败", exc_info=True)
+                    return
+            log.info("等待超时：8865 仍不可绑，保留备选端口 %d" % portcfg.read())
+
+        threading.Thread(target=wait_then_restart, name="port-fix-wait",
+                         daemon=True).start()
+
     def toggle_auto():
         autostart_set(not autostart_get())
 
@@ -597,6 +648,10 @@ def main():
     tray.add_item(lambda: _T("desk_m8"), open_logs)
     tray.add_item(lambda: _T("desk_m9"), audio_fix)
     tray.add_item(lambda: _T("desk_m10"), firewall_fix)
+    # v1.52：只有 8865 真的被系统保留段独占时才出现这一项 —— 没这毛病的人
+    # 不该在菜单里看到「修端口」，否则只会多一个不敢点的按钮。
+    if portcfg.reserved_hint():
+        tray.add_item(lambda: _T("desk_m13"), port_fix)
     tray.add_item(lambda: _T("desk_m11"), toggle_auto, checked=autostart_get)
     tray.add_item(lambda: _lang_label(), _toggle_language)  # v1.37 语言切换
     tray.add_separator()

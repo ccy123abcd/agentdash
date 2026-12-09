@@ -22,11 +22,11 @@ import subprocess
 import logging
 import urllib.request
 import re
-import socket                                    # v1.50：端口保留检测
 
 # v0.39：所有 adb 调用统一走 15037，绕开 Windows 保留段 4990-5089 里的 5037。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import adb_port                                  # noqa: E402  import 时写 os.environ
+import portcfg                                   # noqa: E402  v1.52：端口可能自动换
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 项目根
 DASH = os.path.join(ROOT, "dashboard")
@@ -34,8 +34,9 @@ PYW = os.path.join(ROOT, "runtime", "python", "pythonw.exe")
 SERVER = os.path.join(DASH, "server.py")
 TRAY = os.path.join(DASH, "tray_v2.py")
 ADB = os.path.join(ROOT, "platform-tools", "adb.exe")
-PORT = 8865
-PING_URL = "http://127.0.0.1:%d/api/ping" % PORT
+# v1.52：不再写死 8865。server 在 8865 被保留段独占时会退到备选端口并写
+# dashboard/.port，这里每次都从 portcfg 读，才能跟着服务一起搬家。
+PORT = portcfg.read()
 HEALTH_TIMEOUT = 4.0
 
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -50,25 +51,29 @@ log = logging.getLogger("watchdog")
 
 
 def port_reserved():
-    """v1.50：检测 8865 是否被 Windows 保留段独占（WinError 10013）。
+    """v1.52：候选端口**全都**绑不上时返回 True（重启没有意义）。
 
-    只做一次 bind 探测，成功立刻释放，不占端口、不改任何状态。
-    只在健康检查失败时调用 —— 正常路径完全不走这里，零开销、零风险。
+    以前的版本只判断 8865 有没有被保留段独占（10013）就跳过重启。现在 server
+    会自己退到备选端口，所以「8865 绑不上」不再是死局；只有连备选端口都全军
+    覆没（或都被别的程序占着）时，才真的不该再 kill/launch 空转。
     """
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        s.bind(("0.0.0.0", PORT))
+    port, source = portcfg.resolve()
+    if port is not None:
         return False
-    except OSError as e:
-        return getattr(e, "winerror", None) == 10013
-    finally:
-        s.close()
+    log.error("no usable port: base=%d alts=%s all unavailable",
+              portcfg.BASE, list(portcfg.ALT_PORTS))
+    return True
 
 
 def is_healthy():
-    """HTTP 健康检查：端口通 + /api/ping 回 ok 才算健康。"""
+    """HTTP 健康检查：端口通 + /api/ping 回 ok 才算健康。
+
+    v1.52：端口每轮现读 —— 服务换端口后这里要立刻跟上，否则会把好好的服务
+    判成「挂了」，然后 kill 掉重启，来回打架。
+    """
+    url = "http://127.0.0.1:%d/api/ping" % portcfg.read()
     try:
-        req = urllib.request.Request(PING_URL, headers={"User-Agent": "watchdog"})
+        req = urllib.request.Request(url, headers={"User-Agent": "watchdog"})
         # 绕开系统代理：本机 127.0.0.1 走代理会被网关挡成 502
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(req, timeout=HEALTH_TIMEOUT) as r:
@@ -307,12 +312,16 @@ def ensure_usb_tether(force=False):
 
 
 def free_port():
-    """清掉抢占 PORT 的占坑进程（典型：adb forward tcp:8865 把 PC 本地端口抢走，
-    导致 server 绑不上）。只动非 server.py 的占坑者，绝不杀自己人。"""
+    """清掉抢占端口的占坑进程（典型：adb forward tcp:8865 把 PC 本地端口抢走，
+    导致 server 绑不上）。只动非 server.py 的占坑者，绝不杀自己人。
+
+    v1.52：端口现读 —— 服务可能已经搬到备选端口，清错端口等于白忙。
+    """
     import psutil
+    port = portcfg.read()
     # 1) 先尝试用 adb 撤掉 forward（最干净）
     try:
-        subprocess.run([ADB, "forward", "--remove", "tcp:%d" % PORT],
+        subprocess.run([ADB, "forward", "--remove", "tcp:%d" % port],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
     except Exception:
         pass
@@ -320,7 +329,7 @@ def free_port():
     # 2) 若仍有非 server 进程监听，结束它
     try:
         for c in psutil.net_connections(kind="tcp"):
-            if c.status != "LISTEN" or not c.laddr or c.laddr.port != PORT:
+            if c.status != "LISTEN" or not c.laddr or c.laddr.port != port:
                 continue
             pid = c.pid
             if pid in (0, None):
@@ -333,7 +342,7 @@ def free_port():
                 continue
             try:
                 psutil.Process(pid).kill()
-                log.warning("freed port %d from pid=%s (%s)", PORT, pid, cl[:80])
+                log.warning("freed port %d from pid=%s (%s)", port, pid, cl[:80])
             except Exception as e:
                 log.warning("kill pid=%s failed: %r", pid, e)
     except Exception as e:
@@ -432,14 +441,14 @@ def once():
     if not split and is_healthy():
         log.debug("server healthy, nothing to do")
         return "ok"
-    # v1.50：端口被 Windows 保留段独占时，重启一万次也绑不上 8865。
-    # 识别到 WinError 10013 就直接退避 + 写明确日志，不再 kill/launch 空转。
-    # 治本要跑 tools/fix_port_reserve.bat（管理员）并重启电脑。
+    # v1.52：只有当**所有**候选端口都不可用时才退避 —— 那才是重启一万次也没用的死局。
+    # 单是 8865 被保留段独占不算死局：server 会自己退到备选端口，手机靠发现跟随。
     if not split and port_reserved():
-        log.error("PORT RESERVED: 8865 is held by a Windows reserved range "
-                  "(WinError 10013). Restart skipped - run "
-                  "tools/fix_port_reserve.bat as admin then reboot.")
-        return "port-reserved"
+        log.error("NO USABLE PORT: base=%d alts=%s all unavailable "
+                  "(reserved range or occupied). Restart skipped - run "
+                  "tools/fix_port_reserve.bat as admin.",
+                  portcfg.BASE, list(portcfg.ALT_PORTS))
+        return "no-usable-port"
     log.warning("server UNHEALTHY (%s) -> restart",
                 "split instances" if split else "not responding / not running")
     if not _acquire_lock():

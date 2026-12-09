@@ -211,7 +211,9 @@ def render(lang="zh", ips=None, token="", port=8865):
 
     links = ""
     for name, ip in (ips or [])[:6]:
-        href = "http://%s:8865%s" % (ip, APK_PATH)
+        # v1.52：端口不能写死 —— 8865 被系统保留段独占时 server 会换端口，
+        # 这里若还指 8865，手机扫码/点链接下载 APK 会直接连不上。
+        href = "http://%s:%d%s" % (ip, port, APK_PATH)
         links += ('<li><a href="%s">%s</a> <span class="muted">%s</span></li>'
                   % (_esc(href), _esc(href), _esc(name)))
     if not links:

@@ -60,7 +60,14 @@ try:
 except Exception:
     pass
 
-PORT = 8865
+# v1.52：端口交给 portcfg 解析。默认还是 8865；只有 8865 被 Windows 保留段独占
+# （WinError 10013，Hyper-V/WSL 从动态端口段里切走）才会自动退到 ALT_PORTS 里
+# 一个能绑的端口，并把结果写进 dashboard/.port，让 watchdog / tray 跟着认。
+# 手机端不用改：UDP 发现回的是 AGENTDASH!ip:<实际端口>，手机自动跟随，不重装 APK。
+import portcfg                                              # noqa: E402
+PORT, PORT_SOURCE = portcfg.resolve()
+if PORT is None:                     # 候选全被占：留着 8865 让下面的报错说人话
+    PORT, PORT_SOURCE = portcfg.BASE, "none"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # v1.10：APK ↔ 电脑端协议版本。新 APK 在 UA 里带 AgentDashAndroid/<版本> proto/<N>；
@@ -2467,17 +2474,35 @@ def main():
             srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
             srv.daemon_threads = True  # 客户端断开不阻塞关停
             break
-        except OSError:
+        except OSError as e:
             srv = None
+            # v1.52：WinError 10013 = 端口被 Windows 保留段独占（Hyper-V/WSL 动态预留），
+            # 重试一万次也绑不上，且跟「已被别的实例占用」是两码事 —— 直接退出并说清原因，
+            # 别再伪装成「端口已被占用，看板应该已经在运行了」误导排查。
+            if getattr(e, "winerror", None) == 10013:
+                print(f"端口 {PORT} 被 Windows 保留段独占（WinError 10013），重试无效")
+                print("备选端口也全被占了（dashboard/.port 可看上次用的是哪个）。")
+                print("治本：以管理员运行 tools/fix_port_reserve.bat（或双击桌面同名 bat），")
+                print("      它会恢复动态端口范围并重启 winnat，然后重新启动看板即可。")
+                return
             time.sleep(0.5)
     if srv is None:
         # 开机自启和手动启动撞一起时，后启动的这个安静退出
         print(f"端口 {PORT} 已被占用，看板应该已经在运行了")
         return
 
+    # v1.52：绑成功了才记端口 —— watchdog / tray 靠这个文件认服务在哪。
+    # 8865 正常时这一步等于清掉残留的 .port，让状态回到默认。
+    portcfg.save(PORT)
+
     print("=" * 62)
     print("  AGENT 控制台已启动")
     print("=" * 62)
+    if PORT != portcfg.BASE:
+        print(f"  注意：{portcfg.BASE} 被 Windows 保留段独占，本实例改用 {PORT}")
+        print("        手机端靠自动发现跟随，不用重装 APK；")
+        print(f"        想恢复 {portcfg.BASE}：管理员运行 tools/fix_port_reserve.bat")
+        print("-" * 62)
     ips = local_ips()
     print("  手机浏览器打开这个地址（带 token，只需打开一次）:")
     for name, ip in ips:

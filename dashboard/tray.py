@@ -43,6 +43,7 @@ PROJ = ROOT
 if DASH not in sys.path:
     sys.path.insert(0, DASH)
 import i18n                                      # noqa: E402  v1.37：菜单不再硬编码中文
+import portcfg                                   # noqa: E402  v1.52：端口可能自动换
 PYW = os.path.join(ROOT, "runtime", "python", "pythonw.exe")
 SERVER = os.path.join(DASH, "server.py")
 LOG_DIR = os.path.join(PROJ, "logs")
@@ -52,7 +53,10 @@ ICO = os.path.join(DASH, "agent.ico")
 NO_WINDOW = 0x08000000
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "AgentDash"
-PORT = 8865
+# v1.52：端口不再写死。8865 被 Windows 保留段独占时 server 会退到备选端口并写
+# dashboard/.port，这里 import 时读一次拿初值，探活/开网页/杀端口时再实时读，
+# 避免「服务在 18865、托盘还在敲 8865」把好好的服务判死再 kill 掉。
+PORT = portcfg.read()
 LOCK_PORT = 38996       # 单实例锁：第二次双击不会再开一个托盘
 ZOOMCAM_PY = os.path.join(ROOT, "zoomcam", "zoomcam.py")
 ZOOMCAM_LOCK = 38999    # zoomcam.py 自己的单实例锁端口
@@ -90,7 +94,10 @@ def msgbox(text, title="AGENT 看板", flags=0x40):
         log.info("msgbox: %s" % text)
 
 
-def port_alive(port=PORT, timeout=0.4):
+def port_alive(port=None, timeout=0.4):
+    # v1.52：默认值改成 None，每次调用现读 —— 服务换端口后立刻跟上
+    if port is None:
+        port = portcfg.read()
     import socket
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -154,7 +161,7 @@ def toggle_language(icon=None, item=None):
     nxt = "en" if tray_locale() == "zh" else "zh"
     try:
         req = urllib.request.Request(
-            "http://127.0.0.1:%d/api/config" % PORT,
+            "http://127.0.0.1:%d/api/config" % portcfg.read(),
             data=json.dumps({"lang": nxt}).encode("utf-8"), method="POST",
             headers={"X-Token": TOKEN, "Content-Type": "application/json"})
         with _OPENER.open(req, timeout=8) as r:
@@ -185,11 +192,13 @@ def best_host():
 
 
 def dash_url():
-    return "http://%s:%d/?k=%s" % (best_host(), PORT, TOKEN)
+    return "http://%s:%d/?k=%s" % (best_host(), portcfg.read(), TOKEN)
 
 
-def kill_by_port(port=PORT):
+def kill_by_port(port=None):
     """把占着端口的进程干掉（只用于"重启服务"）"""
+    if port is None:
+        port = portcfg.read()
     try:
         import psutil
         for c in psutil.net_connections(kind="tcp"):
@@ -413,7 +422,7 @@ def fetch_health():
     # 写成 ?k= 会一直 403 —— 托盘就会永远显示"服务没响应"。
     # 另外显式绕开系统代理：本机 127.0.0.1 走代理会被网关挡成 502。
     req = urllib.request.Request(
-        "http://127.0.0.1:%d/api/stats" % PORT,
+        "http://127.0.0.1:%d/api/stats" % portcfg.read(),
         headers={"X-Token": TOKEN})
     with _OPENER.open(req, timeout=3.0) as r:
         d = json.loads(r.read().decode("utf-8"))
