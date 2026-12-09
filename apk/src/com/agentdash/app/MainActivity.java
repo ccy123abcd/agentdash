@@ -1092,18 +1092,9 @@ public class MainActivity extends Activity {
     /** 提示页。第一次连不上就显示，之后每 2 秒静默重试，不反复重绘。
      *  v0.27：分两种 —— 从没连上过说明「还差电脑端」，别再误导用户去查网络。 */
     private void showOffline() {
-        // v1.56：电脑关机 / 休眠 / 关掉看板 -> 立即放弃常亮，30 秒后自动熄屏。
-        // 位置必须在 offlineShown 早退之前，否则第二次进离线就不会再处理。
-        if (!pcOffline) {
-            pcOffline = true;
-            applyKeepScreenFlag("pc-offline");
-            // WebView 换页时页面侧 wakeLock 会自动失效，这里显式再放一次兜底。
-            try {
-                if (web != null) web.evaluateJavascript(
-                        "if(window.releaseAwake)window.releaseAwake()", null);
-            } catch (Throwable ignored) {
-            }
-        }
+        // v1.58：这里**不再动 pcOffline**。真机验证发现重连期间 showOffline()
+        // 会和原生探活互相抢状态（pc-offline / pc-probe-online 来回抖），
+        // 屏幕会跟着闪。屏幕常亮只由 pcProbeTick 一个地方决定。
         if (offlineShown || web == null) return;
         offlineShown = true;
         boolean ever = getSharedPreferences(PREF, MODE_PRIVATE)

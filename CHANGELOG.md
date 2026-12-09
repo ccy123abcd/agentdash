@@ -1416,3 +1416,7 @@ MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）�
 - **真机证据待装机后补**：在线 `pc-probe-online` + `KEEP_SCREEN_ON`；断两条网络
   15 秒后 `pc-probe-offline` + 标志消失 + 30 秒后 `mScreenState=OFF`；恢复网络
   5 秒内 `pc-probe-online` + 标志回来。未验前不写「已验收」。
+
+## v1.57 → v1.58 · 2026-12-08
+
+- fix(apk): showOffline 不再抢常亮状态，探活唯一决定（v1.58）
