@@ -160,6 +160,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-03 | **〇·二 §4 工具否定结果≠事实**（两条独立证据 / 措辞「我这边没看到」） | 用空 adb 列表断言「手机没插」，被用户点名「犯了很多次」 |
 | 2026-12-08 | **四章 §10 端口被系统保留的识别与治本**：8865 绑不上先查 `excludedportrange` + `bind` 是否 10013，别只凭 netstat 判「服务没起」就狂重启；治本双击 `tools/fix_port_reserve.bat`（自动提权 + 重启 winnat，免重启电脑）；不动代码端口；watchdog 的 `port_reserved()` 只走异常路径 | 系统重启后 Hyper-V 保留段 8806-9405 吞掉 AgentDash 四端口，看门狗每 15s kill/launch 空转；用户「连不上」，且强调「改太多反而不稳定」 |
 | 2026-12-08 | **〇·二 §4 补充「别把沙箱限制说成用户环境问题」**：Agent 自身进程无管理员权限 ≠ 用户本机无权限；断言用户环境前先分清「我这边的限制」和「对方的配置」；修端口这类系统级操作，先读 README 里同类历史（adb 5037→15037 就是先例）再定方案 | 我把「沙箱进程没提权」说成「你本机没管理员权限」，被用户当场纠正「我本机就是管理员，你先查看项目 README」；同时我臆断「重启会重算保留段」，与 README 记录的「重启也无效」矛盾 |
+| 2026-12-08 | **四章 §16 手机端不许有常驻轮询**：状态搭现有页面 tick 的便车 + 解锁时一次性探活；状态写入口唯一；403 不算离线；闸门逐项确认循环已删 | 用户「一直 5 秒查绝对不行」，v1.57/58 的 pcProbeTick 屏幕灭了还在跑，一晚上上万次连接 |
 | 2026-12-08 | **四章 §15 补充「一个状态一个写入方」**：`pcOffline` 只由 `onPcProbe()` 写，`showOffline()` 不再改常亮 | v1.57 真机重连时 showOffline 与探活互抢，日志来回翻、屏幕闪 |
 | 2026-12-08 | **四章 §15 原生探活闭环**：外设在线状态不能依赖 WebView 页面回调（缓存页是假在线），原生 5s 探活 / 3 次失败翻离线 / 端口从 base 现读；验收要同时断 WiFi 与 USB 共享 | v1.56 把恢复挂 onPageFinished、撤除挂 showOffline，真机断网 65 秒常亮仍在；且第一次复现用的 `ip link set rndis0 down` 需 root 未生效，证据不成立 |
 | 2026-12-08 | **四章 §14 屏幕常亮让位省电**：前台常亮改为「设置开且电脑在线」，离线自动撤标志、恢复自动加；只允许一处 addFlags；验收读窗口标志与 mScreenState | 用户实测电脑关了手机亮到没电，断网 36 秒复现 KEEP_SCREEN_ON 仍在 |
@@ -534,6 +535,22 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
   `svc wifi disable` + `svc usb setFunctions none`，收工用 `svc wifi enable` +
   `svc usb setFunctions rndis` 原样恢复。`ip link set rndis0 down` 要 root，
   adb shell 下静默失败，会得出「已离线」的假证据。
+
+### 16. 手机端不许有「永远在查」的循环（v1.59 起）
+
+- **用户原话**：「不能一直查呀，一直 5 秒查绝对是不行的」。v1.57/58 的
+  `pcProbeTick` 就是这种循环——自我调度、屏幕灭了也不停、一晚上上万次连接。
+  **这类「为了状态正确而常驻轮询」的设计一律不许再用**。
+- **正确姿势**：找系统里**本来就在跑的事件**搭便车。本项目是页面原有的 3 秒
+  `/api/stats` 轮询——把它的成功/失败结果经 JS 桥报给原生，零新增请求；
+  再在用户点亮手机（`onResume`）时做**一次性**探活兜底。熄屏后零开销。
+- **状态写入口只能有一个**：`applyPcOnline()` 幂等切换。多个地方写同一个 UI
+  状态必然抖动（v1.57 的 showOffline 与探活互抢就是实例）。
+- **区分「离线」和「无权限」**：HTTP 403 说明电脑在线只是授权锁定，
+  不能当成电脑关机去撤常亮。
+- **静态闸门** `tools/test_v159_standby.py` 必须包含「轮询确已删除」的逐项检查
+  （`PC_PROBE_MS` / `postDelayed(this` / `onCreate` 不启动周期任务等），
+  防止以后有人把循环又加回来。
 
 ## 五、回滚（每个版本都要能退回去）
 
