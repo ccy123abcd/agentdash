@@ -158,6 +158,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-11-30 | **〇章 红线**（内网 IP / 绝对路径 / token 一律不许进包，附闸门与白名单） | `MainActivity` 写死开发机 IP，v0.06~v1.29 每个 APK 都带 |
 | 2026-12-03 | **四章 §9 看门狗监护全部常驻进程**（托盘按路径判据 + BREAKAWAY 脱离作业对象 + cooldown + 升级标记优先） | 用户报「托盘不见了」，看门狗唯独不管托盘 |
 | 2026-12-03 | **〇·二 §4 工具否定结果≠事实**（两条独立证据 / 措辞「我这边没看到」） | 用空 adb 列表断言「手机没插」，被用户点名「犯了很多次」 |
+| 2026-12-08 | **四章 §10 端口被系统保留的识别与治本**：8865 绑不上先查 `excludedportrange` + `bind` 是否 10013，别只凭 netstat 判「服务没起」就狂重启；治本跑 `tools/fix_port_reserve.bat`（管理员恢复动态端口默认 49152+）+ 重启，不动代码端口；watchdog 的 `port_reserved()` 只走异常路径 | 系统重启后 Hyper-V 保留段 8806-9405 吞掉 AgentDash 四端口，看门狗每 15s kill/launch 空转；用户「连不上」，且强调「改太多反而不稳定」 |
 | 2026-11-30 | **〇·二章 行为规范**（恢复运行态 / 只增量 / 只复制 / 不虚报 / 隐私必上报） | 用完用户手机没恢复 DASH；隐私问题没主动告诉 Morty |
 | 2026-11-30 | **五章 回滚**（增量纪律 / 源码 / 二进制 / 对外） | 用户要求「版本管理可以回滚」 |
 | 2026-12-03 | **四章 §1 差异两处**（应用内更新按变体剔除，清单标记 + 唯一源文件） | Play Console 以 `REQUEST_INSTALL_PACKAGES` 拦 v1.44 |
@@ -425,6 +426,23 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
 - **升级暂停标记优先**：`.agentdash-updating` 存在时整轮跳过（包括托盘），不干扰安装器切目录。
 - **用户点托盘菜单「退出」会连带停服务**，看门狗按既有逻辑重启服务时也会把托盘拉回——
   这是「托盘=常驻」的设计，不是 bug；要彻底退出得连看门狗一起停。
+
+### 10. 端口绑不上先查「系统保留」，别狂重启（v1.50 起）
+
+- **现象**：8865 没有 LISTENING、托盘卡在 SYN_SENT、看门狗每 15s kill/launch 空转，
+  `logs/server.err` 里 `bind(0.0.0.0:8868)` 报 `PermissionError WinError 10013`。
+- **判定（两条独立证据，别只凭 netstat 说「服务没起」）**：
+  ① `netsh int ipv4 show excludedportrange protocol=tcp` 看保留段是否含 8865-8869；
+  ② Python `socket.bind(("0.0.0.0", 8865))` 是否 `winerror=10013`。
+  WinError 10013 = **系统权限层面的保留**，不是「被别的程序占用」（那种是 10048）。
+- **根因**：注册表 `MaxUserPort=15000` 把动态端口范围压到 1024-15000，系统重启后
+  Hyper-V/WSL 从中划保留段（实测 8806-9405），正好吞掉 AgentDash 四个端口。
+  默认配置（49152-65535）的机器不会有这个问题。
+- **治本**：管理员运行 `tools/fix_port_reserve.bat` 恢复动态端口默认范围 + **重启电脑**，
+  保留段重分配后 8865 释放。不要改代码里的端口常量（手机 APK 写死 8865，改了手机就连不上），
+  也不要去停 Hyper-V/WSL 系统服务（会动用户环境，违背「稳定性优先」）。
+- **代码侧只加防御**：`watchdog.py` 的 `port_reserved()` 只在健康检查失败时探测一次，
+  识别到 10013 就跳过 kill/launch、写明确日志退避。**健康路径一行没碰**。
 
 ## 五、回滚（每个版本都要能退回去）
 

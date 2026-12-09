@@ -22,6 +22,7 @@ import subprocess
 import logging
 import urllib.request
 import re
+import socket                                    # v1.50：端口保留检测
 
 # v0.39：所有 adb 调用统一走 15037，绕开 Windows 保留段 4990-5089 里的 5037。
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +47,22 @@ logging.basicConfig(
     encoding="utf-8",
 )
 log = logging.getLogger("watchdog")
+
+
+def port_reserved():
+    """v1.50：检测 8865 是否被 Windows 保留段独占（WinError 10013）。
+
+    只做一次 bind 探测，成功立刻释放，不占端口、不改任何状态。
+    只在健康检查失败时调用 —— 正常路径完全不走这里，零开销、零风险。
+    """
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("0.0.0.0", PORT))
+        return False
+    except OSError as e:
+        return getattr(e, "winerror", None) == 10013
+    finally:
+        s.close()
 
 
 def is_healthy():
@@ -415,6 +432,14 @@ def once():
     if not split and is_healthy():
         log.debug("server healthy, nothing to do")
         return "ok"
+    # v1.50：端口被 Windows 保留段独占时，重启一万次也绑不上 8865。
+    # 识别到 WinError 10013 就直接退避 + 写明确日志，不再 kill/launch 空转。
+    # 治本要跑 tools/fix_port_reserve.bat（管理员）并重启电脑。
+    if not split and port_reserved():
+        log.error("PORT RESERVED: 8865 is held by a Windows reserved range "
+                  "(WinError 10013). Restart skipped - run "
+                  "tools/fix_port_reserve.bat as admin then reboot.")
+        return "port-reserved"
     log.warning("server UNHEALTHY (%s) -> restart",
                 "split instances" if split else "not responding / not running")
     if not _acquire_lock():

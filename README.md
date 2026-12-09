@@ -71,6 +71,7 @@
 | v1.47 | fix(keep-screen): 不再在 onStop 清常亮标志，堵住 resume 空档并加日志（v1.47） | 已提交 + tag；详见 CHANGELOG |
 | v1.48 | feat(play+installer): Play 版去掉应用内更新与安装权限；安装器升级自动停旧版不弹框 | 已提交 + tag；详见 CHANGELOG |
 | v1.49 | fix(watchdog): 看门狗兼管托盘，消失自动拉起（BREAKAWAY 脱离作业对象 + 路径判据 + 30s cooldown） | 已提交 + tag；详见 CHANGELOG |
+| v1.50 | fix(watchdog): 识别端口被系统保留(WinError 10013)时退避避免空转刷屏；新增管理员修复脚本+规范回写 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -259,6 +260,22 @@
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
+
+### v1.50 续开发注意（端口 8865 被 Windows 保留段吞掉）
+
+- **现象**：看板起不来、手机连不上；`netstat` 看不到 8865 LISTENING，托盘卡在 SYN_SENT；
+  `logs/server.err` 里 `bind(0.0.0.0:8868)` 报 `WinError 10013`。
+- **根因**：本机动态端口范围被设成 `1024-15000`（注册表 `MaxUserPort=15000`，非 Windows 默认）。
+  系统重启后 Hyper-V/WSL 从这个范围里划保留段，2026-12-08 那次划了 `8806-9405`，
+  **8865/8866/8868/8869 四个端口全被吞**。这是环境配置问题，**不是代码 bug、也不是被别的程序占用**。
+- **判断方法（两条独立证据）**：`netsh int ipv4 show excludedportrange protocol=tcp` 看保留段是否含 8865；
+  再用 Python `socket.bind(("0.0.0.0", 8865))` 是否报 `winerror=10013`。别只看 netstat 说"没在听"就下结论。
+- **治本**：右键 `tools/fix_port_reserve.bat` → 以管理员身份运行，把动态端口范围恢复默认 `49152-65535`，
+  然后**重启电脑**让保留段重分配。存量 APK、已配对手机全部不用动。
+- **代码侧只做了防御**：`watchdog.py` 新增 `port_reserved()`，健康检查失败且检测到 10013 时
+  跳过 kill/launch 空转、写一条明确日志。**正常健康路径一行没碰**，别把它删了又回到每 15s 空转刷屏。
+- 默认配置的机器（动态段 49152+）不会有这个问题——8865 这种低位端口根本不在 Hyper-V 预留区，
+  只有把 `MaxUserPort` 改小到覆盖 8865 的机器才会中招。
 
 ### v1.49 续开发注意（看门狗现在管托盘）
 
@@ -494,6 +511,7 @@ package_pc.py    绿色分发包打包脚本（版本从 git tag 读）
 | 现象 | 原因 / 处理 |
 | ---- | ----------- |
 | 双击快捷方式没反应 | 本机 COM 被安全策略拦，手写的 `.lnk` 可能丢参数；改用 `启动托盘v2.bat` |
+| 看板起不来、手机连不上，8865 没在听 | 可能是端口被 Windows 保留段吞了（bind 报 10013）：管理员运行 `tools/fix_port_reserve.bat` + 重启电脑。见 v1.50 续开发注意 |
 | 服务每 ~20 秒重启一次 | 同机装了第二份 AgentDash，旧版看门狗按 `server.py` 字样匹配会互杀；v0.48F 起按项目路径隔离 |
 | 麦克风进程不起来，但 8869 在监听 | `mic_worker` 旧版互斥量是死名，两版抢同一把锁；v0.48F 起互斥量带端口 |
 | 手机显示「待机中（电脑不在线，不录音）」 | 正常省电行为：连不上电脑就停采集、放唤醒锁，每 20 秒试连一次 |
