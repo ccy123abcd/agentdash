@@ -1346,3 +1346,26 @@ site-packages` 从 65MB 涨到 192MB，涨的 126MB 全是 **opencv（cv2）**�
 ## v1.54 → v1.55 · 2026-12-08
 
 - fix(apk): 13+ 启用推流前申请通知权限；开机通知渠道 MIN→LOW（v1.55）
+
+**LABOR `t_c1147cd711c6`**。背景：App 声明了 `POST_NOTIFICATIONS` 却从未在运行时申请。
+Android 13+ 新装默认通知全关，权限没给时前台服务通知**不进通知栏、只在任务管理器可见**；
+审核员多为 13+，看到的就是「后台静默采集」。天尊的 Pixel 3 XL 是 Android 12（SDK 31），
+没有这个权限、通知默认通，**所以在他机上永远复现不出来**。
+
+- **MainActivity**：新增 `REQ_NOTIFICATION=4713` 与 `withNotificationPermission(Runnable)`。
+  SDK≥33 且未授予时先申请、回调里再起服务；SDK<33 直接执行，**12 及以下行为零变化**。
+  门槛放在 `startCamService()` / `startMicService()` **内部**，覆盖按钮、`autoStartMic`、
+  `REQ_CAMERA`/`REQ_MIC` 回调、后台自动拉起所有入口，不用逐个改调用点。
+  队列 `pendingAfterNotification`（ArrayList）防「同时点 cam + mic」互相覆盖。
+  **用户拒绝通知也照常起服务**——通知只是提示，不是采集权限，拒了就把推流废掉是功能倒退。
+- **BootService**：渠道 `agentdash_boot` → **`agentdash_boot2`**（必须换 id：Android 对已存在
+  渠道忽略 importance 修改，只改代码不生效），`IMPORTANCE_MIN` → `IMPORTANCE_LOW`。
+  摄像头 / 麦克风渠道本来就是 LOW，未动。
+- **版本**：versionCode/versionName **155 / 1.55**，仓库 VERSION 同步 v1.55。
+- **静态闸门** `tools/test_v155_notification.py`：13/13 通过（声明 / 版本 / 申请 / 门槛位置 /
+  回调恢复 / boot 渠道 id+等级 / cam+mic 不低于 LOW）。
+- **真机（Pixel 3 XL / Android 12）**：装 v1.55 → 重启 → 日志确认
+  `boot received` + `boot -> MainActivity launched`；`agentdash_boot2` importance=2；
+  锁屏通知栏可见「手机麦克风正在推给电脑 / 锁屏/退桌面不影响 · 点「停止」才关」；
+  **没有多弹权限框**；摄像头按隐私约定未由程序自动开启，未验证其通知。
+- **Android 13+ 无真机可验**，抽屉行为由系统保证（权限允许即显示），已在 handoff 注明未实测。

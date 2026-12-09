@@ -266,6 +266,22 @@
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
 
+### v1.55 续开发注意（通知权限：13+ 必须运行时申请）
+
+- **Manifest 里声明 `POST_NOTIFICATIONS` 不等于能用**。SDK≥33 必须运行时申请，否则新装
+  通知默认关、前台服务通知不进通知栏（只在任务管理器可见）。Google 审核员多为 13+，
+  看到的就是后台静默采集 —— 这是送审视频能否成立的前提。
+- **权限门槛放在 `startCamService()` / `startMicService()` 内部**，不要放调用点。
+  `autoStartMic`、JS 桥的 camStart/micStart、`REQ_CAMERA`/`REQ_MIC` 回调、后台自动拉起
+  全都走这两个方法，放内部才一次覆盖全部入口。SDK<33 直接放行，12 及以下行为不变。
+- **用户拒绝通知也要继续起服务**：通知是提示不是采集权限，拒了就废掉推流属功能倒退。
+  13+ 上通知不显示是系统行为，写进 handoff 别冒充已验。
+- **改通知渠道 importance 必须换 channel id**（`agentdash_boot` → `agentdash_boot2`）。
+  Android 对已存在的渠道忽略重要性修改；只改 `IMPORTANCE_MIN` → `LOW` 不换 id = 白改。
+- **Android 12 真机测不出 13+ 的坑**（Pixel 3 XL / SDK 31 没有通知权限）。这类"你这台永远
+  复现不出来"的问题要主动报，别拿本机正常当全局正常。
+- 闸门 `tools/test_v155_notification.py`（13 项）。
+
 ### v1.54 续开发注意（打包别只看「成功」，要拆包看内容）
 
 - **两个老坑是查包内容才发现的**，不看包就一直不知道：
