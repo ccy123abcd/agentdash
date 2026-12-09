@@ -272,7 +272,22 @@
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
 
+### v1.57 续开发注意（屏幕常亮的恢复只由原生探活决定）
+
+- **v1.56 的做法是错的**：把恢复挂在 `onPageFinished()`、撤除挂在 `showOffline()`。
+  真机实测 WebView 显示缓存页时这两条都不走 —— 断网 65 秒常亮标志仍在。
+  v1.56 那节留作历史，**别照它改**。
+- **唯一状态机**：`pcProbeTick` 每 5 秒 TCP connect `baseHost():basePort()`，
+  连续 3 次失败撤常亮，一次成功就恢复。不看页面回调、不看 JS 桥。
+- **端口必须现读**：电脑可能已让位到 18865，探活写死 8865 会永远判离线。
+- `showOffline()` 只当「快速撤除」的辅助路径；恢复绝不能放在页面回调里。
+- 验收必须断**两条**网络：只 `svc wifi disable` 不够，USB 共享还通着。
+  手机侧用 `svc usb setFunctions none` / `rndis` 开关，`ip link set ... down` 需 root 不生效。
+- 静态闸门 `tools/test_v157_standby.py`（17 项）。
+
 ### v1.56 续开发注意（屏幕常亮只在电脑在线时持有）
+
+> ⚠️ **本节已被 v1.57 取代**：恢复逻辑不再走 `onPageFinished()`，见上一节。
 
 - **用户实测**：电脑关机后手机一直亮到没电；手动关机手机版就有电。
   断网 36 秒复现：`mScreenState=ON`、窗口 `fl=KEEP_SCREEN_ON`、屏超时 30 秒形同虚设。

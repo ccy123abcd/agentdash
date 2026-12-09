@@ -1398,3 +1398,21 @@ MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）�
 ## v1.56 → v1.57 · 2026-12-08
 
 - fix(apk): 改用原生 TCP 探活决定屏幕常亮，修掉 v1.56 缓存页不触发离线的问题（v1.57）
+
+**v1.56 为什么没生效（如实记录）**：v1.56 把「恢复常亮」挂在 `onPageFinished()`、
+「撤常亮」挂在 `showOffline()`。真机验证发现：**WebView 一直显示缓存的看板页时，
+轮询失败只触发 JS 的 `AgentDash.offline()` 重连，既不重载页面也不走 `showOffline()`**；
+连续断网 65 秒，`KEEP_SCREEN_ON` 仍在、屏幕仍 ON。另外 v1.56 记录里那次「断网 36 秒
+复现」不成立 —— `ip link set rndis0 down` 需要 root，实际没生效，USB 共享一直通着，
+屏幕常亮是**正确**的。两条都在这里更正，不改 v1.56 的历史节。
+
+- **v1.57 改为原生探活单独决定**：`pcProbeTick` 每 5 秒在子线程 TCP connect
+  `baseHost():basePort()`（350ms 超时），连续 3 次失败（15 秒）才置 `pcOffline=true`
+  并撤常亮；一次成功就清零并恢复。**不再看 WebView 回调**，缓存页不会再骗过状态机。
+- **`basePort()` 必读**：UDP 发现可能回 18865 等备选端口，探活若写死 8865 会
+  永远判离线。端口从当前 `base` 现读，读不到才回落常量。
+- `showOffline()` 仍保留快速撤常亮（首次真进离线页时），但**恢复只由探活负责**。
+- 静态闸门 `tools/test_v157_standby.py` 17/17；v1.56 的闸门脚本由本版替换。
+- **真机证据待装机后补**：在线 `pc-probe-online` + `KEEP_SCREEN_ON`；断两条网络
+  15 秒后 `pc-probe-offline` + 标志消失 + 30 秒后 `mScreenState=OFF`；恢复网络
+  5 秒内 `pc-probe-online` + 标志回来。未验前不写「已验收」。
