@@ -1373,3 +1373,24 @@ Android 13+ 新装默认通知全关，权限没给时前台服务通知**不进
 ## v1.55 → v1.56 · 2026-12-08
 
 - fix(apk): 电脑离线自动放弃屏幕常亮，重连后恢复（v1.56）
+
+**问题**：用户反馈「电脑关了，第二天手机没电；手动关机就有电」。实测复现：
+手机连着电、App 在前台、屏超时设 30 秒，临时断网 36 秒后屏幕**仍然 ON**，
+窗口标志 `fl=KEEP_SCREEN_ON`。根因是 v1.46 加的「屏幕常亮」开关默认开，
+`applyKeepScreenFlag()` 在 onCreate/onStart/onResume 无条件加标志，
+`showOffline()` 只切提示页、**从不撤标志**——电脑关机不等于屏幕可以熄。
+MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）一直正常，
+所以耗电大头是**屏幕本身**，不是采集。
+
+- **只改 `MainActivity` 的三处**：新增 `pcOffline` 状态；`applyKeepScreenFlag()`
+  改为 `keepScreenOnEnabled() && !pcOffline`；`showOffline()` 在 `offlineShown`
+  早退**之前**置位并清标志（顺手 `evaluateJavascript(releaseAwake)` 兜底放页面
+  wakeLock）；`onPageFinished()` 只在 `url.startsWith("http")` 真加载成功时清回
+  并恢复。**没碰** MicService 的 `PARTIAL_WAKE_LOCK`、CamService 的深度待机、
+  前台服务、`START_STICKY`、`mic_auto`、系统屏幕设置。
+- **不引入新文案**：离线页中英并列原文未动，只改行为，不触发 i18n 双语同步。
+- `tools/test_v156_standby.py` 静态闸门 12/12（含「清标志必须在早退之前」、
+  「addFlags 全项目只有一处」、「WakeLock 与深度待机未被误删」）。
+- **真机证据待编译装机后补**（Pixel 3 XL / Android 12）：在线 `pc-online` +
+  `KEEP_SCREEN_ON`；断网 36 秒 `pc-offline` + 标志消失 + `mScreenState=OFF`；
+  恢复网络后 `pc-online` + 标志回来。未验前不写「已验收」。

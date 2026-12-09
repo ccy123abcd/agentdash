@@ -160,6 +160,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-03 | **〇·二 §4 工具否定结果≠事实**（两条独立证据 / 措辞「我这边没看到」） | 用空 adb 列表断言「手机没插」，被用户点名「犯了很多次」 |
 | 2026-12-08 | **四章 §10 端口被系统保留的识别与治本**：8865 绑不上先查 `excludedportrange` + `bind` 是否 10013，别只凭 netstat 判「服务没起」就狂重启；治本双击 `tools/fix_port_reserve.bat`（自动提权 + 重启 winnat，免重启电脑）；不动代码端口；watchdog 的 `port_reserved()` 只走异常路径 | 系统重启后 Hyper-V 保留段 8806-9405 吞掉 AgentDash 四端口，看门狗每 15s kill/launch 空转；用户「连不上」，且强调「改太多反而不稳定」 |
 | 2026-12-08 | **〇·二 §4 补充「别把沙箱限制说成用户环境问题」**：Agent 自身进程无管理员权限 ≠ 用户本机无权限；断言用户环境前先分清「我这边的限制」和「对方的配置」；修端口这类系统级操作，先读 README 里同类历史（adb 5037→15037 就是先例）再定方案 | 我把「沙箱进程没提权」说成「你本机没管理员权限」，被用户当场纠正「我本机就是管理员，你先查看项目 README」；同时我臆断「重启会重算保留段」，与 README 记录的「重启也无效」矛盾 |
+| 2026-12-08 | **四章 §14 屏幕常亮让位省电**：前台常亮改为「设置开且电脑在线」，离线自动撤标志、恢复自动加；只允许一处 addFlags；验收读窗口标志与 mScreenState | 用户实测电脑关了手机亮到没电，断网 36 秒复现 KEEP_SCREEN_ON 仍在 |
 | 2026-12-08 | **四章 §13 通知权限与渠道**：13+ 必须运行时申请 POST_NOTIFICATIONS（放 start*Service 内部）；拒绝通知也照常起服务；改 importance 必须换 channel id；13+ 无真机要注明未实测 | LABOR t_c1147cd711c6：App 声明却从不申请通知权限，13+ 审核员看到的是后台静默采集；Android 12 开发机永远复现不出来 |
 | 2026-12-08 | **四章 §12 包内容要拆开看**：出包后核对包内 VERSION / tools 白名单 / 隐私文件 / 体积量级；`tools/` 只按白名单复制，禁止整目录；`DEV_ONLY` 硬闸门不许注释掉 | v1.52 包 91MB（126MB opencv 混进随包 runtime）；查包时又发现 `tools/` 从来没进过包，三个功能从 v1.00 起静默失效 |
 | 2026-12-08 | **四章 §11 端口一律走 `portcfg`**：全项目唯一端口来源（现读 `read()` / 探测 `resolve()`）；候选只放 15001-49151；只记绑成功的端口；提权动作入口放托盘；验收要看到手机侧真实连接 | v1.50 只做了防御、没有出路，用户「连不上」仍未解决；实测 HTTP 端口可自动让位且手机靠发现协议自动跟随，无需重装 APK |
@@ -498,6 +499,22 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
   `MIN → LOW` 这类调整若只改常量不换 id，等于没改（v1.55 用 `agentdash_boot2`）。
 - **验收**：跑 `tools/test_v155_notification.py`（13 项静态）+ 真机拉下通知栏截图；
   13+ 无真机就在 handoff 里写明未实测，不许写"已验"。
+
+### 14. 屏幕常亮要让位给「电脑离线」的省电（v1.56 起）
+
+- **「App 在前台就常亮」是有条件的**：电脑关机 / 休眠 / 关掉看板后必须自动放弃
+  常亮，让系统 30 秒熄屏。用户实测过「不关手机第二天没电、关了就有电」，
+  这不是采集的锅——麦克风待机放锁（v0.49）与相机深度待机（v1.05）一直正常。
+- **唯一入口**：`FLAG_KEEP_SCREEN_ON` 只允许在 `applyKeepScreenFlag()` 一处
+  add/clear，判断条件是 `keep_screen 设置 && !pcOffline`。别处直接加标志会绕过
+  离线判断，等于把省电又关掉。
+- **状态翻转点固定**：进 `showOffline()` 置 `pcOffline=true`（必须在 `offlineShown`
+  早退**之前**）；`onPageFinished()` 的 `url.startsWith("http")` 分支清回 false。
+  不要用 `load()` 重试当「已连上」，那会在还没连上时提前恢复常亮。
+- **省电只省屏幕**：前台服务 / `PARTIAL_WAKE_LOCK` / `START_STICKY` / `mic_auto`
+  是设计特性，不跟着一起关（11-15 有过整组误关全量回滚的事故）。
+- **验收**：在线与离线各读一次 `dumpsys window windows` 的 `KEEP_SCREEN_ON`、
+  `dumpsys display` 的 `mScreenState`，等过 30 秒超时；日志只能当辅助证据。
 
 ## 五、回滚（每个版本都要能退回去）
 

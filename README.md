@@ -271,6 +271,22 @@
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
 
+### v1.56 续开发注意（屏幕常亮只在电脑在线时持有）
+
+- **用户实测**：电脑关机后手机一直亮到没电；手动关机手机版就有电。
+  断网 36 秒复现：`mScreenState=ON`、窗口 `fl=KEEP_SCREEN_ON`、屏超时 30 秒形同虚设。
+- **规矩**：`FLAG_KEEP_SCREEN_ON` 不再是「App 在前台就无条件挂」，而是
+  `keep_screen 设置 && !pcOffline`。离线由 `showOffline()` 置位，
+  在线由 `onPageFinished()` 的 http 分支复位。**别在别处直接 `addFlags`**，
+  全项目只允许 `applyKeepScreenFlag()` 一处，否则离线判断会被绕过去。
+- **清标志必须放在 `showOffline()` 的 `offlineShown` 早退之前**：第一次进离线
+  之后 `offlineShown` 一直为真，放后面等于没写。
+- **只撤屏幕常亮，不撤推流**：MicService 的 `PARTIAL_WAKE_LOCK` / 前台服务 /
+  CamService 深度待机 / 自启 / `mic_auto` 都是设计特性，别顺手关。
+- **验收要读窗口标志，不只看日志**：`dumpsys window windows | grep KEEP_SCREEN_ON`
+  + `dumpsys display | grep mScreenState` + `logcat -s AgentDashKeep:I` 三者一起看。
+- 静态闸门 `tools/test_v156_standby.py`（12 项）。
+
 ### v1.55 续开发注意（通知权限：13+ 必须运行时申请）
 
 - **Manifest 里声明 `POST_NOTIFICATIONS` 不等于能用**。SDK≥33 必须运行时申请，否则新装
