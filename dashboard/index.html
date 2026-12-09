@@ -2363,15 +2363,25 @@ async function loadUsage(){
 }
 
 let OFFLINE_HITS = 0;
-function setOnline(ok, label){
+// v1.59：reportPc=false 用于「授权锁定 403」——电脑明明在线，只是没权限，
+// 不能当成电脑离线去撤屏幕常亮。
+function setOnline(ok, label, reportPc){
   $('rConn').classList.toggle('off', !ok);
   $('rConnTx').textContent = label || (ok ? T('conn_ok') : T('conn_off'));
-  if (ok) { OFFLINE_HITS = 0; return; }
+  // v1.59：借用页面现有的 3 秒 tick 判定，零新增请求。
+  if (ok) {
+    OFFLINE_HITS = 0;
+    if (reportPc !== false) { try { AgentDash.pcState(true); } catch(e){} }
+    return;
+  }
   // v0.26：连续 2 次拿不到数据就让 App 重新找电脑（原 3 次，开机后要等更久）。
   // 可能换网卡了（WiFi 断了走 USB）；每次 req 有 5s 超时，不会因瞬时抖动误触发。
   OFFLINE_HITS++;
-  if (OFFLINE_HITS === 2 && window.AgentDash && window.AgentDash.offline) {
-    try { AgentDash.offline(); } catch(e){}
+  if (OFFLINE_HITS === 2) {
+    if (window.AgentDash && window.AgentDash.offline) {
+      try { AgentDash.offline(); } catch(e){}
+    }
+    if (reportPc !== false) { try { AgentDash.pcState(false); } catch(e){} }
   }
 }
 
@@ -3310,7 +3320,8 @@ function renderHealth(h){
 async function tick(){
   try {
     const r = await req('/api/stats', {headers: HDR, cache: 'no-store'}, 5000);
-    if (r.status === 403) { setOnline(false, T('conn_denied')); return; }
+    // v1.59：403 = 授权锁定，不是电脑离线，别撤常亮
+    if (r.status === 403) { setOnline(false, T('conn_denied'), false); return; }
     if (!r.ok) throw new Error('http');
     const d = await r.json();
     lastData = d;

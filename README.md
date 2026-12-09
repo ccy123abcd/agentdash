@@ -80,6 +80,7 @@
 | v1.56 | fix(apk): 电脑离线自动放弃屏幕常亮，重连后恢复（v1.56） | 已提交 + tag；详见 CHANGELOG |
 | v1.57 | fix(apk): 改用原生 TCP 探活决定屏幕常亮，修掉 v1.56 缓存页不触发离线的问题（v1.57） | 已提交 + tag；详见 CHANGELOG |
 | v1.58 | fix(apk): showOffline 不再抢常亮状态，探活唯一决定（v1.58） | 已提交 + tag；详见 CHANGELOG |
+| v1.59 | perf(phone): 屏幕常亮改事件驱动，去掉 5 秒常驻轮询，熄屏后零新增开销（v1.59） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 

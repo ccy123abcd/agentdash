@@ -107,15 +107,10 @@ public class MainActivity extends Activity {
     private boolean retrying = false;
     private boolean discovering = false;
     private boolean offlineShown = false;
-    // v1.56：电脑离线时主动放掉常亮，让手机按系统 30 秒自动熄屏省电。
+    // v1.59：电脑离线时主动放掉常亮，让手机按系统 30 秒自动熄屏省电。
     // 只影响屏幕：MicService/CamService 的前台服务与 PARTIAL_WAKE_LOCK 是设计特性，不动。
+    // v1.59：**不再有常驻轮询**。状态由页面现有的 3 秒 tick 桥接 + 解锁时一次性探活驱动。
     private volatile boolean pcOffline = false;
-    /** v1.57：原生探活。WebView 只显示缓存页时不会走 showOffline()，
-     *  所以常亮的恢复必须由原生层自己探电脑端口决定。5s × 3 次 = 15 秒确认离线。 */
-    private static final long PC_PROBE_MS = 5000L;
-    private static final int PC_OFFLINE_TICKS = 3;
-    private volatile boolean pcProbing = false;
-    private int pcFails = 0;   // 只在主线程改
     private boolean preferring = false;
     // v0.26：首屏加载超时兜底。开机后 USB 网络共享还没起来时，
     // WebView 会一直停在纯黑空白、不回调 onReceivedError，得自己计时给提示页。
@@ -252,7 +247,8 @@ public class MainActivity extends Activity {
         }, 1200);
 
         registerNetworkCallback();
-        handler.postDelayed(pcProbeTick, PC_PROBE_MS);   // v1.57：原生探活常亮
+        // v1.59：这里**不启动任何周期性探活**。页面 tick 负责在线判定，
+        // onResume 负责点亮手机时的一次性确认，熄屏后手机端零新增开销。
     }
 
     // ---- v0.47：网络恢复立即重连 --------------------------------------------
@@ -546,7 +542,7 @@ public class MainActivity extends Activity {
      *  v1.47：加 reason 参数并打日志——用户反复报「过一会儿还是暗」，得能查出是谁清的。 */
     private void applyKeepScreenFlag(String reason) {
         // v1.56：电脑不在线时，即便设置里「屏幕常亮」是开的也不持屏。
-        // v1.57：恢复由原生 pcProbeTick 探到电脑端口通了来做，不看 WebView 回调。
+        // v1.59：恢复由页面 tick 桥接 / 解锁时一次性探活驱动，无常驻轮询。
         boolean on = keepScreenOnEnabled() && !pcOffline;
         if (on) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -662,6 +658,18 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     enqueueSpeak(text);
+                }
+            });
+        }
+
+        /** v1.59：页面现有 3 秒 tick 的在线判定结果。迟滞（连续 2 次失败）
+         *  在页面侧做，这里只幂等切换，**零新增轮询、零新增网络请求**。 */
+        @JavascriptInterface
+        public void pcState(final boolean online) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    applyPcOnline(online, "page");
                 }
             });
         }
@@ -876,44 +884,39 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ---- v1.57：原生电脑探活（屏幕常亮的唯一决定者）----------------------
-    private final Runnable pcProbeTick = new Runnable() {
-        @Override
-        public void run() {
-            handler.postDelayed(this, PC_PROBE_MS);
-            if (pcProbing) return;
-            pcProbing = true;
-            final String host = baseHost();
-            final int port = basePort();
-            new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    final boolean ok = tcpAlive(host, port);
-                    handler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            pcProbing = false;
-                            onPcProbe(ok);
-                        }
-                    });
-                }
-            }).start();
-        }
-    };
+    // ---- v1.59：无常驻轮询的在线状态机 -----------------------------------
+    /** 一次性探活：只在用户点亮手机时调用一次，**绝不自我调度**。
+     *  熄屏后手机端不再有任何新增周期任务。 */
+    private void probeOnce() {
+        final String host = baseHost();
+        final int port = basePort();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final boolean ok = tcpAlive(host, port);
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        applyPcOnline(ok, "probe-once");
+                    }
+                });
+            }
+        }).start();
+    }
 
-    private void onPcProbe(boolean ok) {
+    /** 在线状态唯一写入口：页面 3 秒 tick 的桥接 / 解锁时一次性探活都走这里。
+     *  幂等：状态没变就不碰屏幕标志，避免抖动。 */
+    private void applyPcOnline(boolean ok, String reason) {
         if (ok) {
-            pcFails = 0;
             if (pcOffline) {
                 pcOffline = false;
-                applyKeepScreenFlag("pc-probe-online");
+                applyKeepScreenFlag("pc-online:" + reason);
             }
             return;
         }
-        pcFails++;
-        if (!pcOffline && pcFails >= PC_OFFLINE_TICKS) {
+        if (!pcOffline) {
             pcOffline = true;
-            applyKeepScreenFlag("pc-probe-offline");
+            applyKeepScreenFlag("pc-offline:" + reason);
             try {
                 if (web != null) web.evaluateJavascript(
                         "if(window.releaseAwake)window.releaseAwake()", null);
@@ -1094,7 +1097,7 @@ public class MainActivity extends Activity {
     private void showOffline() {
         // v1.58：这里**不再动 pcOffline**。真机验证发现重连期间 showOffline()
         // 会和原生探活互相抢状态（pc-offline / pc-probe-online 来回抖），
-        // 屏幕会跟着闪。屏幕常亮只由 pcProbeTick 一个地方决定。
+        // 屏幕会跟着闪。屏幕常亮只由 applyPcOnline 一个地方决定。
         if (offlineShown || web == null) return;
         offlineShown = true;
         boolean ever = getSharedPreferences(PREF, MODE_PRIVATE)
@@ -1427,6 +1430,9 @@ public class MainActivity extends Activity {
         // 等场景，用户点亮手机即触发，不必等页面轮询失败或 20 秒待机兜底。
         // 走后台线程，不阻塞 UI；discovering 标志会挡住重复发现。
         if (!discovering) reconnectAsync();
+        // v1.59：点亮手机时做**一次性**探活，几毫秒内决定是否恢复常亮。
+        // 不循环、不 postDelayed —— 熄屏后手机端零新增开销。
+        probeOnce();
         // v1.10：后台检查 APK 更新（6 小时一次；离线/旧电脑端静默跳过），
         // 绝不在 UI 线程请求，也不阻塞看板连接。
         try { Updater.check(this, base); } catch (Throwable ignored) { }
