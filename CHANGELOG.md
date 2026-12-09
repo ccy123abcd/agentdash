@@ -1311,6 +1311,34 @@ v1.50 只做到「识别 + 别空转」，**没有出路**——用户仍然连�
 
 - chore(pkg): 剔掉误装进随包 runtime 的 opencv，包体 91MB→45MB；打包加开发依赖硬闸门
 
+**问题**：打出来的 v1.52 包 **91MB**，而 v1.49 只有 45MB。查下来随包 `runtime/python/Lib/
+site-packages` 从 65MB 涨到 192MB，涨的 126MB 全是 **opencv（cv2）**——2026-12-05 处理图片时
+装进项目 runtime 的，`dashboard/` `zoomcam/` `tools/` 里**没有一行** import 它。
+
+- 把 `cv2` 与 `opencv_python-5.1.0.95.dist-info` 移出随包 runtime（存到项目外的
+  `E:/Projects/_unused_runtime/`，没删，要恢复直接移回）。
+- **`package_pc.py` 新增硬闸门 `DEV_ONLY`**：成品 zip 的 `site-packages` 里出现
+  cv2 / opencv / matplotlib / torch / scipy / pandas / jupyter / notebook / ipython
+  任一即 `SystemExit` 拒绝交付。要么移走，要么显式改名单（改名单 = 承认它确实要随包发）。
+  这类东西混进来只会让用户白下几十 MB，而且不报错、没人会注意。
+- 包体回到 **45.0 MB**，`numpy` / `PIL` 保留（`mic_bridge` 与 `zoomcam` 真的在用）。
+
 ## v1.53 → v1.54 · 2026-12-08
 
 - fix(pkg): 分发包补 tools/audio_route.py 与 fix_port_reserve.bat（这两个功能一直静默失效）；.port 不再进包
+
+**问题（查 v1.53 包内容时顺带发现的两个老坑）**：
+1. `tools/` **从来不在** `package_pc.py` 的 `copy_dir` 清单里，但运行时代码有三个地方要用：
+   `tray.py` 的「重设麦克风默认设备」（`tools/audio_route.py`）、`mic_bridge.py` 的
+   VB-Cable 抢默认播放设备保护（同上）、`tray_v2.py` 的「修复端口被系统占用」
+   （`tools/fix_port_reserve.bat`）。三处都是 `try/except` 兜着 —— **不报错，只是点了没反应**，
+   所以从 v1.00 起分发包里这几个功能一直是失效的，没人发现。
+2. `dashboard/.port`（v1.52 新增的实际端口记录）被 `copy_dir` 一起带进了包，
+   等于把开发机的端口状态发给新用户。
+
+- `package_pc.py` 按**白名单**只复制 `tools/audio_route.py` 与 `tools/fix_port_reserve.bat`，
+  **绝不整目录复制**——`tools/` 里还有 `sign_license.py`（私钥签发工具），一个字节都不能发。
+  缺文件直接 `SystemExit`，不再静默漏。
+- `.port` 加进 `IGNORE_PATTERNS`（复制与清理共用同一份清单，两处同时生效）。
+- 包体仍 45.0 MB，包内 `VERSION` = v1.54；已核验包内**有**两个 tools 文件、
+  **没有** `.port` / `sign_license.py` / `cv2`。

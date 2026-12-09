@@ -265,6 +265,23 @@
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
 
+### v1.54 续开发注意（打包别只看「成功」，要拆包看内容）
+
+- **两个老坑是查包内容才发现的**，不看包就一直不知道：
+  ① `tools/` 从来不在 `package_pc.py` 的复制清单里，但 `tray.py`（重设麦克风默认设备）、
+  `mic_bridge.py`（VB-Cable 默认播放设备保护）、`tray_v2.py`（修复端口被占用）都要用它，
+  三处都 `try/except` 兜着 → **不报错、点了没反应**，从 v1.00 起分发包里一直失效。
+  ② v1.52 新写的 `dashboard/.port` 被 `copy_dir` 带进包，等于把开发机端口发给新用户。
+- **规矩**：`tools/` 只按白名单复制（现在只有 `audio_route.py` + `fix_port_reserve.bat`），
+  **永远不要 `copy_dir("tools")`** —— 里面有 `sign_license.py` 私钥签发工具。
+  新增运行时工具时，同时改 `package_pc.py` 的白名单，否则又是一个静默失效。
+- **随包 runtime 有硬闸门**：`package_pc.py` 的 `DEV_ONLY` 名单（cv2/opencv/matplotlib/
+  torch/scipy/pandas/jupyter/notebook/ipython）命中即拒绝交付。v1.52 就是因为没人看包体，
+  126MB 的 opencv 一路进了 91MB 的包（正常 45MB）。
+- **验收要拆包**，不是看脚本打印 `[OK]`：
+  `python -c "import zipfile;z=zipfile.ZipFile(...);print([n for n in z.namelist() if n.endswith('VERSION')])"`
+  确认包内 `VERSION`、`tools/` 两个文件在、`.port`/`sign_license.py`/`cv2` 不在、体积没异常翻倍。
+
 ### v1.52 续开发注意（端口自动让位：8865 绑不上就换一个）
 
 - **新增 `dashboard/portcfg.py`**：全项目**唯一**的端口来源。规则是「8865 能绑就用 8865」，
