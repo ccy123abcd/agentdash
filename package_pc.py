@@ -1132,6 +1132,30 @@ def main():
                              % (bool(_tok), ",".join(_keys) or "-"))
     print("  - zip privacy audit: 无配置备份、无 token、无 API key")
 
+    # ---- v1.53：包体体检（随包 runtime 不许混进开发用的重依赖）-----------
+    # 事故：2026-12-05 为了处理图片，往项目 runtime 里装了 opencv；12-08 打 v1.52 包时
+    # 没人发现，包体从 45MB 涨到 91MB（cv2 未压缩 126MB，占随包 runtime 的一半以上），
+    # 而 dashboard/ zoomcam/ tools/ 里**没有一行** import cv2。
+    # 这类东西进交付包只会让用户白下几十 MB，所以做成硬闸门：要么删掉，要么显式改这份名单
+    # （改名单等于承认「它确实要随包发」，别再靠"这次先这样"糊过去）。
+    DEV_ONLY = ("cv2", "opencv_python", "matplotlib", "torch", "scipy", "pandas",
+                "jupyter", "notebook", "ipython")
+    with zipfile.ZipFile(ZIP) as _z:
+        _sp = "/runtime/python/Lib/site-packages/"
+        _hit = set()
+        for _n in _z.namelist():
+            if _sp not in _n:
+                continue
+            _p = _n.split(_sp, 1)[1].split("/")[0].lower()
+            for _d in DEV_ONLY:
+                if _p == _d or _p.startswith(_d + "-") or _p.startswith(_d + "."):
+                    _hit.add(_p)
+        if _hit:
+            raise SystemExit("拒绝交付：随包 runtime 里混进了开发依赖 -> "
+                             + ", ".join(sorted(_hit))
+                             + "（项目代码没用到；从 runtime/python/Lib/site-packages 移走再打）")
+    print("  - package audit: 随包 runtime 无开发用重依赖")
+
     # v1.04：给官网托管的小清单。**必须在 zip 生成后**才算得出 sha256/size。
     # download_url 留空是故意的：Morty 填真实直链之前，客户端 manifest() 校验失败，
     # 更新提示保持隐藏，不会出现「点了下不到」的按钮。
