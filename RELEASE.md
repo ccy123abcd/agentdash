@@ -438,8 +438,9 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
 - **根因**：注册表 `MaxUserPort=15000` 把动态端口范围压到 1024-15000，系统重启后
   Hyper-V/WSL 从中划保留段（实测 8806-9405），正好吞掉 AgentDash 四个端口。
   默认配置（49152-65535）的机器不会有这个问题。
-- **治本**：管理员运行 `tools/fix_port_reserve.bat` 恢复动态端口默认范围 + **重启电脑**，
-  保留段重分配后 8865 释放。不要改代码里的端口常量（手机 APK 写死 8865，改了手机就连不上），
+- **治本**：**双击** `tools/fix_port_reserve.bat`（脚本自动弹 UAC 提权）恢复动态端口默认范围，
+  并重启 `winnat` 让保留段立即重算，**不用重启电脑**；winnat 无效时再重启一次电脑。
+  不要改代码里的端口常量（手机 APK 写死 8865，改了手机就连不上），
   也不要去停 Hyper-V/WSL 系统服务（会动用户环境，违背「稳定性优先」）。
 - **代码侧只加防御**：`watchdog.py` 的 `port_reserved()` 只在健康检查失败时探测一次，
   识别到 10013 就跳过 kill/launch、写明确日志退避。**健康路径一行没碰**。
