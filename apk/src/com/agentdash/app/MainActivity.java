@@ -785,23 +785,56 @@ public class MainActivity extends Activity {
 
     private static final int REQ_CAMERA = 4711;
     private static final int REQ_MIC = 4712;
+    // v1.55（LABOR t_c1147cd711c6）：Android 13+ 的通知运行时权限。
+    // 12 及以下不存在这个权限，下面 withNotificationPermission() 直接放行，行为零变化。
+    private static final int REQ_NOTIFICATION = 4713;
+    /** 等通知权限结果再执行的操作。可能同时点 cam + mic，所以用队列而不是单个 Runnable。 */
+    private final ArrayList<Runnable> pendingAfterNotification = new ArrayList<Runnable>();
+
+    /** v1.55：启用推流前先申请 POST_NOTIFICATIONS，回调里再起前台服务。
+     *  @return true=已立即执行 action；false=已异步申请，等 onRequestPermissionsResult */
+    private boolean withNotificationPermission(final Runnable action) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingAfterNotification.add(action);
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_NOTIFICATION);
+            return false;
+        }
+        action.run();
+        return true;
+    }
+
     private String camHost = null;
     private String micHost = null;
 
+    // v1.55：权限门槛放在 start*Service() 里面，所有入口（按钮、autoStartMic、
+    // REQ_CAMERA/REQ_MIC 回调、后台自动拉起）都自动覆盖，不用逐个改调用点。
     private void startCamService() {
-        Intent i = new Intent(this, CamService.class);
-        i.setAction(CamService.ACTION_START);
-        i.putExtra(CamService.EXTRA_HOST, camHost);
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
-        else startService(i);
+        withNotificationPermission(new Runnable() {
+            @Override
+            public void run() {
+                Intent i = new Intent(MainActivity.this, CamService.class);
+                i.setAction(CamService.ACTION_START);
+                i.putExtra(CamService.EXTRA_HOST, camHost);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+                else startService(i);
+            }
+        });
     }
 
     private void startMicService() {
-        Intent i = new Intent(this, MicService.class);
-        i.setAction(MicService.ACTION_START);
-        i.putExtra(MicService.EXTRA_HOST, micHost);
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
-        else startService(i);
+        withNotificationPermission(new Runnable() {
+            @Override
+            public void run() {
+                Intent i = new Intent(MainActivity.this, MicService.class);
+                i.setAction(MicService.ACTION_START);
+                i.putExtra(MicService.EXTRA_HOST, micHost);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+                else startService(i);
+            }
+        });
     }
 
     @Override
@@ -819,6 +852,15 @@ public class MainActivity extends Activity {
             } else {
                 MicService.msg = "error:没给录音权限";
             }
+        } else if (req == REQ_NOTIFICATION) {
+            // v1.55：用户拒绝通知也照常起服务 —— 通知只是提示，不是采集权限，
+            // 拒了就把摄像头/麦克风一起废掉属于功能倒退。13+ 上通知不显示是系统行为。
+            if (res.length > 0 && res[0] != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                Log.i("AgentDashNotif", "POST_NOTIFICATIONS denied; FGS still starts");
+            }
+            ArrayList<Runnable> pending = new ArrayList<Runnable>(pendingAfterNotification);
+            pendingAfterNotification.clear();
+            for (Runnable r : pending) r.run();
         }
     }
 

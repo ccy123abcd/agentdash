@@ -28,7 +28,9 @@ import android.util.Log;
  */
 public class BootService extends Service {
     private static final String TAG = "AgentDashBoot";
-    private static final String CH = "agentdash_boot";
+    // v1.55：换 channel id 而不是只改 importance —— Android 对已存在的渠道
+    // 忽略重要性修改（除非卸载重装），换新 id 才能让 MIN → LOW 真正生效。
+    private static final String CH = "agentdash_boot2";
     private static final int NID = 3240;
 
     @Override
@@ -57,7 +59,7 @@ public class BootService extends Service {
                     (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(new NotificationChannel(
-                        CH, "开机启动", NotificationManager.IMPORTANCE_MIN));
+                        CH, "开机启动", NotificationManager.IMPORTANCE_LOW));
             }
             Notification.Builder b = Build.VERSION.SDK_INT >= 26
                     ? new Notification.Builder(this, CH)

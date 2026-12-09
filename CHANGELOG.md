@@ -1342,3 +1342,7 @@ site-packages` 从 65MB 涨到 192MB，涨的 126MB 全是 **opencv（cv2）**�
 - `.port` 加进 `IGNORE_PATTERNS`（复制与清理共用同一份清单，两处同时生效）。
 - 包体仍 45.0 MB，包内 `VERSION` = v1.54；已核验包内**有**两个 tools 文件、
   **没有** `.port` / `sign_license.py` / `cv2`。
+
+## v1.54 → v1.55 · 2026-12-08
+
+- fix(apk): 13+ 启用推流前申请通知权限；开机通知渠道 MIN→LOW（v1.55）

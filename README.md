@@ -76,6 +76,7 @@
 | v1.52 | feat(port): 8865 被系统保留段独占时自动让位，手机靠发现协议跟随（v1.52） | 已提交 + tag；详见 CHANGELOG |
 | v1.53 | chore(pkg): 剔掉误装进随包 runtime 的 opencv，包体 91MB→45MB；打包加开发依赖硬闸门 | 已提交 + tag；详见 CHANGELOG |
 | v1.54 | fix(pkg): 分发包补 tools/audio_route.py 与 fix_port_reserve.bat（这两个功能一直静默失效）；.port 不再进包 | 已提交 + tag；详见 CHANGELOG |
+| v1.55 | fix(apk): 13+ 启用推流前申请通知权限；开机通知渠道 MIN→LOW（v1.55） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
