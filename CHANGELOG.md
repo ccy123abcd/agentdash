@@ -1478,4 +1478,9 @@ MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）�
 
 **验收**：静态闸门 `tools/test_v160_discover.py` 15/15（含故障态场景 A：PC 挂旧 USB IP、手机只有 WiFi 时回 WiFi）；`py_compile` dashboard/netinfo.py + server.py 全过。**未做真机重启验证**：改的是运行代码，需重启 PC 端服务才生效；用户当前页面在线、未打断，留待用户重启后实测（下次休眠恢复不点弹窗能否自连）。
 
+**四件同号（2026-12-09 用户定「发布版都要全部一起提交，版本统一起来」）**：本版按发布版口径，
+手机端源码虽零改动，仍把 `versionCode/versionName` 159→160 升号重打包，与 PC zip 同号。
+普通 APK / Play APK / Play AAB / PC zip 四件全部 v1.60；EULA 三处戳 + Setup v1.60 iss 同步。
+此前「对外包可低一位」的旧规就此废止。
+
 **回滚**：`git reset --hard v1.59`；二进制回退用 `dist/` 里的 v1.59 PC 包。
