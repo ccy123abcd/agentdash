@@ -81,6 +81,7 @@
 | v1.57 | fix(apk): 改用原生 TCP 探活决定屏幕常亮，修掉 v1.56 缓存页不触发离线的问题（v1.57） | 已提交 + tag；详见 CHANGELOG |
 | v1.58 | fix(apk): showOffline 不再抢常亮状态，探活唯一决定（v1.58） | 已提交 + tag；详见 CHANGELOG |
 | v1.59 | perf(phone): 屏幕常亮改事件驱动，去掉 5 秒常驻轮询，熄屏后零新增开销（v1.59） | 已提交 + tag；详见 CHANGELOG |
+| v1.60 | fix(pc): UDP 发现按请求来源链路回地址，修掉休眠恢复后必须手点 Windows USB 弹窗才能连上 (v1.60) | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -273,6 +274,20 @@
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
+
+### v1.60 续开发注意（UDP 发现回包按来源链路，不再无条件 USB 优先）
+
+- **别把 `netinfo.info()["usb"]` 当万能首选**：休眠恢复后 Windows 弹"USB 网络连接"
+  确认框、用户没点之前，RNDIS 网卡可能还挂着旧 IP 但实际不通。旧逻辑
+  `usb or local_ip_for()` 把这个到不了的地址回给只有 WiFi 的手机 → 手机一直
+  卡在"正在寻找电脑"，必须手动点弹窗才恢复（2026-12-09 实测复现）。
+- **正确姿势**：`netinfo.reply_ip_for()` 按请求源 IP 判链路——USB 网段来的回 USB
+  （保留 USB 优先）、WiFi 来的回 WiFi、认不出按系统路由。回包里仍带实际端口
+  `PORT`，手机自动跟随，不用重装 APK。
+- **`link_of_in()` 是纯函数**，网卡数据可注入，单测不用真跑 `ipconfig`；
+  `reply_ip_for` 内部用 `info(force=True)` 绕开 10 秒缓存，避免拿到休眠前的旧 IP。
+- **静态闸门** `tools/test_v160_discover.py`（15 项，含故障态场景 A）。
+- **生效条件**：改的是 PC 端运行代码，必须重启看板服务；手机端零改动。
 
 ### v1.59 续开发注意（无常驻轮询：状态由事件驱动）
 

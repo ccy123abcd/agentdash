@@ -189,6 +189,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **四章 §6「屏幕常亮是设置项」**：`keep_screen` 存 config + APK 偏好；Java 走 `applyKeepScreenFlag()` 不再写死；前端 wakeLock 同受控；`tools/test_v146_keep_screen.py` 为闸门 | 用户反馈「过一段时间屏幕就暗」，要求加进设置；实测前台本来常亮，退后台才暗 |
 | 2026-12-02 | **三章「PC 侧也要跟版本号走」**：`VERSION` 一动，PC 侧 Setup exe / PC zip 必须同版重出，即使代码零改动；闸门换成跟 `VERSION` 推导的 `tools/test_four_artifacts.py`（原 `test_v143_release.py` 写死 1.43，保留作历史） | v1.44~v1.46 只出手机端两件，PC 停在 v1.43，四件长期不同号；用户：「PC 也改版本就好了呀，没变化就直接加版本号，保持一致即可」 |
 | 2026-12-02 | **四章「EULA 版本戳也是四件同号的一部分」**：`installer/EULA.txt` 三处戳（标题 / 英文第三方 / 中文第三方）必须与 `VERSION` 同步，改完要**重编 Setup exe**，否则 exe 里嵌的是旧版 EULA | v1.46 补打 PC 时只改了 iss 忘了 EULA，编译出来的 exe 里 EULA 还写 v1.43，只能废弃重编 |
+| 2026-12-09 | **四章 §17 多网卡回包按来源链路**（USB/WiFi/VPN 从哪来回哪去，别无条件优先某个；`reply_ip_for` + 纯函数 `link_of_in` + 故障态单测） | 休眠恢复后 Windows 弹 USB 网络确认框，RNDIS 挂旧 IP 不通，旧逻辑无条件回 USB 地址，手机卡在"正在寻找电脑"必须手点弹窗 |
 
 ## 三、产品版专属边界
 
@@ -551,6 +552,19 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
 - **静态闸门** `tools/test_v159_standby.py` 必须包含「轮询确已删除」的逐项检查
   （`PC_PROBE_MS` / `postDelayed(this` / `onCreate` 不启动周期任务等），
   防止以后有人把循环又加回来。
+
+### 17. 多网卡回包要按"来源链路"，别无条件优先某一个（v1.60 起）
+
+- **事故**：休眠恢复后 Windows 弹"USB 网络连接"确认框，用户没点之前 RNDIS
+  网段实际不通、但网卡还挂着旧 IP。`server.py` 的 `discover_loop()` 旧逻辑
+  `netinfo.info()["usb"] or local_ip_for(src)` 无条件 USB 优先，把这个到不了的
+  地址回给只有 WiFi 的手机 → 手机一直卡在"正在寻找电脑"，必须手动点弹窗才连上。
+- **规矩**：PC 有多个网卡（USB / WiFi / VPN）时，**回给客户端的地址要按请求来源
+  链路选**：从哪条链路收到就回哪条链路的地址，认不出来源再按系统路由选，最后
+  才兜底。别因为"某条链路通常更稳"就无条件优先它——它不通的时候就坑人。
+- **落地**：`netinfo.reply_ip_for()` + 纯函数 `link_of_in()`（可注入网卡数据单测）；
+  `info(force=True)` 绕开 10 秒缓存拿不到旧 IP；静态闸门 `tools/test_v160_discover.py`
+  必须包含"PC 挂旧 USB IP、手机只有 WiFi → 回 WiFi"这个故障态场景。
 
 ## 五、回滚（每个版本都要能退回去）
 

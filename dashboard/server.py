@@ -2124,9 +2124,14 @@ def discover_loop():
             data, addr = s.recvfrom(512)
             if not data.strip().upper().startswith(DISCOVER_REQ):
                 continue
-            # USB 网络共享优先：手机自己就是 RNDIS 网段的网关（v1.33：注释里的具体网段换通用示例），
-            # 只要共享开着就一定连得上，比 WiFi 稳得多。共享没开才退回按路由选。
-            ip = netinfo.info()["usb"] or local_ip_for(addr[0])
+            # v1.60：按请求来源链路回地址，不再无条件 USB 优先。
+            # 休眠恢复后 Windows 弹「USB 网络连接」确认框、用户没点之前，
+            # RNDIS 网卡可能还挂着旧 IP 但实际不通：旧逻辑把这个 USB IP
+            # 回给只有 WiFi 的手机，手机拿到连不上的地址一直卡在
+            # 「正在寻找电脑」，必须手动点弹窗才恢复。
+            # USB 网段来的请求仍回 USB（保留 USB 优先），WiFi 来的回 WiFi。
+            ip = netinfo.reply_ip_for(addr[0],
+                                      via=local_ip_for(addr[0]))
             if not ip:
                 continue
             s.sendto(DISCOVER_RSP + f"{ip}:{PORT}".encode(), addr)
