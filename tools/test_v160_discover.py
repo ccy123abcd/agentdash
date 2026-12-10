@@ -48,42 +48,42 @@ check("link_of 复用 link_of_in", "return link_of_in(ip, info())" in ni_src)
 check("回包仍带实际端口 PORT", "DISCOVER_RSP + f\"{ip}:{PORT}\"" in server)
 
 # ---- 行为单测：注入网卡数据，验证各链路的回包地址 -------------------------
-# 场景 A：休眠恢复故障态 —— PC 的 RNDIS 挂着旧 IP（10.130.166.148），
-#         但手机只有 WiFi（192.168.1.83）在发包。必须回 WiFi，不能回 USB。
-fault = {"usb": "10.130.166.148", "wifi": "192.168.1.103"}
+# 场景 A：休眠恢复故障态 —— PC 的 RNDIS 挂着旧 IP（192.168.42.148），
+#         但手机只有 WiFi（192.168.55.83）在发包。必须回 WiFi，不能回 USB。
+fault = {"usb": "192.168.42.148", "wifi": "192.168.55.103"}
 check("A 休眠恢复:WiFi来源回WiFi(不回失效USB)",
-      netinfo.reply_ip_for("192.168.1.83", data=fault,
-                           via="192.168.1.103") == "192.168.1.103")
+      netinfo.reply_ip_for("192.168.55.83", data=fault,
+                           via="192.168.55.103") == "192.168.55.103")
 
 # 场景 B：USB 共享正常 —— 手机从 USB 网段发包，仍回 USB（保留 USB 优先）
 check("B USB来源回USB(保留USB优先)",
-      netinfo.reply_ip_for("10.130.166.126", data=fault,
-                           via="10.130.166.148") == "10.130.166.148")
+      netinfo.reply_ip_for("192.168.42.126", data=fault,
+                           via="192.168.42.148") == "192.168.42.148")
 
 # 场景 C：只有 WiFi，没有 USB 网卡 —— 回 WiFi
-wifi_only = {"usb": "", "wifi": "192.168.1.103"}
+wifi_only = {"usb": "", "wifi": "192.168.55.103"}
 check("C 无USB网卡:WiFi来源回WiFi",
-      netinfo.reply_ip_for("192.168.1.83", data=wifi_only,
-                           via="192.168.1.103") == "192.168.1.103")
+      netinfo.reply_ip_for("192.168.55.83", data=wifi_only,
+                           via="192.168.55.103") == "192.168.55.103")
 
 # 场景 D：跨网段（手机在别的网段，经路由）—— 认不出链路，按系统路由 via
 check("D 跨网段:按系统路由 via",
       netinfo.reply_ip_for("172.20.10.5", data=fault,
-                           via="192.168.1.103") == "192.168.1.103")
+                           via="192.168.55.103") == "192.168.55.103")
 
 # 场景 E：认不出且无 via —— 最后兜底 USB
 check("E 认不出且无via:兜底USB",
       netinfo.reply_ip_for("172.20.10.5", data=fault, via=None)
-      == "10.130.166.148")
+      == "192.168.42.148")
 
 # 场景 F：认不出、无 via、也无 USB —— 兜底 WiFi
 check("F 无via无USB:兜底WiFi",
       netinfo.reply_ip_for("172.20.10.5", data=wifi_only, via=None)
-      == "192.168.1.103")
+      == "192.168.55.103")
 
 # 链路判断纯函数
-check("link_of_in 认 USB", netinfo.link_of_in("10.130.166.126", fault) == "usb")
-check("link_of_in 认 WiFi", netinfo.link_of_in("192.168.1.83", fault) == "wifi")
+check("link_of_in 认 USB", netinfo.link_of_in("192.168.42.126", fault) == "usb")
+check("link_of_in 认 WiFi", netinfo.link_of_in("192.168.55.83", fault) == "wifi")
 check("link_of_in 认 other", netinfo.link_of_in("8.8.8.8", fault) == "other")
 
 print("\n%d/%d 通过" % (sum(ok), len(ok)))
