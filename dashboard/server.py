@@ -47,6 +47,8 @@ import wake                # v1.05：手机省电待机后，电脑端按昨晚�
 import license_core        # v0.28：S3 授权（Ed25519 验签 / 试用 / 换绑 / Pro 门控）
 import homescreen_page     # v0.43：iPhone 主屏幕专用引导页（模块顶部导入，别写成局部 import）
 import diagnostics         # v1.08：匿名诊断回传（opt-in，默认关，脱敏）
+import pair_auth           # v1.61：配对窗口 + PC 确认 + 鉴权失败限速
+import bridge_auth         # v1.61：cam/mic 桥 token 握手
 
 try:
     from pycaw.pycaw import AudioUtilities
@@ -332,7 +334,10 @@ def ensure_token(cfg, path, is_dist=False, stable=None):
     except Exception:
         pass
 
-    cfg["token"] = secrets.token_hex(8)     # 16 位十六进制
+    # v1.61：token 从 16 位十六进制（64 bit）加长到 128 bit（32 位十六进制）。
+    # 只影响「新生成」的 token；老客户 apps.json 里已有的 token 原样保留，
+    # 避免升级后把已配对手机锁在门外（取舍见 CHANGELOG v1.61）。
+    cfg["token"] = secrets.token_hex(16)    # v1.61：128 bit
     _write_token(cfg, path, stable)
     return cfg["token"]
 
@@ -341,6 +346,39 @@ def ensure_token(cfg, path, is_dist=False, stable=None):
 # 零新增标记文件，也不会误动自用版现有的固定 token。
 TOKEN = ensure_token(CONFIG, CONFIG_PATH,
                      is_dist=os.path.isfile(os.path.join(PROJ, "VERSION")))
+
+# v1.61：把本机 token 注入桥握手模块（桥与 server 同进程，共享这一份）。
+bridge_auth.configure(TOKEN)
+
+# ---- v1.61：配对确认（PC 弹窗）---------------------------------------------
+# 服务进程弹 MessageBox 需要用户在本机点一下，用户同意的 nonce 记到这里；
+# 手机轮询 /api/pair?poll=<nonce> 时才真正发 token。只存 nonce，不存 token。
+_PAIR_APPROVED = set()
+_PAIR_APPROVED_LOCK = threading.Lock()
+
+
+def _pair_approved(nonce):
+    with _PAIR_APPROVED_LOCK:
+        return str(nonce) in _PAIR_APPROVED
+
+
+def _pair_prompt(nonce, ip):
+    """弹 PC 确认框：显示请求设备 IP，用户同意才把 nonce 记为已批准。"""
+    try:
+        s = i18n.ui_strings(current_locale())
+        title = s.get("pair_prompt") or "AgentDash"
+        text = (s.get("pair_ask") or
+                "设备 IP：{ip}\n\n这是你的新设备吗？点『是』才发凭证。").format(ip=ip)
+        # MB_YESNO(0x4) | MB_ICONQUESTION(0x20) | MB_TOPMOST(0x40000)
+        ret = ctypes.windll.user32.MessageBoxW(None, text, title, 0x40024)
+        if ret == 6:      # IDYES
+            with _PAIR_APPROVED_LOCK:
+                _PAIR_APPROVED.add(str(nonce))
+            pair_auth.confirm(nonce, True)   # 消费 pending，留 approved 给轮询
+        else:
+            pair_auth.confirm(nonce, False)
+    except Exception:
+        pair_auth.confirm(nonce, False)      # 弹窗失败 = 拒绝（fail-closed）
 
 
 def is_lan_ip(s):
@@ -1275,7 +1313,19 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _authed(self):
-        return self.headers.get("X-Token", "") == TOKEN
+        # v1.61：鉴权失败限速 —— 同 IP 连续失败 N 次锁 5 分钟。
+        # 本机（127.0.0.1）不参与限速：托盘/看板自己高频调，锁住会自锁。
+        src = self.client_address[0] if self.client_address else ""
+        remote = src not in ("127.0.0.1", "::1")
+        if remote and pair_auth.is_locked(src):
+            return False
+        ok = self.headers.get("X-Token", "") == TOKEN
+        if remote:
+            if ok:
+                pair_auth.success(src)
+            else:
+                pair_auth.fail(src)
+        return ok
 
     def _authed_any(self, query):
         """<img> 带不了请求头，所以图标接口额外允许 ?k= 传 token"""
@@ -1350,15 +1400,70 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
         # 系统看门狗用的极简健康检查：无需 token、不碰代理、不依赖任何子系统
         if u.path == "/api/ping":
             return self._send(200, '{"ok":true,"ts":%d}' % int(time.time()))
-        # ---- v0.44：局域网自动配对 -----------------------------------------
-        # 出厂 token 为空、PC 首启随机生成；手机/浏览器连上 8865 后先来这里
-        # 取一次，之后照旧用 X-Token / ?k=。只对局域网来源开放，token 不出网。
-        # 旧版 PC 没有这个路由（404），新 APK 会退回 legacy token 兜底。
+        # v1.61：托盘开配对窗口（本机-only，无需 token —— 新设备本来就没有 token）
+        # 只允许 127.0.0.1：局域网攻击者不能自己开窗口。托盘点菜单调这个。
+        if u.path == "/api/pair/open":
+            src = self.client_address[0] if self.client_address else ""
+            if src not in ("127.0.0.1", "::1"):
+                return self._send(403, '{"error":"local_only"}')
+            until = pair_auth.open_window()
+            return self._send(200, json.dumps(
+                {"ok": True, "seconds": pair_auth.WINDOW_SECONDS,
+                 "until": int(until)}, ensure_ascii=False))
+        if u.path == "/api/pair/status":
+            src = self.client_address[0] if self.client_address else ""
+            if src not in ("127.0.0.1", "::1"):
+                return self._send(403, '{"error":"local_only"}')
+            return self._send(200, json.dumps({
+                "open": pair_auth.window_open(),
+                "remaining": pair_auth.window_remaining(),
+                "pending": pair_auth.pending_list(),
+            }, ensure_ascii=False))
+        # ---- v0.44 → v1.61：配对口收紧 -------------------------------------
+        # v1.61 安全修复：旧逻辑对任何局域网来源直接发 token，等于把鉴权拱手让人。
+        # 新逻辑：
+        #   · 带正确 token（X-Token / ?k=）= 已配对设备，直接放行（升级不锁门）；
+        #   · 不带 token = 新设备，必须 PC 上有 2 分钟配对窗口，且用户在弹窗点了同意；
+        #   · 窗口外 / 未确认 / 拒绝 / 超时一律 403，响应体绝不含 token。
+        # 老 APK（没有 token 缓存）要走一次配对窗口，更新说明里写清。
         if u.path == "/api/pair":
             src = self.client_address[0] if self.client_address else ""
             if not is_lan_ip(src):
                 return self._send(403, '{"error":"lan_only"}')
-            return self._send(200, json.dumps({"token": TOKEN}, ensure_ascii=False))
+            if pair_auth.is_locked(src):
+                return self._send(403, '{"error":"rate_limited"}')
+            # 已配对：请求自带正确 token → 自愈放行，不受窗口管辖
+            carried = (self.headers.get("X-Token", "")
+                       or parse_qs(u.query).get("k", [""])[0])
+            if carried and carried == TOKEN:
+                pair_auth.success(src)
+                return self._send(200, json.dumps({"token": TOKEN},
+                                                  ensure_ascii=False))
+            # 新设备：必须窗口开着
+            if not pair_auth.window_open():
+                pair_auth.fail(src)
+                return self._send(403, '{"error":"pair_locked"}')
+            # 轮询已确认的请求
+            nonce = parse_qs(u.query).get("poll", [""])[0]
+            if nonce:
+                ok, ip = pair_auth.confirm(nonce, True) if _pair_approved(nonce) \
+                    else (False, "")
+                if ok:
+                    pair_auth.success(src)
+                    return self._send(200, json.dumps({"token": TOKEN},
+                                                      ensure_ascii=False))
+                return self._send(403, '{"error":"pair_pending"}')
+            # 新建待确认请求，PC 弹窗问用户（授权状态在 pair_auth 里，
+            # 弹窗线程异步写回 _approved set）
+            nonce = secrets.token_hex(8)
+            if not pair_auth.create_request(src, nonce):
+                pair_auth.fail(src)
+                return self._send(403, '{"error":"pair_locked"}')
+            threading.Thread(target=_pair_prompt,
+                             args=(nonce, src), daemon=True).start()
+            return self._send(200, json.dumps(
+                {"pending": True, "poll": nonce, "ip": src},
+                ensure_ascii=False))
         # ---- v1.10：APK 自更新元数据 + 下载 --------------------------------
         # APK 是免费的，下载接口不加鉴权；只从本机随包目录读，不接受任何路径参数。
         if u.path in ("/api/apk/latest", "/api/apk/download"):
@@ -1412,10 +1517,13 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
         # 只下载了电脑端的用户，托盘会把他带到 /setup；这个页面不需要 token。
         if u.path == "/setup":
             import setup_page
-            # v0.44：本机连接卡片要带这台机器随机生成的 token，
-            # 只给局域网来源看；非局域网来源仍是无 token 的普通安装引导页。
+            # v1.61：token 不再对任何局域网来源直接显示。
+            # 只有「已配对（URL 带正确 ?k=）」或「配对窗口开着且用户已确认」才给；
+            # 其余来源看到的是无 token 的普通安装引导页 —— 堵住 /setup 泄凭证。
             src = self.client_address[0] if self.client_address else ""
-            pair_token = TOKEN if is_lan_ip(src) else ""
+            carried = parse_qs(u.query).get("k", [""])[0]
+            trusted = (carried == TOKEN and bool(carried)) or pair_auth.window_open()
+            pair_token = TOKEN if (is_lan_ip(src) and trusted) else ""
             return self._send(200, setup_page.render(
                 current_locale(), local_ips(), token=pair_token, port=PORT),
                 "text/html; charset=utf-8")

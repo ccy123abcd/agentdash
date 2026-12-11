@@ -474,6 +474,17 @@ def main():
         """v0.27：只装了电脑端的用户，用这个菜单看「还差手机端」的说明和本地 APK 下载。"""
         webbrowser.open(SETUP_URL)
 
+    def allow_pair():
+        """v1.61：开 2 分钟配对窗口，让新手机/浏览器能连。已配对设备不用点这个。"""
+        try:
+            url = "http://127.0.0.1:%d/api/pair/open" % portcfg.read()
+            with OPENER.open(url, timeout=5) as r:
+                r.read()
+            U = _tray_ui()
+            tray.notify("AgentDash", U.get("pair_done", "配对窗口已开启 2 分钟，请在手机上完成连接。"))
+        except Exception:
+            log.warning("开配对窗口失败", exc_info=True)
+
     def open_license():
         """v0.28：授权面板只在电脑浏览器渲染（APK 里没有），托盘直接带到设置页。"""
         webbrowser.open(legacy.dash_url() + "#settings")
@@ -642,6 +653,7 @@ def main():
     tray.add_item(lambda: _T("desk_m3"), open_license)    # v0.28 → 电脑端设置页
     tray.add_item(lambda: _T("desk_m4"), copy_url)
     tray.add_item(lambda: _T("desk_m5"), usb_tether)
+    tray.add_item(lambda: _T("desk_pair"), allow_pair)    # v1.61 配对窗口（安全）
     tray.add_separator()
     tray.add_item(lambda: _T("desk_m6"), do_restart)
     tray.add_item(lambda: _T("desk_m7"), retry_install)   # v0.27 不用等 30 秒巡检

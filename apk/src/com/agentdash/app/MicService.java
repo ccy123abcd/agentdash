@@ -56,6 +56,8 @@ public class MicService extends Service {
     public static final String ACTION_START = "mic.start";
     public static final String ACTION_STOP = "mic.stop";
     public static final String EXTRA_HOST = "host";
+    /** v1.61：桥握手 token，连接首包发给 PC 验证（鉴权加固） */
+    public static final String EXTRA_TOKEN = "auth_token";
     /** 可选：指定采集源，0=自动（默认走下面的优先级） */
     public static final String EXTRA_SRC = "src";
 
@@ -141,6 +143,8 @@ public class MicService extends Service {
     private Socket sock;
     private PowerManager.WakeLock wl;   // 屏幕熄灭也持续采麦用的唤醒锁
     private OutputStream out;
+    /** v1.61：连接首包发给 PC 的握手 token（AGENTAUTH <token>\n） */
+    private volatile String authToken = "";
 
     /** 免提通路用到的对象：AudioManager + 系统级 AGC / 降噪 */
     private AudioManager am;
@@ -215,6 +219,10 @@ public class MicService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_HOST)) {
             String h = intent.getStringExtra(EXTRA_HOST);
             if (h != null && h.trim().length() > 0) setHosts(h);
+        }
+        if (intent != null && intent.hasExtra(EXTRA_TOKEN)) {
+            String t = intent.getStringExtra(EXTRA_TOKEN);
+            authToken = (t == null) ? "" : t;
         }
         if (intent != null && intent.hasExtra(EXTRA_SRC)) {
             int s = intent.getIntExtra(EXTRA_SRC, 0);
@@ -890,6 +898,12 @@ public class MicService extends Service {
                 s.setTcpNoDelay(true);
                 sock = s;
                 out = s.getOutputStream();
+                // v1.61：连接首包发 token 握手，PC 验不过会立即断开。
+                String tok = authToken;
+                if (tok != null && tok.length() > 0) {
+                    out.write(("AGENTAUTH " + tok + "\n").getBytes("UTF-8"));
+                    out.flush();
+                }
                 hostIdx = i;
                 activeHost = h;
                 msg = "linked " + h;

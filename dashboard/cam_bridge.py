@@ -93,6 +93,21 @@ def _push(jpeg):
 def _serve_conn(conn, addr):
     global _CONN_SEQ, _CUR_CONN
     ip = addr[0]
+    # v1.61 安全修复：先验 token 握手，验不过立即断开（fail-closed）。
+    # 老 APK 无握手 → 只有配对窗口开着时放行一次并提示升级。
+    try:
+        import bridge_auth
+        ok, legacy = bridge_auth.read_handshake(conn, allow_legacy=True)
+    except Exception:
+        ok, legacy = False, False       # 鉴权模块缺失 = 一律拒绝
+    if not ok:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return
+    if legacy:
+        print("[cam_bridge] 老版 APK 在配对窗口内放行一次，请升级到 v1.61")
     conn.settimeout(15)
     with _LOCK:
         _CONN_SEQ += 1

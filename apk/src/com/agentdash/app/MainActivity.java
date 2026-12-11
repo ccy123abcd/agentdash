@@ -838,6 +838,8 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(MainActivity.this, CamService.class);
                 i.setAction(CamService.ACTION_START);
                 i.putExtra(CamService.EXTRA_HOST, camHost);
+                // v1.61：桥握手 —— 把这台电脑缓存的 token 传给服务，连接首包发给 PC 验证
+                i.putExtra(CamService.EXTRA_TOKEN, savedToken(camHost));
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
                 else startService(i);
             }
@@ -851,6 +853,8 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(MainActivity.this, MicService.class);
                 i.setAction(MicService.ACTION_START);
                 i.putExtra(MicService.EXTRA_HOST, micHost);
+                // v1.61：桥握手 —— 把这台电脑缓存的 token 传给服务，连接首包发给 PC 验证
+                i.putExtra(MicService.EXTRA_TOKEN, savedToken(micHost));
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
                 else startService(i);
             }

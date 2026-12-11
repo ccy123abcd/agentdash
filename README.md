@@ -82,6 +82,7 @@
 | v1.58 | fix(apk): showOffline 不再抢常亮状态，探活唯一决定（v1.58） | 已提交 + tag；详见 CHANGELOG |
 | v1.59 | perf(phone): 屏幕常亮改事件驱动，去掉 5 秒常驻轮询，熄屏后零新增开销（v1.59） | 已提交 + tag；详见 CHANGELOG |
 | v1.60 | fix(pc): UDP 发现按请求来源链路回地址，修掉休眠恢复后必须手点 Windows USB 弹窗才能连上 (v1.60) | 已提交 + tag；详见 CHANGELOG |
+| v1.61 | fix(security): 局域网配对鉴权加固 + cam/mic 桥 token 握手；检查更新显示更新说明 | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -274,6 +275,16 @@
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
+
+### v1.61 续开发注意（配对鉴权 + 桥握手，动鉴权层前必读）
+
+- **配对默认不发 token**：`/api/pair` 与 `/setup` 不再对局域网来源直接显示 token。新设备要连，得先在托盘点「允许新设备配对（2 分钟）」开窗口，窗口内请求会弹 PC 确认框显示请求 IP，用户点「是」才发。窗口外一律 403 且无 token。**已配对设备（请求带正确 X-token/?k=）不受窗口管辖**，升级后照常用。
+- **开窗口口子本机-only**：`/api/pair/open` 只认回环地址，局域网攻击者无法自己开窗口。别改成对 LAN 开放。
+- **桥握手协议**：手机连 8868/8869 首包发一行 `AGENTAUTH <token>\n`，PC 验不过立即断开。token 由 server 启动时 `bridge_auth.configure(TOKEN)` 注入（同进程）。**老 APK 无握手**：仅配对窗口开着时放行一次并提示升级，窗口外断开——这是安全修复的必要代价，别为"方便"去掉。
+- **鉴权失败限速**：同 IP 连续 10 次失败锁 5 分钟（`pair_auth`），回环地址不参与（防自锁）。限速计数逻辑有坑：`rec[1]==0` 表示"累计中未上锁"，千万别当过期清掉（v1.61 闸门抓到过）。
+- **token 只加长新生成的**：新 token 128 bit，老 token 原样保留（否则已配对手机全被锁门）。取舍写死，别改。
+- **更新提示**：设置页「检查更新」显示本次更新说明（i18n `update_security`），只显示不自动装。官网 `latest.json` 的 note 也会显示。
+- **闸门**：`tools/test_v161_security.py` 44/44；i18n `check_parity()` 四项全空。动鉴权后必跑。
 
 ### v1.60 续开发注意（UDP 发现回包按来源链路，不再无条件 USB 优先）
 

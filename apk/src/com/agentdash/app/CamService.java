@@ -51,6 +51,8 @@ public class CamService extends Service {
     public static final String ACTION_STOP = "cam.stop";
     public static final String ACTION_FLIP = "cam.flip";
     public static final String EXTRA_HOST = "host";
+    /** v1.61：桥握手 token，连接首包发给 PC 验证（鉴权加固） */
+    public static final String EXTRA_TOKEN = "auth_token";
 
     public static final int PORT = 8868;
 
@@ -111,6 +113,8 @@ public class CamService extends Service {
     private volatile long nextProbeAt = 0;
     private Socket sock;
     private OutputStream out;
+    /** v1.61：连接首包发给 PC 的握手 token（AGENTAUTH <token>\n） */
+    private volatile String authToken = "";
 
     public static String stateJson() {
         return "{\"on\":" + running + ",\"standby\":" + deepStandby + ",\"cam\":" + which
@@ -159,6 +163,10 @@ public class CamService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_HOST)) {
             String h = intent.getStringExtra(EXTRA_HOST);
             if (h != null && h.trim().length() > 0) setHosts(h);
+        }
+        if (intent != null && intent.hasExtra(EXTRA_TOKEN)) {
+            String t = intent.getStringExtra(EXTRA_TOKEN);
+            authToken = t == null ? "" : t.trim();
         }
         // v1.05：能走到这里说明是"开"语义（STOP/FLIP 已在上面 return）。
         // 电脑端 adb 唤起 / discover 推新 IP 都算"电脑回来了"：退出深度待机、恢复通知文案。
@@ -520,6 +528,13 @@ public class CamService extends Service {
                 s.setTcpNoDelay(true);
                 sock = s;
                 out = s.getOutputStream();
+                // v1.61：连接首包发 token 握手，PC 验不过会立即断开。
+                // 用 flush 保证握手行单独成包，别和第一帧 JPEG 粘在一起。
+                String tok = authToken;
+                if (tok != null && tok.length() > 0) {
+                    out.write(("AGENTAUTH " + tok + "\n").getBytes("UTF-8"));
+                    out.flush();
+                }
                 hostIdx = i;
                 host = h;
                 activeHost = h;

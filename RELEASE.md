@@ -189,7 +189,7 @@ runtime/python/python.exe tools/release.py --msg "docs(scope): 一句话" --docs
 | 2026-12-02 | **四章 §6「屏幕常亮是设置项」**：`keep_screen` 存 config + APK 偏好；Java 走 `applyKeepScreenFlag()` 不再写死；前端 wakeLock 同受控；`tools/test_v146_keep_screen.py` 为闸门 | 用户反馈「过一段时间屏幕就暗」，要求加进设置；实测前台本来常亮，退后台才暗 |
 | 2026-12-02 | **三章「PC 侧也要跟版本号走」**：`VERSION` 一动，PC 侧 Setup exe / PC zip 必须同版重出，即使代码零改动；闸门换成跟 `VERSION` 推导的 `tools/test_four_artifacts.py`（原 `test_v143_release.py` 写死 1.43，保留作历史） | v1.44~v1.46 只出手机端两件，PC 停在 v1.43，四件长期不同号；用户：「PC 也改版本就好了呀，没变化就直接加版本号，保持一致即可」 |
 | 2026-12-02 | **四章「EULA 版本戳也是四件同号的一部分」**：`installer/EULA.txt` 三处戳（标题 / 英文第三方 / 中文第三方）必须与 `VERSION` 同步，改完要**重编 Setup exe**，否则 exe 里嵌的是旧版 EULA | v1.46 补打 PC 时只改了 iss 忘了 EULA，编译出来的 exe 里 EULA 还写 v1.43，只能废弃重编 |
-| 2026-12-09 | **四章 §17 多网卡回包按来源链路**（USB/WiFi/VPN 从哪来回哪去，别无条件优先某个；`reply_ip_for` + 纯函数 `link_of_in` + 故障态单测） | 休眠恢复后 Windows 弹 USB 网络确认框，RNDIS 挂旧 IP 不通，旧逻辑无条件回 USB 地址，手机卡在"正在寻找电脑"必须手点弹窗 |
+| 2026-12-10 | **四章 §18 鉴权不能默认信任局域网**：配对默认不发 token、要用户确认（配对窗口 + PC 弹窗）、桥握手验 token fail-closed、失败限速、token 128 bit 但老 token 保留；闸门 `test_v161_security.py` | Morty 审计 v1.60：局域网任何设备三步（pair→config→launch）即可在用户电脑任意启动程序；cam/mic 桥无鉴权可推假画面冒充手机 |
 | 2026-12-09 | **四章 §3 废止「对外包可低一位」，改为「发布版一律四件同号」**：PC zip / 普通 APK / Play APK / AAB 全部同版本，手机端零改动也要升号重打 | 用户：「以后我说发布版，都要全部一起提交，你这几个版本统一起来」——我曾给「手机差一位也行」的错误选项 |
 
 ## 三、产品版专属边界
@@ -572,6 +572,26 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
 - **落地**：`netinfo.reply_ip_for()` + 纯函数 `link_of_in()`（可注入网卡数据单测）；
   `info(force=True)` 绕开 10 秒缓存拿不到旧 IP；静态闸门 `tools/test_v160_discover.py`
   必须包含"PC 挂旧 USB IP、手机只有 WiFi → 回 WiFi"这个故障态场景。
+
+### 18. 鉴权不能"默认信任局域网"，配对要用户确认（v1.61 起）
+
+- **事故**：Morty 审计 v1.60 发现高危洞——`/api/pair` 对任何局域网来源直接发
+  token，`/setup` 同样显示；拿到 token 后 `POST /api/config` 可写 apps、
+  `POST /api/launch` 执行 `os.startfile`，同一 WiFi 任何设备三步即可在用户电脑
+  上任意启动程序，每机随机 token 被完全绕过。cam/mic 桥（8868/8869）accept
+  后只查 license 不验 token，任何人可推假画面/假音频冒充手机。
+- **规矩**：**"在局域网里"不等于"被授权"**。凡是发凭证、改配置、执行程序的
+  接口，一律不能只凭来源 IP 判定；要么校验已持有的凭证，要么走一次用户确认。
+  配对类接口默认收紧（不发凭证），需要时用**配对窗口 + 用户显式确认**放开；
+  流媒体之类的长连接要在**握手阶段验凭证**，验不过 fail-closed 立即断开。
+- **落地**：`pair_auth.py`（窗口/确认/失败限速）+ `bridge_auth.py`（桥握手），
+  开窗口口 `/api/pair/open` 只认回环地址（局域网攻击者不能自开窗口）；
+  已配对设备带凭证直接放行（升级不锁门）；老客户端无凭证仅在窗口内放行一次
+  并提示升级。静态闸门 `tools/test_v161_security.py` 必须覆盖三条攻击链、
+  桥握手正确/错误/老客户端、失败限速、中英 parity。
+- **取舍记录**：新 token 128 bit，但**老 token 原样保留**——加长只对新生成的
+  生效，否则已配对设备全被锁门外。失败限速计数里 `rec[1]==0` 表示"累计中
+  未上锁"，不能当过期清掉（v1.61 闸门实测抓出过这个 bug）。
 
 ## 五、回滚（每个版本都要能退回去）
 

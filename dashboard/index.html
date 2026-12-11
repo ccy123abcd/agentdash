@@ -1064,6 +1064,10 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
               <span class="sbtn" id="updCheck" data-i18n="set_check_update">检查更新</span>
               <span class="sbtn grn" id="updInstall" style="display:none" data-i18n="set_install_update">下载并安装</span>
             </div>
+            <!-- v1.61：检查更新后显示本次更新说明（安全修复提示），由用户自己决定装不装 -->
+            <div class="langRow" id="updNoteRow" style="display:none">
+              <span class="lbl" id="updNote" style="margin:0;flex:1;color:var(--dim);font-size:10px;white-space:normal;line-height:1.5"></span>
+            </div>
             <div class="langRow" data-i18n-title="set_auto_update_hint">
               <span class="lbl" style="margin:0;flex:1" data-i18n="set_auto_update">自动更新</span>
               <div class="langSeg" id="autoUpdateGrid">
@@ -2954,7 +2958,21 @@ function renderUpdate(){
   const chk = $('updCheck');
   if (chk) chk.addEventListener('click', () => {
     req('/api/update/check', {headers: HDR}, 10000)
-      .then(r => r.json()).then(() => renderUpdate()).catch(() => {});
+      .then(r => r.json()).then(c => {
+        // v1.61：把本次更新说明显示给用户（含安全修复提示），装不装由用户自己定。
+        const row = $('updNoteRow'), el = $('updNote');
+        if (row && el) {
+          const note = (c && c.note) ? String(c.note).trim() : '';
+          const sec = T('update_security');
+          if (c && c.has_update) {
+            el.textContent = (note ? note + '\n' : '') + sec;
+            row.style.display = '';
+          } else {
+            row.style.display = 'none';
+          }
+        }
+        renderUpdate();
+      }).catch(() => {});
   });
   const ins = $('updInstall');
   if (ins) ins.addEventListener('click', async () => {

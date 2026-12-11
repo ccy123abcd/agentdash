@@ -1484,3 +1484,31 @@ MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）�
 此前「对外包可低一位」的旧规就此废止。
 
 **回滚**：`git reset --hard v1.59`；二进制回退用 `dist/` 里的 v1.59 PC 包。
+
+## v1.60 → v1.61 · 2026-12-10
+
+- fix(security): 修复局域网任意设备三步接管电脑的高危洞 + cam/mic 桥无鉴权伪造推流 (v1.61)
+- feat(update): 检查更新时显示本次更新说明（如「安全漏洞修复」），装不装由用户自己定 (v1.61)
+
+**来源**：Morty 2026-12-10 审计 v1.60 发现高危洞，天尊点头派修（LABOR 单 t_4eb5d251e703）。
+
+**根因（攻击链三步）**：
+1. `GET /api/pair` 对任何局域网来源直接返回本机 token，`/setup` 页面同样给局域网来源显示 token —— 每机随机 token 形同虚设；
+2. 拿到 token 后 `POST /api/config` 可写 apps 列表（`apply_config` 不限制 target）；
+3. `POST /api/launch` 对 target 执行 `os.startfile`。
+同一 WiFi 下任何设备三步即可在用户电脑上任意启动程序。另 `cam_bridge(8868)`/`mic_bridge(8869)` 绑 0.0.0.0 且 accept 后只查 license 不验 token，局域网任何人可推假画面/假音频冒充手机。
+
+**修复（只动鉴权层，不动推流/计费/看板）**：
+- **配对口收紧**：新增 `dashboard/pair_auth.py`（配对窗口 + PC 确认 + 失败限速，纯逻辑可单测）。`/api/pair` 与 `/setup` 默认不发 token；托盘新增「允许新设备配对（2 分钟）」菜单调本机-only 的 `/api/pair/open` 开窗口；窗口内新设备请求生成 nonce → 服务进程弹 Windows 确认框显示请求设备 IP → 用户点「是」才发 token，拒绝/超时/弹窗失败一律不发（fail-closed）。窗口外一律 403 且响应体不含 token。
+- **已配对设备不受影响**：请求自带正确 token（X-Token / ?k=）时直接放行，不受窗口管辖，升级后不用重新配对。
+- **桥握手**：新增 `dashboard/bridge_auth.py`，手机连 cam/mic 桥首包发 `AGENTAUTH <token>\n`，PC 校验通过才进帧/PCM 流程，验不过立即断开；token 由 server 启动时注入（同进程共享）。老 APK 无握手 → 仅配对窗口开着时放行一次并提示升级，窗口外断开（fail-closed）。
+- **token 加固**：新生成的 token 从 64 bit（`token_hex(8)`）加长到 128 bit（`token_hex(16)`）；老 token 原样保留（避免已配对手机被锁门，取舍：只新生成时用长 token）。鉴权失败按来源 IP 计数，连续 10 次锁 5 分钟；本机回环地址不参与限速（防自锁）。
+- **更新提示**：设置页「检查更新」后显示本次更新说明（含安全修复提示，走 i18n 中英同步）；仅显示、不自动下载/安装，装不装由用户决定。
+
+**验收**：静态闸门 `tools/test_v161_security.py` 44/44（含三条攻击链、桥握手正确/错误/老APK、限速、中英 parity）；闸门实测抓出并修复 2 个真 bug（限速计数被误清、`_LEGACY_ALLOW` 列表越界）。`py_compile` 全过；i18n `check_parity()` 四项全空。**未做真机验证**：PC 弹窗可见性需在真机确认（服务同用户会话起，预期可见但未见实测证据）；老 APK 窗口内放行、新 APK 握手需在已配对手机上实测。按规矩未实测不写已验收。
+
+**回滚**：`git reset --hard v1.60`；二进制回退用 `dist/` 里的 v1.60 四件。
+
+## v1.60 → v1.61 · 2026-12-11
+
+- fix(security): 局域网配对鉴权加固 + cam/mic 桥 token 握手 + 更新说明显示 (v1.61)
