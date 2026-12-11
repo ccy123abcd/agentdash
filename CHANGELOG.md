@@ -1577,7 +1577,7 @@ Morty 建单 `t_c040941ec50e`。本版在 v1.61 基线上只动**手机端连接
 **本版改动文件清单（便于回滚比对）**：
 | 文件 | 改了什么 |
 | --- | --- |
-| `apk/src/.../MainActivity.java` | 重连单入口 `reconnectAsync`、`discovering` 单点清除、`discover()` 改纯查找、`applyFound()`、有限退避 `scheduleHeal`、`markConnected/markDisconnected`、`registerTetherReceiver`、`loadFailed`、离线页可点重试、`AgentDashNet` 日志 |
+| `apk/src/.../MainActivity.java` | 重连单入口 `reconnectAsync`、`discovering` 单点清除、`discover()` 改纯查找、`applyFound()`、有限退避 `scheduleHeal`、`markConnected/markDisconnected`、`registerTetherReceiver`、`loadFailed`、离线页可点重试、`AgentDashNet` 日志（含 `offline() from page`，排查「谁在反复重连」先看这条） |
 | `apk/src/.../MicService.java` | `onStartCommand` 里空 token 兜底 + 新增 `savedToken()` |
 | `apk/src/.../CamService.java` | 同上 |
 | `apk/AndroidManifest.xml` | versionCode 161→162、versionName 1.61→1.62 |
@@ -1590,5 +1590,13 @@ Morty 建单 `t_c040941ec50e`。本版在 v1.61 基线上只动**手机端连接
 | `tools/test_v162_heal.py` | 新增静态闸门 35 项 |
 | `tools/upload_labor_v162.py` | 新增交付上传脚本（不进包） |
 | `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、四章 §19、版本号 |
+
+**已知项（本版未改，写清楚免得误会）**：手机**锁屏**时日志里会出现约 4 秒一次的
+`offline() from page` → `reconnect` → `load` 循环。这是**页面 v0.26 的既有设计**：
+页面 3 秒 tick 连续 2 次拿不到数据就调 `AgentDash.offline()` 让 App 重新找电脑；锁屏时
+WebView 的请求被系统节流，于是判定离线。**不是 v1.62 引入**（老版本同样如此），也
+不影响「解锁后正常显示」与「重启后自连」。真要收敛得改页面在线判定（`index.html`
+的 `setOnline`），属于看板功能改动，超出本单范围，留给后续版本评估。本版只加了一条
+`offline() from page` 日志，便于下次直接判定来源。
 
 **回滚**：`git reset --hard v1.61`；二进制回退用 `dist/` 里的 v1.61 四件。

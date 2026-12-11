@@ -670,6 +670,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+
         // v1.47：**这里不清标志**。停掉的窗口本来就不在可见窗口列表里，
         // WindowManager 不会把它算成持屏窗口，所以留着标志对省电零影响；
         // 清掉反而会在下一次回来时留出「已 resume、标志还没加上」的空档。
@@ -774,6 +775,8 @@ public class MainActivity extends Activity {
             handler.post(new Runnable() {
                 @Override
                 public void run() {
+                    // v1.62：打一条日志 —— 排查「谁在反复重连」时先看这里
+                    Log.i(TAG_NET, "offline() from page");
                     reconnectAsync();
                 }
             });
