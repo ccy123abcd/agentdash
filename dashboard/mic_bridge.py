@@ -27,6 +27,11 @@ import wave
 # v0.39：adb 控制端口统一 15037，绕开 Windows 保留段里的 5037
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import adb_port                                  # noqa: E402
+try:                                             # v1.62：桥的 token（见 bridge_auth）
+    import bridge_auth                           # noqa: E402
+    bridge_auth.configure_from_env()
+except Exception:
+    pass
 
 try:
     import numpy as np

@@ -299,6 +299,15 @@
   `onPageFinished`（url 还是那个 http 地址），以前无条件当成功，把重连链断在半路。
 - **离线页现在可点重试**：`offlineHtml()` 里那行 `AgentDash.offline()` 是死胡同的
   出口，别删；它同时是中英成对维护的（原生页拿不到 i18n 表）。
+- **桥的 token 要能到独立进程**：麦克风桥跑在 `mic_worker.py` 独立进程里，
+  `server.py` 的 `bridge_auth.configure(TOKEN)` **到不了那边**。token 走
+  `AGENTDASH_TOKEN` 环境变量（`mic_bridge` 拉起 worker 时 `env=dict(os.environ)` 继承），
+  worker 起桥前 `configure_from_env()`。**别改成让 worker 自己读 apps.json**：
+  分发包里 apps.json 可能是出厂模板/旧 token，会跟 server 的 `ensure_token` 打架。
+- **谁拉起推流服务都得能握手**：`MicService` / `CamService` 的 `authToken` 为空时
+  必须从偏好 `token_<host>` 兜底。电脑端看门狗是用 adb 拉起的（只给 `--es host`），
+  开机跳板 `BootService` 也不带 token —— 以前靠「MainActivity 启动时带进来」，
+  一旦由别人拉起就不发 `AGENTAUTH`，桥 fail-closed，表现是**手机在推、电脑收不到**。
 - **观测**：`adb logcat -s AgentDashNet` 能看完整链路
   （`load` / `reconnect #N` / `found` / `discover none` / `heal #N` / `connected`）。
   下次真机重启测试直接抓这个 tag 判成败，不用猜。

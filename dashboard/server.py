@@ -349,6 +349,11 @@ TOKEN = ensure_token(CONFIG, CONFIG_PATH,
 
 # v1.61：把本机 token 注入桥握手模块（桥与 server 同进程，共享这一份）。
 bridge_auth.configure(TOKEN)
+# v1.62：麦克风桥跑在**独立进程**（mic_worker.py）里，同进程注入到不了那边。
+# 写进环境变量，mic_bridge 拉起 worker 时 env=dict(os.environ) 会带过去，
+# worker 里 bridge_auth.configure_from_env() 取用。否则 worker 的 token 为空，
+# 新 APK 的 AGENTAUTH 握手一律验不过 → 手机在推、电脑收不到。
+os.environ["AGENTDASH_TOKEN"] = TOKEN
 
 # ---- v1.61：配对确认（PC 弹窗）---------------------------------------------
 # 服务进程弹 MessageBox 需要用户在本机点一下，用户同意的 nonce 记到这里；

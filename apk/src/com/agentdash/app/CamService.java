@@ -123,6 +123,17 @@ public class CamService extends Service {
     }
 
     /** 把 "192.168.42.x,192.168.1.1" 拆成候选列表（去重、去空） */
+    /** v1.62：从 App 偏好里取这台电脑的 token（键名与 MainActivity 的 KEY_TOKEN 一致）。 */
+    private String savedToken(String host) {
+        if (host == null || host.length() == 0) return "";
+        try {
+            return getSharedPreferences("agentdash", MODE_PRIVATE)
+                    .getString("token_" + host, "");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     private void setHosts(String csv) {
         if (csv == null) return;
         List<String> list = new ArrayList<>();
@@ -167,6 +178,14 @@ public class CamService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_TOKEN)) {
             String t = intent.getStringExtra(EXTRA_TOKEN);
             authToken = t == null ? "" : t.trim();
+        }
+        // v1.62：同 MicService —— 被 adb / 开机跳板拉起时没有 EXTRA_TOKEN，
+        // 空 token 就不会发 AGENTAUTH 握手，桥按老 APK 拒收。这里从 App 偏好兜底。
+        if (authToken == null || authToken.length() == 0) {
+            String h = (activeHost != null && activeHost.length() > 0) ? activeHost
+                    : (host != null && host.length() > 0 ? host
+                       : (hosts.length > 0 ? hosts[0] : ""));
+            authToken = savedToken(h);
         }
         // v1.05：能走到这里说明是"开"语义（STOP/FLIP 已在上面 return）。
         // 电脑端 adb 唤起 / discover 推新 IP 都算"电脑回来了"：退出深度待机、恢复通知文案。

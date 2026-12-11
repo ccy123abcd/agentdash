@@ -91,6 +91,27 @@ ok("离线页中英成对", "点一下立即重试" in off and "Tap to retry" in
 ok("versionCode 162", 'android:versionCode="162"' in man)
 ok("versionName 1.62", 'android:versionName="1.62"' in man)
 
+# ---------- 8. 桥 token 必须能到独立音频进程 ----------
+# 事故（2026-12-11）：mic_worker 是独立进程，server.py 的 bridge_auth.configure()
+# 只作用于看板进程；worker 里 token 为空 → 新 APK 的 AGENTAUTH 握手一律验不过，
+# 现象是「手机在推、电脑收不到」，桥报 magic 不对。
+ba = read(os.path.join(ROOT, "dashboard", "bridge_auth.py"))
+srv = read(os.path.join(ROOT, "dashboard", "server.py"))
+mw = read(os.path.join(ROOT, "dashboard", "mic_worker.py"))
+mb = read(os.path.join(ROOT, "dashboard", "mic_bridge.py"))
+ok("bridge_auth 支持从环境变量取 token", "def configure_from_env()" in ba)
+ok("server 把 token 写进环境变量", 'os.environ["AGENTDASH_TOKEN"] = TOKEN' in srv)
+ok("mic_worker 起桥前配置 token", "configure_from_env()" in mw)
+ok("mic_bridge 导入时兜底配置", "configure_from_env()" in mb)
+
+# ---------- 9. 服务被 adb / 开机跳板拉起也要能握手 ----------
+for name, rel in (("MicService", "apk/src/com/agentdash/app/MicService.java"),
+                  ("CamService", "apk/src/com/agentdash/app/CamService.java")):
+    s = read(os.path.join(ROOT, rel))
+    ok(name + " 空 token 时从偏好兜底", "authToken = savedToken(" in s)
+    ok(name + " 有 savedToken 实现",
+       'getString("token_" + host, "")' in s)
+
 # ---------- 汇总 ----------
 for name, detail in PASS:
     print("  [OK] %s%s" % (name, ("  (" + detail + ")") if detail else ""))

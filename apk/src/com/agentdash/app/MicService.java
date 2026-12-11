@@ -165,6 +165,18 @@ public class MicService extends Service {
                 + ",\"msg\":\"" + msg.replace("\"", "'") + "\"}";
     }
 
+    /** v1.62：从 App 偏好里取这台电脑的 token（键名与 MainActivity 的 KEY_TOKEN 一致）。
+     *  服务被 adb / 开机跳板拉起时没有 EXTRA_TOKEN，靠这里补上，否则不发握手。 */
+    private String savedToken(String host) {
+        if (host == null || host.length() == 0) return "";
+        try {
+            return getSharedPreferences("agentdash", MODE_PRIVATE)
+                    .getString("token_" + host, "");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     private void setHosts(String csv) {
         if (csv == null) return;
         List<String> list = new ArrayList<>();
@@ -223,6 +235,17 @@ public class MicService extends Service {
         if (intent != null && intent.hasExtra(EXTRA_TOKEN)) {
             String t = intent.getStringExtra(EXTRA_TOKEN);
             authToken = (t == null) ? "" : t;
+        }
+        // v1.62：token 必须能自己找到，不能只依赖「MainActivity 启动时带进来」。
+        // 电脑端看门狗是用 adb 拉起的（只给 --es host，没有 token），开机跳板
+        // BootService 也不带 —— 那样服务拿到空 token 就不发 AGENTAUTH 握手，
+        // 桥按老 APK 处理：窗口外直接拒，窗口内吃掉首帧字节后报 magic 不对，
+        // 表现就是「手机在推、电脑收不到」。这里兜底从 App 偏好里读（键名同
+        // MainActivity 的 token_<host>），谁拉起都能握手。
+        if (authToken == null || authToken.length() == 0) {
+            String h = (activeHost != null && activeHost.length() > 0) ? activeHost
+                    : (hosts.length > 0 ? hosts[0] : "");
+            authToken = savedToken(h);
         }
         if (intent != null && intent.hasExtra(EXTRA_SRC)) {
             int s = intent.getIntExtra(EXTRA_SRC, 0);

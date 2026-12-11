@@ -620,6 +620,13 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
   markConnected / registerTetherReceiver`；离线页加 `AgentDash.offline()` 可点重试。
   验收：把缓存地址改成死地址 → 0.4 秒自愈；`iptables` 丢弃 UDP 8866 模拟"网络晚到"
   → 放行后下一轮自动连回，全程零手动。
+- **补一条（v1.61 回归，2026-12-11 真机联调抓出）**：**凭证注入要跟着进程边界走**。
+  `bridge_auth.configure(TOKEN)` 只作用于看板进程，麦克风桥在 `mic_worker.py`
+  独立进程里，token 为空 → 新 APK 的 `AGENTAUTH` 握手全部 fail-closed，
+  现象是「手机在推、电脑 frames=0」。改法是 server 把 token 写进 `AGENTDASH_TOKEN`
+  环境变量、worker 起桥前 `configure_from_env()`；**不要在 worker 里另读 apps.json**
+  （分发包里可能是出厂模板/旧 token）。同理：服务可能被 App / 开机跳板 / adb 看门狗
+  任一方拉起，**token 必须能从本地偏好兜底取到**，不能只依赖某一个调用方传参。
 
 ## 五、回滚（每个版本都要能退回去）
 

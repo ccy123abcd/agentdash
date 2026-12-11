@@ -17,6 +17,7 @@
 
  token 由 server.py 启动时 configure(TOKEN) 注入（桥与 server 同进程）。
 """
+import os
 import threading
 import time
 
@@ -34,6 +35,19 @@ _HANDSHAKE = "handshake"      # 状态字段名，给桥写 error 用
 def configure(token):
     with _LOCK:
         _TOKEN[0] = str(token or "")
+
+
+def configure_from_env():
+    """v1.62：独立进程（mic_worker）没有 server 注入，从环境变量拿同一份 token。
+
+    server.py 启动时会把 token 写进 `AGENTDASH_TOKEN`，mic_bridge 拉起 worker
+    时用 `env=dict(os.environ)` 继承下去 —— 不重复读文件、不复制一份 token 逻辑。
+    读不到就保持空（fail-closed：宁可不放行，也不 fail-open）。
+    """
+    t = (os.environ.get("AGENTDASH_TOKEN") or "").strip()
+    if t:
+        configure(t)
+    return t
 
 
 def verify_line(line):

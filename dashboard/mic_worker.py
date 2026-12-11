@@ -26,6 +26,11 @@ os.environ["AGENTMIC_STANDALONE"] = "1"
 
 import mic_bridge      # noqa: E402  （必须先设好环境变量再导入）
 
+# v1.62：本进程独立于看板，server.py 的 bridge_auth.configure(TOKEN) 到不了这里。
+# 不补这一步，token 为空 → 新 APK 的 AGENTAUTH 握手全部验不过 → 麦克风永远收不到。
+import bridge_auth     # noqa: E402
+bridge_auth.configure_from_env()
+
 if os.name == "nt":
     import ctypes
     _k32 = ctypes.windll.kernel32

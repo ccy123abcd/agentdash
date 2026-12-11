@@ -1554,4 +1554,41 @@ Morty 建单 `t_c040941ec50e`。本版在 v1.61 基线上只动**手机端连接
 - **未实测**：真机硬重启（由长生天尊做，抓 `AgentDashNet` 日志即可判定）；
   离线页「点一下重试」需解锁后点，测试时手机锁屏无法点击，仅代码自检。
 
+**补修（真机联调时发现，属 v1.61 安全修复的回归，一并在本版修掉）**：
+手机升级到 v1.62 后麦克风报「不是麦克风流（magic 不对）」，`frames=0`。
+- **根因（两处叠加）**：
+  ① `bridge_auth.configure(TOKEN)` 只在 `server.py` 里调用，可**麦克风桥跑在独立进程**
+     `mic_worker.py`（`mic_bridge.start()` 用 `Popen` 拉起，与看板进程隔离），那边
+     `_TOKEN` 一直是空 → `verify_line()` fail-closed → 新 APK 的 `AGENTAUTH` 握手全被拒；
+  ② PC 看门狗用 adb 拉 `MicService` 时只给 `--es host`，**不带 token**；服务端
+     `authToken` 为空就不发握手，桥按老 APK 处理：窗口外直接拒、窗口内吃掉首帧后报 magic。
+  两者叠加的表现就是「手机显示在推、电脑一帧都收不到」，而且**重启电脑后必然复现**
+  （旧进程是 v1.60 代码没有握手，才掩盖到今天）。
+- **修法（只动鉴权取值，不碰推流协议 / 帧格式 / 音频参数）**：
+  · `bridge_auth.py` 新增 `configure_from_env()`，从 `AGENTDASH_TOKEN` 取 token（空则保持空，仍 fail-closed）；
+  · `server.py` 在 `configure(TOKEN)` 之后把同一个 token 写进 `os.environ`，`mic_bridge`
+    拉起 worker 时 `env=dict(os.environ)` 自然继承，**不复制第二份 token 逻辑**；
+  · `mic_worker.py` 起桥前、`mic_bridge.py` 导入时各调一次 `configure_from_env()`；
+  · `MicService.java` / `CamService.java`：`authToken` 为空时用 `savedToken(host)` 从
+    `SharedPreferences` 的 `token_<host>` 兜底 —— 谁拉起服务（App / 开机跳板 / adb 看门狗）都能握手。
+- **验证**：重启看板服务后 `on=true / frames 增长 / error 空`；再模拟看门狗
+  （`am start-foreground-service ... --es host <ip>`，不给 token）拉起，同样 `on=true`。
+
+**本版改动文件清单（便于回滚比对）**：
+| 文件 | 改了什么 |
+| --- | --- |
+| `apk/src/.../MainActivity.java` | 重连单入口 `reconnectAsync`、`discovering` 单点清除、`discover()` 改纯查找、`applyFound()`、有限退避 `scheduleHeal`、`markConnected/markDisconnected`、`registerTetherReceiver`、`loadFailed`、离线页可点重试、`AgentDashNet` 日志 |
+| `apk/src/.../MicService.java` | `onStartCommand` 里空 token 兜底 + 新增 `savedToken()` |
+| `apk/src/.../CamService.java` | 同上 |
+| `apk/AndroidManifest.xml` | versionCode 161→162、versionName 1.61→1.62 |
+| `dashboard/bridge_auth.py` | 新增 `configure_from_env()` |
+| `dashboard/server.py` | 写 `os.environ["AGENTDASH_TOKEN"]`（5 行） |
+| `dashboard/mic_worker.py` | 起桥前 `configure_from_env()`（5 行） |
+| `dashboard/mic_bridge.py` | 导入时兜底 `configure_from_env()`（5 行） |
+| `installer/EULA.txt` | 三处版本戳 1.62 |
+| `installer/AgentDash-Setup-v1.62.iss` | 新增（复制 v1.61，版本号/SourceDir 改 162） |
+| `tools/test_v162_heal.py` | 新增静态闸门 35 项 |
+| `tools/upload_labor_v162.py` | 新增交付上传脚本（不进包） |
+| `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、四章 §19、版本号 |
+
 **回滚**：`git reset --hard v1.61`；二进制回退用 `dist/` 里的 v1.61 四件。
