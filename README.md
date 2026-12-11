@@ -83,6 +83,7 @@
 | v1.59 | perf(phone): 屏幕常亮改事件驱动，去掉 5 秒常驻轮询，熄屏后零新增开销（v1.59） | 已提交 + tag；详见 CHANGELOG |
 | v1.60 | fix(pc): UDP 发现按请求来源链路回地址，修掉休眠恢复后必须手点 Windows USB 弹窗才能连上 (v1.60) | 已提交 + tag；详见 CHANGELOG |
 | v1.61 | fix(security): 局域网配对鉴权加固 + cam/mic 桥 token 握手；检查更新显示更新说明 | 已提交 + tag；详见 CHANGELOG |
+| v1.62 | fix(phone): 手机硬重启后自动连回电脑 —— 重连单入口+有限退避+RNDIS 事件源 (v1.62) | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -275,6 +276,32 @@
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
+
+### v1.62 续开发注意（手机自愈：重连只有一个入口 + RNDIS 事件源）
+
+- **重连只许走 `reconnectAsync()`**：它是唯一入口，`discovering` 标志只在
+  `handler.post` 那一个地方清（成功 / 失败 / 抛异常都走到）。以前清除点散在
+  `discover()` 两个分支里，中间抛 `Error`（开机内存紧张时真会）就把标志永久卡成
+  `true`，之后所有重连被挡掉 —— 表现就是「必须重开 App」。
+- **`discover()` 现在是纯查找函数**：返回 `"ip:port"` 或 `null`，不碰 `base`/UI/
+  定时器；副作用全在 `applyFound()`。**别在 UI 线程直接调 `discover()`**，它最坏阻塞
+  4 秒（网络回调里原来就是这么写的，已改成 `reconnectAsync`）。
+- **RNDIS 不在 ConnectivityManager 里**：`dumpsys connectivity` 的
+  `Current Networks` 只有 wlan0，`ip addr` 却有 rndis0。所以
+  `registerNetworkCallback(NET_CAPABILITY_INTERNET)` **永远不会因为「USB 共享刚起来」
+  触发**。补的事件源是系统广播 `android.net.conn.TETHER_STATE_CHANGED`
+  （实测能收到，注册后立刻有一次）。要删它之前先想清楚：删了 USB 链路就只剩退避链。
+- **退避是有限的**：未连接时 2/4/8/15/30/45/60/60 秒共 8 次（≈3.7 分钟），用完只等
+  事件（tether 广播 / 网络回调 / 解锁 / 点离线页）。**连上立刻清零**，所以已连接
+  状态下手机端仍然零定时器 —— 这是 v1.59 省电结论，别为了"更稳"改成无限重试。
+- **别让「找到地址」等于「连上」**：`connected` 只在 `onPageFinished` 且本轮
+  `loadFailed==false`、或页面 tick / 探活确认在线时才置真。失败的主框架也会回调
+  `onPageFinished`（url 还是那个 http 地址），以前无条件当成功，把重连链断在半路。
+- **离线页现在可点重试**：`offlineHtml()` 里那行 `AgentDash.offline()` 是死胡同的
+  出口，别删；它同时是中英成对维护的（原生页拿不到 i18n 表）。
+- **观测**：`adb logcat -s AgentDashNet` 能看完整链路
+  （`load` / `reconnect #N` / `found` / `discover none` / `heal #N` / `connected`）。
+  下次真机重启测试直接抓这个 tag 判成败，不用猜。
 
 ### v1.61 续开发注意（配对鉴权 + 桥握手，动鉴权层前必读）
 

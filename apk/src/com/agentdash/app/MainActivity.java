@@ -2,8 +2,10 @@ package com.agentdash.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.drawable.ColorDrawable;
 import android.net.ConnectivityManager;
@@ -117,6 +119,28 @@ public class MainActivity extends Activity {
     private boolean pageLoaded = false;
     private Runnable loadTimeout = null;
 
+    // ---- v1.62：自愈链路（手机硬重启 / USB 共享换网段后自动连回）---------------
+    // 诊断结论（2026-12-11，LABOR t_c040941ec50e，证据见 CHANGELOG v1.62）：
+    //   ① USB 共享每开一次就换一个 10.x/24 随机网段 → 缓存 last_ip 必然过期；
+    //   ② 开机约 40 秒就 onResume，此刻 rndis0 常常还没拿到地址；
+    //   ③ RNDIS 不在 ConnectivityManager 的 Network 列表里（dumpsys connectivity
+    //      只有 wlan0），所以 registerNetworkCallback(INTERNET) 永远不为它触发；
+    //   ④ 原来「重连」只有一条链：load 失败 → discover → 失败 → load …，而
+    //      discovering 只在 discover() 的两个分支里清 —— 中间抛 Error（开机内存紧张
+    //      时真会发生）就永久卡在 true，之后所有重连都被挡掉，只能重开 App。
+    // 修法：重连收成**唯一入口**（reconnectAsync），标志在 finally 里必清；失败按
+    // 有限退避重试（2/4/8/15/30/45/60/60s，用完只等事件）；补上 RNDIS 唯一可用的事件源
+    // （USB 共享系统广播）+ 离线页可点重试。连上即清零 —— 熄屏且已连接时依然
+    // 零定时器，v1.59 的省电结论不变。
+    private static final String TAG_NET = "AgentDashNet";
+    private static final int[] HEAL_DELAYS = {2000, 4000, 8000, 15000, 30000, 45000, 60000, 60000};
+    private volatile boolean connected = false;   // 页面真的加载成功（不是「发现到」）
+    private boolean loadFailed = false;           // 本轮 load 已报错 → onPageFinished 别当成功
+    private int healAttempt = 0;
+    private Runnable healRunnable = null;
+    private Runnable verifyRunnable = null;
+    private BroadcastReceiver tetherRx = null;
+
     // ---- v0.06：AI 事件 TTS 播报（APP 前台才播）--------------------------------
     private boolean ttsForeground = false;       // onResume / onPause 控制
     private TextToSpeech tts = null;
@@ -196,10 +220,14 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 retrying = false;
-                if (url != null && url.startsWith("http")) {
+                // v1.62：失败的主框架也会回调 onPageFinished（url 还是那个 http 地址）。
+                // 以前这里无条件当成功 → pageLoaded=true 杀掉超时、offlineShown 被清、
+                // 还把 ever_connected 置真，重连链就这么断在半路。
+                if (url != null && url.startsWith("http") && !loadFailed) {
                     pageLoaded = true;      // v0.26：取消首屏超时，别再弹提示页
                     if (loadTimeout != null) handler.removeCallbacks(loadTimeout);
                     offlineShown = false;   // 真的连上了，下次失败可以再显示提示页
+                    markConnected("page-finished");
                     getSharedPreferences(PREF, MODE_PRIVATE)
                             .edit().putBoolean(KEY_EVER, true).apply();
                 }
@@ -219,6 +247,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
                 if (Build.VERSION.SDK_INT >= 23 && req.isForMainFrame()) {
+                    loadFailed = true;      // v1.62：让随后的 onPageFinished 别当成功
                     onLoadFailed();
                 }
             }
@@ -226,7 +255,10 @@ public class MainActivity extends Activity {
             @Override
             @SuppressWarnings("deprecation")
             public void onReceivedError(WebView v, int code, String desc, String failingUrl) {
-                if (Build.VERSION.SDK_INT < 23) onLoadFailed();
+                if (Build.VERSION.SDK_INT < 23) {
+                    loadFailed = true;
+                    onLoadFailed();
+                }
             }
         });
 
@@ -247,8 +279,26 @@ public class MainActivity extends Activity {
         }, 1200);
 
         registerNetworkCallback();
+        // v1.62：退避重试的两个定时器在这里建好（只 postDelayed，不循环）
+        healRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!connected && !discovering) reconnectAsync();
+            }
+        };
+        verifyRunnable = new Runnable() {
+            @Override
+            public void run() {
+                // 「发现到地址」不等于「页面能开」：token / 端口 / 服务重启中都会
+                // 让 load 失败。6 秒还没真连上就继续排下一轮。
+                if (!connected) scheduleHeal();
+            }
+        };
+        registerTetherReceiver();
         // v1.59：这里**不启动任何周期性探活**。页面 tick 负责在线判定，
         // onResume 负责点亮手机时的一次性确认，熄屏后手机端零新增开销。
+        // v1.62：唯一新增的定时器是「未连接时」的有限退避（最多 8 次≈3.7 分钟），
+        // 连上即清零；熄屏且已连接时仍然零定时器。
     }
 
     // ---- v0.47：网络恢复立即重连 --------------------------------------------
@@ -272,8 +322,12 @@ public class MainActivity extends Activity {
                     handler.postDelayed(new Runnable() {
                         @Override
                         public void run() {
-                            // 网络刚起来时 IP 未必立刻可 ping，稍等再重新发现
-                            discover();
+                            // 网络刚起来时 IP 未必立刻可 ping，稍等再重新发现。
+                            // v1.62：必须走 reconnectAsync（后台线程 + 统一收尾），
+                            // 直接在 UI 线程调 discover() 会卡 4 秒。
+                            Log.i(TAG_NET, "network available");
+                            healAttempt = 0;
+                            if (!discovering) reconnectAsync();
                         }
                     }, 800);
                 }
@@ -293,6 +347,47 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
         netCb = null;
+    }
+
+    // ---- v1.62：USB 共享 / 热点的状态广播 -----------------------------------
+    // RNDIS 是手机当网关的下行接口，ConnectivityManager 根本不为它建 Network
+    // （实测 dumpsys connectivity 只有 wlan0 一个 NetworkAgent），所以上面那个
+    // NET_CAPABILITY_INTERNET 回调永远不会因为「USB 共享刚起来」触发。
+    // 系统会发 android.net.conn.TETHER_STATE_CHANGED，这是唯一不需要轮询的事件源。
+    // 收不到也不致命：有限退避链 + 解锁探活仍会兜底，只是晚几秒。
+    private void registerTetherReceiver() {
+        if (tetherRx != null) return;
+        try {
+            tetherRx = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context c, Intent i) {
+                    Log.i(TAG_NET, "tether changed: "
+                            + (i == null ? "?" : String.valueOf(i.getAction())));
+                    connected = false;      // 网段可能整个换了，先当未连接
+                    healAttempt = 0;        // 重新给满退避额度
+                    if (!discovering) reconnectAsync();
+                }
+            };
+            IntentFilter f = new IntentFilter("android.net.conn.TETHER_STATE_CHANGED");
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(tetherRx, f, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(tetherRx, f);
+            }
+            Log.i(TAG_NET, "tether receiver registered");
+        } catch (Throwable t) {
+            Log.w(TAG_NET, "tether receiver failed", t);
+            tetherRx = null;
+        }
+    }
+
+    private void unregisterTetherReceiver() {
+        if (tetherRx == null) return;
+        try {
+            unregisterReceiver(tetherRx);
+        } catch (Throwable ignored) {
+        }
+        tetherRx = null;
     }
 
     // ---- v0.06：AI 事件 TTS 播报 --------------------------------------------
@@ -912,12 +1007,16 @@ public class MainActivity extends Activity {
      *  幂等：状态没变就不碰屏幕标志，避免抖动。 */
     private void applyPcOnline(boolean ok, String reason) {
         if (ok) {
+            markConnected("pc-online:" + reason);
             if (pcOffline) {
                 pcOffline = false;
                 applyKeepScreenFlag("pc-online:" + reason);
             }
             return;
         }
+        // v1.62：页面判定离线也要把「已连接」状态翻掉，否则退避链会以为自己还连着。
+        // 这里**不排定时器**：页面自己的 offline() 桥接会触发重连，别变成 3 秒一轮。
+        markDisconnected("pc-offline:" + reason);
         if (!pcOffline) {
             pcOffline = true;
             applyKeepScreenFlag("pc-offline:" + reason);
@@ -929,16 +1028,104 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 后台重新发现（已经在发现中就不重复起线程） */
+    /** 标记「真的连上了」：清退避计数、撤掉在排的重试。 */
+    private void markConnected(String why) {
+        // 页面 tick 每几秒调一次，只在状态翻转时打日志，别刷屏
+        if (!connected) Log.i(TAG_NET, "connected (" + why + ")");
+        connected = true;
+        healAttempt = 0;
+        if (healRunnable != null) handler.removeCallbacks(healRunnable);
+        if (verifyRunnable != null) handler.removeCallbacks(verifyRunnable);
+    }
+
+    /** 标记「没连上」。只翻状态，不排重试（排重试由失败路径决定，避免抖动）。 */
+    private void markDisconnected(String why) {
+        if (connected) Log.i(TAG_NET, "disconnected (" + why + ")");
+        connected = false;
+    }
+
+    /** v1.62：未连接时的有限退避重试。2→4→8→15→30→45→60→60 秒，8 次用完就只等事件
+     *  （USB 共享广播 / 网络回调 / 解锁 / 点离线页），不再无限重试 —— 既保证
+     *  「开机后网段变了也能自己连回来」，又不在整夜离线时空转耗电。
+     *  连上（markConnected）立刻清零，所以**已连接状态下手机端零定时器**。 */
+    private void scheduleHeal() {
+        if (connected || isFinishing() || healRunnable == null) return;
+        if (healAttempt >= HEAL_DELAYS.length) {
+            Log.i(TAG_NET, "heal exhausted, waiting for events");
+            return;
+        }
+        int delay = HEAL_DELAYS[healAttempt];
+        healAttempt++;
+        handler.removeCallbacks(healRunnable);
+        handler.postDelayed(healRunnable, delay);
+        Log.i(TAG_NET, "heal #" + healAttempt + " in " + delay + "ms base=" + base);
+    }
+
+    /** 后台重新发现（已经在发现中就不重复起线程）。
+     *  v1.62：这是**唯一**的重连入口，discovering 的清除收在这里的 post 里 ——
+     *  以前清除点分散在 discover() 的两个分支，中间抛 Error 就把标志永久卡死。 */
     private void reconnectAsync() {
         if (discovering) return;
         discovering = true;
+        Log.i(TAG_NET, "reconnect #" + (healAttempt + 1) + " base=" + base);
         new Thread(new Runnable() {
             @Override
             public void run() {
-                discover();
+                String found = null;
+                try {
+                    found = discover();
+                } catch (Throwable t) {
+                    // 开机内存紧张时 discover 里可能抛 Error（不是 Exception），
+                    // 这里必须接住，否则线程带着 discovering=true 一起死掉。
+                    Log.w(TAG_NET, "discover crashed", t);
+                }
+                final String addr = found;
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        discovering = false;      // 成功 / 失败 / 异常，都从这儿清
+                        if (addr != null && addr.indexOf(':') > 0) {
+                            applyFound(addr);
+                            // 「找到」不等于「页面能开」，6 秒还没真连上就继续排
+                            if (verifyRunnable != null) {
+                                handler.removeCallbacks(verifyRunnable);
+                                handler.postDelayed(verifyRunnable, 6000);
+                            }
+                        } else {
+                            Log.i(TAG_NET, "discover none, showing offline");
+                            showOffline();
+                            scheduleHeal();
+                        }
+                    }
+                });
             }
         }).start();
+    }
+
+    /** 发现到电脑：换 base、存 last_ip、同步推流地址、重载页面（v1.62 从 discover 提出）。 */
+    private void applyFound(String addr) {
+        final String ip = addr.substring(0, addr.indexOf(':'));
+        Log.i(TAG_NET, "found " + addr);
+        base = "http://" + addr;
+        getSharedPreferences(PREF, MODE_PRIVATE)
+                .edit().putString(KEY_IP, ip).apply();
+        // 这里**不重置 healAttempt**：额度只在真正连上（markConnected）或来事件时重置，
+        // 否则「发现到地址但页面打不开」会变成 8 秒一轮的死循环。
+        retrying = false;
+        offlineShown = false;
+        load();
+        // v1.02：拿到新 IP 后同步给正在跑（含省电待机）的麦克风。
+        // 以前只有开机那次 preferUsbAsync() 会推，网络恢复走 discover()
+        // 时 mic 仍拿旧 IP 撞墙；RNDIS 每次开共享都换网段，就一直连不回来。
+        // 地址没变则不重启，避免每次广播都把推流掐断重连。
+        if (!ip.equals(micHost)) {
+            micHost = ip;
+            if ((MicService.running || MicService.standby)
+                    && micAutoStartEnabled()) startMicService();
+        }
+        // v1.03：摄像头同步切到刚发现的地址（USB 共享会被电脑排在第一）。
+        // 地址相同也无害：CamService 会去重并保留原有 WiFi 兜底。
+        if (CamService.running) CamService.preferHost(ip);
     }
 
     /** v0.44：/api/pair 的结果。ok=拿到 token；oldPc=旧电脑端(404)。 */
@@ -1033,6 +1220,8 @@ public class MainActivity extends Activity {
         // 3.5 秒还没 onPageFinished 就主动显示「正在寻找电脑」，避免一片黑。
         // 每次 load 先撤掉上一轮的计时器，防止多轮重连堆积。
         pageLoaded = false;
+        loadFailed = false;      // v1.62：新一轮开始，清掉上一轮的失败标记
+        Log.i(TAG_NET, "load " + base);
         if (loadTimeout != null) handler.removeCallbacks(loadTimeout);
         loadTimeout = new Runnable() {
             @Override public void run() {
@@ -1080,8 +1269,10 @@ public class MainActivity extends Activity {
 
     /** 连不上：先给用户一个说明，再偷偷去广播找电脑 */
     private void onLoadFailed() {
+        markDisconnected("load-failed");
         showOffline();
         reconnectAsync();
+        scheduleHeal();     // 即便这一轮 discover 还在跑，也保证断链后一定还有下一轮
     }
 
     /** 引导页里的官网链接交给系统浏览器，别在 WebView 里打开（没网时至少能留住网址）。 */
@@ -1122,11 +1313,17 @@ public class MainActivity extends Activity {
                 + ".d{display:inline-block;width:7px;height:7px;border-radius:50%;"
                 + "background:#d29922;margin-right:7px;vertical-align:middle}"
                 + ".a{color:#484f58;margin-top:16px;font-size:11px}"
+                + ".r{margin-top:18px;font-size:12px;color:#58a6ff;"
+                + "border:1px solid #30363d;border-radius:8px;padding:7px 16px}"
                 + "</style></head><body>"
                 + "<h2>正在寻找电脑 / Looking for your PC</h2>"
                 + "<p><span class=d></span>正在局域网内自动搜索 / Searching the local network</p>"
                 + "<p class=a>WiFi 或 USB 网络共享，任一条通就行 / WiFi or USB tethering</p>"
                 + "<p class=a>" + base + "</p>"
+                // v1.62：以前这页是死的（一行 JS 都没有），原生重连链一旦断掉就永远
+                // 停在这里，只能重开 App。现在点一下立刻重试（不点也会由退避链重试）。
+                + "<div class=r onclick='retry()'>点一下立即重试 / Tap to retry now</div>"
+                + "<script>function retry(){try{AgentDash.offline()}catch(e){}}</script>"
                 + "</body></html>";
     }
 
@@ -1225,8 +1422,9 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    /** 广播一轮，收到就换地址重连；收不到 2 秒后再来一轮 */
-    private void discover() {
+    /** 广播一轮 + TCP 候选兜底。**只负责找**，不碰 base / UI / 定时器（v1.62 重构）：
+     *  返回 "ip:port"，找不到返回 null，由 reconnectAsync 统一收尾。 */
+    private String discover() {
         String found = null;
         DatagramSocket sock = null;
         try {
@@ -1281,43 +1479,8 @@ public class MainActivity extends Activity {
             }
         }
 
-        if (found != null && found.length() > 0 && found.indexOf(':') > 0) {
-            final String addr = found;
-            final String ip = found.substring(0, found.indexOf(':'));
-            handler.post(new Runnable() {
-                @Override
-                public void run() {
-                    base = "http://" + addr;
-                    getSharedPreferences(PREF, MODE_PRIVATE)
-                            .edit().putString(KEY_IP, ip).apply();
-                    discovering = false;
-                    retrying = false;
-                    offlineShown = false;
-                    load();
-                    // v1.02：discover 拿到新 IP 后同步给正在跑（含省电待机）的麦克风。
-                    // 以前只有开机那次 preferUsbAsync() 会推，网络恢复走 discover()
-                    // 时 mic 仍拿旧 IP 撞墙；RNDIS 每次开共享都换网段，就一直连不回来。
-                    // 地址没变则不重启，避免每次广播都把推流掐断重连。
-                    if (!ip.equals(micHost)) {
-                        micHost = ip;
-                        if ((MicService.running || MicService.standby)
-                                && micAutoStartEnabled()) startMicService();
-                    }
-                    // v1.03：摄像头同步切到刚发现的地址（USB 共享会被电脑排在第一）。
-                    // 地址相同也无害：CamService 会去重并保留原有 WiFi 兜底。
-                    if (CamService.running) CamService.preferHost(ip);
-                }
-            });
-        } else {
-            handler.postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    discovering = false;
-                    retrying = false;
-                    load();          // 还是用老地址再试一次，失败会重新进这里
-                }
-            }, 2000);
-        }
+        if (found != null && found.length() > 0 && found.indexOf(':') > 0) return found;
+        return null;
     }
 
     private void sendProbe(DatagramSocket sock, byte[] msg, String host) {
@@ -1433,7 +1596,11 @@ public class MainActivity extends Activity {
         // v1.02：回到前台就主动重发现一次。开机后 RNDIS 网段漂移、电脑晚开机
         // 等场景，用户点亮手机即触发，不必等页面轮询失败或 20 秒待机兜底。
         // 走后台线程，不阻塞 UI；discovering 标志会挡住重复发现。
-        if (!discovering) reconnectAsync();
+        // v1.62：点亮 = 新的一轮，退避额度重置（开机第一次 onResume 时网卡往往还没好）。
+        if (!discovering) {
+            healAttempt = 0;
+            reconnectAsync();
+        }
         // v1.59：点亮手机时做**一次性**探活，几毫秒内决定是否恢复常亮。
         // 不循环、不 postDelayed —— 熄屏后手机端零新增开销。
         probeOnce();
@@ -1470,6 +1637,7 @@ public class MainActivity extends Activity {
         ttsForeground = false;
         clearSpeech();
         unregisterNetworkCallback();   // v0.47：注销网络监听，避免泄漏
+        unregisterTetherReceiver();    // v1.62：同上，USB 共享状态广播
         if (tts != null) {
             try {
                 tts.shutdown();

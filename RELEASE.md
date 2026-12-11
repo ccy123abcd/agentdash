@@ -593,6 +593,34 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
   生效，否则已配对设备全被锁门外。失败限速计数里 `rec[1]==0` 表示"累计中
   未上锁"，不能当过期清掉（v1.61 闸门实测抓出过这个 bug）。
 
+### 19. 手机端「自愈」必须只有一个入口，且标志一定要在异常路径清掉（v1.62 起）
+
+- **事故**：手机 watchdog 硬重启后 App 自启了却连不回电脑，用户必须手动重开。
+  真机取证四条：① USB 共享每次开启都随机换 `10.x/24` 网段，缓存 `last_ip` 必然过期；
+  ② 开机约 45 秒就 `onResume` 重发现，此刻 rndis0 还没 IPv4；
+  ③ RNDIS 不在 `ConnectivityManager` 的 Network 列表里（`dumpsys connectivity` 只有
+  wlan0），`NET_CAPABILITY_INTERNET` 回调永远不为它触发；
+  ④ 离线页没有一行 JS，重连只有「load 失败 → discover → 失败 → load」这一条链，
+  而 `discovering` 只在 `discover()` 两个分支里清 —— 中间抛 `Error`（开机内存紧张时
+  真会发生）就永久卡死，只能重开 App。
+- **规矩**：
+  1. **重连只许有一个入口**（`reconnectAsync()`），并发标志的清除点也只能有一处，
+     且必须在 `try/finally` 或 `handler.post` 的收尾里 —— **异常路径也要清**。
+     分散清除 = 迟早有一条路径漏掉，表现就是"永久卡死"。
+  2. **"找到地址"不等于"连上"**：只有页面真的加载成功（且本轮没报错）才置 `connected`。
+     失败的主框架也会回调 `onPageFinished`，别无条件当成功。
+  3. **查不到事件源时，退避重试要有限且只跑在"未连接"期间**：连上立刻清零，
+     用完只等事件。这样既能自愈，又不会整夜空转耗电（v1.59 的"熄屏零轮询"不能破）。
+  4. **接口不在 `ConnectivityManager` 里就找系统广播**：USB 共享/RNDIS 用
+     `android.net.conn.TETHER_STATE_CHANGED`（实测能收到），别指望网络回调。
+  5. **给下一个人留观测手段**：连接层统一打一个 tag（`AgentDashNet`），
+     把 `load / reconnect #N / found / discover none / heal #N / connected` 打全，
+     真机重启后一条 `adb logcat -s AgentDashNet` 就能判成败。
+- **落地**：`MainActivity` 的 `reconnectAsync / scheduleHeal / applyFound /
+  markConnected / registerTetherReceiver`；离线页加 `AgentDash.offline()` 可点重试。
+  验收：把缓存地址改成死地址 → 0.4 秒自愈；`iptables` 丢弃 UDP 8866 模拟"网络晚到"
+  → 放行后下一轮自动连回，全程零手动。
+
 ## 五、回滚（每个版本都要能退回去）
 
 用户 2026-11-30 交代：「每次改动都要在之前基础上改动，而且做好版本管理可以回滚」。
@@ -665,3 +693,4 @@ tag 在本地和裸仓库 `backup` 上都有：`git ls-remote --tags backup` 可
 | 2026-12-02 | **四章 §6 修订「常亮标志只在关开关时清」**：`onPause`/`onStop` 都不许 `clearFlags`，停掉的窗口不在可见列表里、留着对省电零影响；清掉只会在 resume 瞬间留空档；`tools/test_v147_keep_screen.py` 为闸门；排查用 `adb logcat -s AgentDashKeep` | 用户报「常亮又灭了」，实测前台本来有效，老写法在 onPause 清标志留空档 |
 | 2026-12-02 | **六章「界面改动 = 多语言改动」**：任何用户可见文案（按钮/设置项/提示/错误/托盘/安装器）必须在同一提交里补齐 `UI_ZH`+`UI_EN`（TTS 补 `TTS_ZH`+`TTS_EN`），前端走 `data-i18n`/`t()`，禁止 HTML/JS 里写裸中文；验收看 `check_parity()` 四项全空 + 新键两边都有 + 界面搜不到裸中文 | 用户 2026-12-02：「以后你改任何界面相关的内容，比如这次的设置里面的常亮按钮，你要记得其它语言也要改好」。`check_parity()` 只查键对齐，查不出「新界面文字压根没走 i18n」 |
 | 2026-12-02 | **六章补「i18n 改完必须重启服务 + 真机英文界面验收」**：文案表是进程启动时读进内存的，不重启则缺键退回 HTML 中文兜底；验收不能只看 `check_parity()`，要在真机英文界面截图确认；排查用抓 `/` 页面 grep 目标英文 | v1.46 的 `keep_screen_label` 英文早就写了、parity 也空，但 PC 端跑着 12:46 的旧进程，英文界面一直显示「屏幕常亮」，被当成「漏了英文」，绕了一大圈才发现是没部署 |
+| 2026-12-11 | **四章 §19 自愈链路单入口 + 异常路径必清标志 + 有限退避 + 事件源**：手机端重连收口到 `reconnectAsync()`、`discovering` 只在 post 收尾清、`connected` 只认页面真加载成功、未连接时有限退避（8 次≈3.7 分钟）用完等事件、USB 共享用 `TETHER_STATE_CHANGED` 系统广播、连接层统一 `AgentDashNet` 日志 | 手机 watchdog 硬重启后 App 自启却连不回电脑，必须手动重开；诊断发现 RNDIS 不在 ConnectivityManager 里、离线页无 JS、`discovering` 异常路径漏清 |

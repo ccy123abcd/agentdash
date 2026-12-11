@@ -1508,3 +1508,50 @@ MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）�
 **验收**：静态闸门 `tools/test_v161_security.py` 44/44（含三条攻击链、桥握手正确/错误/老APK、限速、中英 parity）；闸门实测抓出并修复 2 个真 bug（限速计数被误清、`_LEGACY_ALLOW` 列表越界）。`py_compile` 全过；i18n `check_parity()` 四项全空。**未做真机验证**：PC 弹窗可见性需在真机确认（服务同用户会话起，预期可见但未见实测证据）；老 APK 窗口内放行、新 APK 握手需在已配对手机上实测。按规矩未实测不写已验收。
 
 **回滚**：`git reset --hard v1.60`；二进制回退用 `dist/` 里的 v1.60 四件。
+
+## v1.61 → v1.62 · 2026-12-11
+
+- fix(phone): 手机硬重启后 App 自启却连不回电脑 —— 重连收成唯一入口、标志必清、有限退避 + 补 RNDIS 事件源 (v1.62)
+
+**来源**：长生天尊 2026-12-11 报「watchdog 硬重启后 App 自启了却连不回电脑，须手动重开」，
+Morty 建单 `t_c040941ec50e`。本版在 v1.61 基线上只动**手机端连接/自愈**，
+配对鉴权（v1.61）一行未碰。
+
+**四条怀疑逐条核实（真机取证，Pixel 3 XL / API 31）**：
+
+| # | 怀疑 | 结论 | 证据 |
+| --- | --- | --- | --- |
+| ① | USB 共享重启换网段，但 `load()` 用缓存 `last_ip` 连旧地址 | **成立** | 手机 prefs 里 `token_<host>` 按电脑地址存，历史留下 **8 个不同地址键**（6 个不同 `10.x/24` + 2 个 `192.168.x`）；`dumpsys tethering` 显示 `enableLegacyDhcpServer: false`（新 tethering DHCP 每次随机挑 `10.x/24`），所以每次开共享电脑地址都会变，缓存必然过期 |
+| ② | `onResume` 的 `reconnectAsync` 太早，RNDIS 尚未拉起 | **成立（时序）** | `dumpsys usagestats`：开机后约 45 秒 `ACTIVITY_RESUMED`，`onResume` 立刻重发现；此刻 `ip -4 addr` 只有 wlan0 有地址、rndis0 还没 IPv4 |
+| ③ | `registerNetworkCallback` 只监听 `NET_CAPABILITY_INTERNET`，RNDIS 无此 capability | **成立** | `dumpsys connectivity` 的 `Current Networks` 只有 wlan0 一个 `NetworkAgentInfo`，而 `ip addr` 里 rndis0 明明在（手机是 USB 共享的网关，下行接口不建 Network），所以该回调永远不为 RNDIS 触发 |
+| ④ | 离线页无 JS tick，形成死胡同 | **成立** | `offlineHtml()` 里一行 JS 都没有，页面上没有任何东西能再触发重连；原生那条链 `discovering` 只在 `discover()` 两个分支里清，中间抛 `Error`（开机内存紧张时可能）就永久卡 `true`，之后所有重连被挡掉；失败分支还只会拿**同一个旧地址**反复 load，从不主动放弃 |
+
+**修法（只动手机端连接层，推流/计费/看板/鉴权未碰）**：
+- **重连唯一入口**：`reconnectAsync()` 收口，`try/catch(Throwable)` + `handler.post` 三件套，
+  `discovering` 只在这一个地方清 —— 任何异常路径都不会再把标志卡死。
+- **`discover()` 改成纯查找**：返回地址或 `null`，不再自己 post / load / 改 `base`；
+  副作用集中在新的 `applyFound()`。
+- **有限退避重试**：未连接时 2/4/8/15/30/45/60/60 秒（8 次≈3.7 分钟），用完只等事件；
+  连上立刻清零。**已连接状态下手机端零定时器**，v1.59「熄屏零轮询」结论不变。
+- **补 RNDIS 事件源**：注册系统广播 `android.net.conn.TETHER_STATE_CHANGED`（实测能收到），
+  USB 共享一开就重连；网络回调改走 `reconnectAsync()`（原来在 UI 线程直接 `discover()`，
+  最坏卡 4 秒）。
+- **离线页可点重试**：`offlineHtml()` 加一行 `AgentDash.offline()`，点一下立刻重试。
+- **不再把失败页当成功**：新增 `loadFailed` 标记，失败的主框架回调 `onPageFinished` 不再
+  置 `pageLoaded` / 清 `offlineShown` / 写 `ever_connected`。
+- **观测**：统一 `AgentDashNet` 日志（`load` / `reconnect #N` / `found` / `discover none` /
+  `heal #N` / `connected` / `disconnected`），下次真机重启可直接抓这个 tag 判成败。
+
+**验收（真机，v1.62 覆盖安装）**：
+- ① 把缓存地址改成同网段一个没人用的地址 → 启动后 **0.4 秒**广播找到真地址、页面加载成功、
+  `last_ip` 自动纠正。
+- ② 用 `iptables` 临时丢弃出站 UDP 8866（模拟「电脑此刻还不可达」）→ 日志依次出现
+  `heal #1..#4`（2s/4s/8s/15s），**放行后第 5 轮（30s）自动 `found` + `connected`，
+  全程零手动操作**；这正是重启后「网段晚到」的场景。
+- ③ 连上之后日志不再出现 `heal`（零定时器）；页面 tick 仍走原有桥接，未新增轮询。
+- ④ 重启后麦克风自动恢复（`/api/mic/status` `on=true`、`frames` 增长、`link=usb`），
+  token 未被清空、已配对手机照常连接（`?k=` 老 token 直接放行）。
+- **未实测**：真机硬重启（由长生天尊做，抓 `AgentDashNet` 日志即可判定）；
+  离线页「点一下重试」需解锁后点，测试时手机锁屏无法点击，仅代码自检。
+
+**回滚**：`git reset --hard v1.61`；二进制回退用 `dist/` 里的 v1.61 四件。
