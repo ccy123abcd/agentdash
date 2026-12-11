@@ -1508,7 +1508,3 @@ MicService 的待机放锁（v0.49）和 CamService 的深度待机（v1.05）�
 **验收**：静态闸门 `tools/test_v161_security.py` 44/44（含三条攻击链、桥握手正确/错误/老APK、限速、中英 parity）；闸门实测抓出并修复 2 个真 bug（限速计数被误清、`_LEGACY_ALLOW` 列表越界）。`py_compile` 全过；i18n `check_parity()` 四项全空。**未做真机验证**：PC 弹窗可见性需在真机确认（服务同用户会话起，预期可见但未见实测证据）；老 APK 窗口内放行、新 APK 握手需在已配对手机上实测。按规矩未实测不写已验收。
 
 **回滚**：`git reset --hard v1.60`；二进制回退用 `dist/` 里的 v1.60 四件。
-
-## v1.60 → v1.61 · 2026-12-11
-
-- fix(security): 局域网配对鉴权加固 + cam/mic 桥 token 握手 + 更新说明显示 (v1.61)
