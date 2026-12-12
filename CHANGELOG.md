@@ -1666,3 +1666,69 @@ Morty 2026-12-11 00:25 验收 v1.61 不通过，逐条实测后列了 3 个必�
 | `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、§20、版本号 |
 
 **回滚**：`git reset --hard v1.62`；二进制回退用 `dist/` 里的 v1.62 四件。
+
+## v1.63 → v1.64 · 2026-12-11
+
+用户要求「落地即可，其它功能不变」。本版只做两件事：修麦克风链路卡死 + 给 WorkBuddy 加语音提示钩子。
+
+### ① 麦克风：修「linked=true 但链路已死」卡死
+
+- **实测**：杀掉电脑端 `mic_worker` 后，手机连续 152 秒 `on=false / frames=0`；
+  看门狗每 20 秒用 adb 重发 `mic.start` 全部无效，音频进程被重新拉起后也不恢复，
+  必须手动 `stop-service` + `start`。
+- **根因**（`MicService.java`）：
+  1. `ensureSocket()` 用 `Socket.isConnected()` 判活 —— 对方关闭连接后这个标志仍是 true，
+     坏 socket 被当成正常；
+  2. 写帧失败后把 `nextRetryAt` 推到 3 分钟；
+  3. `noteLinkFail()` 要「连续失败 8 秒」才降级，但退避期内循环直接 `continue`，
+     8 秒攒不满，`linked` 卡在 true；
+  4. 看门狗 adb 唤起置的 `retryNow` **只在 `!linked` 分支被读取**，
+     卡在 `linked=true` 时完全无效。
+- **修法**：新增 `WRITE_FAIL_RETRY_MS=2000` 与 `WRITE_FAIL_GIVEUP=3`：
+  · 写失败先做 2 秒短重试（不再一律 3 分钟）；
+  · 连续 3 次写失败就明确 `markLinked(false)` 进待机，交给 standby 分支接管；
+  · `retryNow` 在「确实处于退避态」时也生效，强制拆旧 socket 立刻重连；
+  · 写成功 / 停服务时清 `writeFails`。
+  健康推流的原有行为（v1.05 降级迟滞 8 秒、v0.49 待机 3 分钟、唤醒锁、偏好 token 兜底、握手首帧）全部保留。
+- 闸门：`tools/test_v164_mic_heal.py` 17/17（含「原行为仍在」的反向断言）。
+- **真机验收（v1.64 装机实测）**：16:37:39 杀掉 `mic_worker`（PID 21364）→
+  看门狗 16:37:52 拉起新进程（PID 15568）→ 手机 16:37:58 自动连回，
+  PC 侧 `on=true / frames` 持续增长。**从杀进程到恢复 19 秒，从新进程起来到连回 6 秒**。
+  对比 v1.63 同操作 152 秒仍是 `on=false`，且看门狗每 20 秒的 adb 唤起全被吞。
+
+### ② WorkBuddy 干完活 / 需要权限时手机也念一句
+
+- 新增 `tools/workbuddy_notify.py`：**和 Hermes 通知桥同一套口径** ——
+  只 POST 本机 `127.0.0.1` 的 `/api/events`，token 运行时从 `apps.json` 读，
+  端口跟随 `dashboard/.port`，命令/消息先脱敏，任何失败都静默 exit 0。
+- 映射：`Stop` → `kind=done`（「任务完成了」）；`PermissionRequest` / `PermissionDenied`
+  和 `Notification` 里的 `permission_prompt` → `kind=approval`（「需要你确认」）；
+  `idle_prompt` 等其它通知保持安静；`stop_hook_active=true` 不播报（防递归）。
+- **APK 和服务端一行未改**：`source` 本来就是任意字符串，按 `kind` 决定播报固定短句，
+  绝不把对话正文送出去。与 Hermes 的区别只是 `source=WORKBUDDY`。
+- 本机钩子已注册在 `~/.workbuddy-ai/settings.json`：`Stop` / `PermissionRequest` / `Notification`，
+  原 `SessionStart` 钩子保持不动。**配置先备份为 `settings.json.bak-v164-20261211-163556`**。
+- 开关：`AGENTDASH_WB_NOTIFY=0` 可关；自测 `python tools/workbuddy_notify.py --selftest`。
+- 闸门：`tools/test_v164_workbuddy_hook.py` 18/18；
+  模拟四种载荷实测：Stop/PermissionRequest/权限通知各写一条 `speak=true` 事件，
+  闲置通知写入 0 条。
+
+### 逐文件改动
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `apk/src/.../MicService.java` | `writeFails` 计数、`WRITE_FAIL_RETRY_MS` / `WRITE_FAIL_GIVEUP`；写失败短重试+连续失败降级；`retryNow` 在 linked 退避态也生效；成功/停服务清计数 |
+| `tools/workbuddy_notify.py` | 新增 WorkBuddy 钩子桥（本机 POST，脱敏，静默失败） |
+| `tools/test_v164_mic_heal.py` | 新增 17 项麦克风闸门 |
+| `tools/test_v164_workbuddy_hook.py` | 新增 18 项钩子闸门 |
+| `apk/AndroidManifest.xml` | versionCode 163→164、versionName 1.63→1.64 |
+| `installer/EULA.txt` | 三处版本戳 1.64 |
+| `installer/AgentDash-Setup-v1.64.iss` | 新增（复制 v1.63，版本号/SourceDir 改 164） |
+| `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、§21、版本号 |
+
+**已知边界**：手机语音只在看板页面可见时念（`eventsVisible()`），锁屏/离线页不补播 ——
+与 Hermes 通知完全相同，不是本版引入。
+
+**回滚**：`git reset --hard v1.63`；二进制回退用 `dist/` 里的 v1.63 四件。
+WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
+`~/.workbuddy-ai/settings.json`（会同时去掉 Stop/Notification/PermissionRequest 三项）。

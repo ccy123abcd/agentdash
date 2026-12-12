@@ -85,6 +85,7 @@
 | v1.61 | fix(security): 局域网配对鉴权加固 + cam/mic 桥 token 握手；检查更新显示更新说明 | 已提交 + tag；详见 CHANGELOG |
 | v1.62 | fix(phone): 手机硬重启后自动连回电脑 —— 重连单入口+有限退避+RNDIS 事件源 (v1.62) | 已提交 + tag；详见 CHANGELOG |
 | v1.63 | fix(security): 修掉 v1.61 三条必修 —— 配对批准一次性消费、/setup 不再认窗口、桥握手不吞老协议首帧（v1.63） | 已提交 + tag；详见 CHANGELOG |
+| v1.64 | fix(mic+workbuddy): 麦克风退避态也吃 retryNow 修自愈卡死 + WorkBuddy 语音提示钩子（v1.64） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -277,6 +278,24 @@
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
+
+### v1.64 续开发注意（麦克风退避态也要吃 retryNow + WorkBuddy 钩子）
+
+- **麦克风「自认连上」是最危险的状态**：`Socket.isConnected()` 在对端关闭后仍为 true，
+  单靠它判活会让链路死了却一直停在 `linked=true`。写失败后必须让状态机能真的走到
+  `!linked` 分支，否则看门狗 adb 唤起置的 `retryNow` 永远读不到（v1.63 实测卡 152 秒）。
+- **退避和降级不能互相饿死**：原来写失败推 3 分钟退避，而 `noteLinkFail()` 又要
+  「连续 8 秒失败」才降级 —— 退避期里根本不尝试，8 秒永远攒不满。
+  现在写失败先 2 秒短重试，连续 3 次直接 `markLinked(false)`，再回 3 分钟待机退避。
+  别把短重试改回 3 分钟，也别把 3 次给去掉（会在连接边缘反复 ACQ/REL 抖动）。
+- **健康链路不受影响**：`retryNow` 的强制重连只在 `nowMs < nextRetryAt`（确实处于失败退避态）
+  时触发；正常推流时不会无缘无故断线重连。
+- **WorkBuddy 语音提示不碰 AgentDash 代码**：只是本机 hook 脚本 POST `/api/events`，
+  `source=WORKBUDDY`，`kind` 用现有那五种。要加新提示词改 `i18n.py` 的 `TTS_ZH`/`TTS_EN`，
+  不要在钩子脚本里写死中文（服务端只念 `speak_text`，不念 text）。
+- **钩子配置在用户目录**：`~/.workbuddy-ai/settings.json` 的 Stop / Notification /
+  PermissionRequest 三项；改之前先备份，且必须保留原有 SessionStart。
+  关掉通知用环境变量 `AGENTDASH_WB_NOTIFY=0`，不用删钩子。
 
 ### v1.63 续开发注意（配对批准状态 + 桥握手不许消费老协议字节）
 

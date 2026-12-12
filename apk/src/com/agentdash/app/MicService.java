@@ -115,6 +115,14 @@ public class MicService extends Service {
      *  修的正是实测那 774 次 WakeLock ACQ/REL 抖动：连上→写失败→放锁→再连→再放锁，
      *  在连接边缘反复横跳。升级(→linked)保持果断，降级加确认，抖动即消失。 */
     private static final long UNLINK_GUARD_MS = 8000L;
+    /** v1.64：写帧失败后的短重试（只在"自认已连上"期间用）。
+     *  原来一律推到 STANDBY_RETRY_MS=3 分钟，而 noteLinkFail 又要求"连续失败 8 秒"
+     *  才降级 —— 退避期里连试都不试，8 秒永远攒不满，linked 卡在 true，
+     *  看门狗每 20 秒 adb 唤起置的 retryNow 又只在 !linked 分支被检查，全被吞掉。
+     *  现象：电脑端桥重启后手机静默好几分钟，必须手动 stop/start。 */
+    private static final long WRITE_FAIL_RETRY_MS = 2000L;
+    private static final int WRITE_FAIL_GIVEUP = 3;      // 连续 3 次写失败 → 明确降级进待机
+    private int writeFails = 0;
 
     private volatile String[] hosts = new String[0];
     private volatile int hostIdx = 0;
@@ -762,6 +770,17 @@ public class MicService extends Service {
                 if (hosts.length == 0) continue;
 
                 long nowMs = System.currentTimeMillis();
+                // v1.64：看门狗/adb 唤起时置的 retryNow，以前只在 !linked 分支被读，
+                // 一旦卡在 "linked=true 但链路已死" 就永远读不到。这里补上：
+                // 只在确实处于退避/失败态时强制拆掉旧 socket 立刻重连，健康推流不受影响。
+                if (retryNow && nowMs < nextRetryAt) {
+                    retryNow = false;
+                    closeSocket();
+                    handshake = false;
+                    nextRetryAt = 0;
+                    firstFailMs = 0;
+                    writeFails = 0;
+                }
                 // v0.45：退避期内只丢帧，不再发起 connect（原来每帧重连会烧满 CPU）
                 if (nowMs < nextRetryAt) continue;
                 if (hostIdx != 0 && nowMs >= repreferAt) {
@@ -791,11 +810,24 @@ public class MicService extends Service {
                     out.flush();
                     firstFailMs = 0;            // v1.05：写成功，清掉降级迟滞计时
                     backoffMs = 0;              // v0.45：链路恢复，退避清零
+                    writeFails = 0;             // v1.64：链路恢复，写失败计数清零
                     nextRetryAt = 0;
                 } catch (Exception e) {
                     closeSocket();
                     handshake = false;
-                    noteLinkFail();             // v1.05：迟滞降级，避免边缘抖动反复放锁
+                    // v1.64：写失败不能一律推 3 分钟。先短重试几次；连续 WRITE_FAIL_GIVEUP
+                    // 次都失败就明确 markLinked(false) 进待机，交给 standby 分支接管。
+                    // 这样既保留 v1.05 的"偶发单帧失败不抖动"，又不会卡死在 linked=true。
+                    writeFails++;
+                    if (writeFails >= WRITE_FAIL_GIVEUP) {
+                        writeFails = 0;
+                        firstFailMs = 0;
+                        markLinked(false);
+                        nextRetryAt = System.currentTimeMillis() + STANDBY_RETRY_MS;
+                    } else {
+                        noteLinkFail();         // v1.05：迟滞降级，避免边缘抖动反复放锁
+                        nextRetryAt = System.currentTimeMillis() + WRITE_FAIL_RETRY_MS;
+                    }
                     // v1.16：先快照，避免 hosts 被主线程换掉后 %0 或越界
                     String[] hs = hosts;
                     if (hs.length > 0) hostIdx = (hostIdx + 1) % hs.length;
@@ -970,6 +1002,7 @@ public class MicService extends Service {
         running = false;
         standby = false;
         linked = false;
+        writeFails = 0;             // v1.64：停服务时清掉写失败计数
         level = 0f;
         TTS_SPEAKING.set(false);
         msg = "idle";
