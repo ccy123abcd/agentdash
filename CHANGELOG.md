@@ -1600,3 +1600,69 @@ WebView 的请求被系统节流，于是判定离线。**不是 v1.62 引入**�
 `offline() from page` 日志，便于下次直接判定来源。
 
 **回滚**：`git reset --hard v1.61`；二进制回退用 `dist/` 里的 v1.61 四件。
+
+## v1.62 → v1.63 · 2026-12-11
+
+**这是 v1.61 安全单（`t_4eb5d251e703`）被打回后的补修版**，与 v1.62 的手机自愈合并交付。
+Morty 2026-12-11 00:25 验收 v1.61 不通过，逐条实测后列了 3 个必修 bug；本版把 3 条全部修掉，
+并补上他要求的**端到端**测试（上一版只有静态断言，所以「代码看着对、跑起来错」没被抓住）。
+
+### 必修 ①：配对同意后永远拿不到 token
+
+- **现象**：PC 弹窗点「是」，手机轮询 `/api/pair?poll=<nonce>` 永远 403 `pair_pending`，新机永远配不上。
+- **根因**：`server.py::_pair_prompt` 点同意时既把 nonce 记进 `_PAIR_APPROVED` 集合，
+  又调 `pair_auth.confirm(nonce, True)` —— 而 `confirm()` 的实现是 **pop 掉** pending。
+  轮询分支看到 `_pair_approved(nonce)` 为真，再调一次 `confirm()`，此时 pending 已空，
+  必然 `(False, "")`。实测输出：
+  `popup YES -> confirm: (True, '10.1.1.9')` → `phone poll -> confirm: (False, '')`。
+- **修法**：批准状态统一由 `pair_auth` 管，`server.py` 不再保存任何批准集合。
+  `confirm(allow=True)` 改为把请求**移进** `_APPROVED`（带来源 IP + 时间戳），
+  新增 `take_approved(nonce, ip)` 由轮询**一次性**取走：校验未过期、来源 IP 与申请 IP 一致，
+  取走即删；IP 不符时**不删除**（防止别人猜 nonce 把记录烧掉）。
+  另把轮询分支挪到「窗口是否还开着」判断**之前** —— 用户在窗口最后几秒点同意、
+  窗口随后到期，这条批准仍应能取走一次（批准本身已经过「窗口内申请 + PC 人工点同意」两道）。
+
+### 必修 ②：`/setup` 在窗口内绕过 PC 确认
+
+- **现象**：配对窗口一开，同网段任何设备直接 `GET /setup` 就拿到 token，PC 点同意形同虚设。
+- **根因**：`trusted = (carried == TOKEN and bool(carried)) or pair_auth.window_open()`。
+- **修法**：窗口**不再**等于可信。只认两种来源：本机（`127.0.0.1` / `::1`，托盘就是从本机打开
+  `/setup` 的）或已配对（URL 带正确 `?k=`）。新设备一律走 `/api/pair` 的「窗口 + PC 确认」流程。
+
+### 必修 ③：老 APK 桥放行会吃掉首帧
+
+- **现象**：老 APK 在配对窗口内被放行后，摄像头黑屏/麦克风无数据 —— 桥的解析器失步。
+- **根因**：`bridge_auth.read_handshake` 逐字节 `recv` 到 `buf`，发现不是 `AGENTAUTH`
+  就把 `buf` **丢掉**再返回放行。老 APK 的 cam 帧头+JPEG / mic 20 字节握手全被吞。
+  实测：208 字节首帧 → 放行 True，但解析器剩余 **0** 字节。
+- **修法**：改成先用 `MSG_PEEK` **只偷看、不消费**：
+  确认是 `AGENTAUTH` 才真正 `recv` 掉这一行；不是（老协议）就**一个字节都不读走**，
+  原样留给桥的解析器。函数签名不变，`cam_bridge` / `mic_bridge` 一行都没改。
+
+### 测试
+
+- 新增 `tools/test_v163_pair_e2e.py`（**34 项**，真 HTTP 打真 `Handler`，不是看源码字符串）：
+  把 `server.Handler` 起在 `127.0.0.1` 随机端口，PC 弹窗用桩替换成返回「是/否」，
+  走完整链路验：窗口外 403 且无 token → 窗口内申请 → 点同意 → 轮询拿到 token →
+  同一 nonce 只能取一次 → 点拒绝 → 403 → 已配对设备窗口外仍能取。
+  另用一个把 `client_address` 伪装成 `10.1.1.50` 的 Handler 验 `/setup` 对**局域网来源**
+  窗口开着也不给 token；桥握手用**真 socketpair** 按字节核对首帧完整。
+- `tools/test_v161_security.py` 的假连接补上 `MSG_PEEK` 语义（原来 `recv` 不认 flags），44/44 仍全过。
+- 静态锁：`server.py` 里不许再出现独立批准集合、轮询必须走 `take_approved`、
+  `trusted` 表达式不许含 `window_open`、`take_approved` 必须在窗口判断之前。
+
+### 逐文件改动
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `dashboard/pair_auth.py` | 新增 `_APPROVED` 记录；`confirm()` 同意时转「待消费」而非丢弃；新增 `take_approved()`；开/关窗口时一并清空 |
+| `dashboard/server.py` | 删掉 `_PAIR_APPROVED` 集合与 `_pair_approved()`；`_pair_prompt` 统一调 `pair_auth.confirm(nonce, ret == 6)`；轮询改 `take_approved` 并前移到窗口判断之前；`/setup` 的 `trusted` 去掉 `window_open()`、改为「本机 or 已配对」 |
+| `dashboard/bridge_auth.py` | `read_handshake` 改 `MSG_PEEK` 判定，老协议零消费；`import socket` |
+| `tools/test_v163_pair_e2e.py` | 新增端到端闸门 34 项 |
+| `tools/test_v161_security.py` | 假连接 `recv(n, flags=0)` 支持 `MSG_PEEK` |
+| `apk/AndroidManifest.xml` | versionCode 162→163、versionName 1.62→1.63 |
+| `installer/EULA.txt` | 三处版本戳 1.63 |
+| `installer/AgentDash-Setup-v1.63.iss` | 新增（复制 v1.62，版本号/SourceDir 改 163） |
+| `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、§20、版本号 |
+
+**回滚**：`git reset --hard v1.62`；二进制回退用 `dist/` 里的 v1.62 四件。

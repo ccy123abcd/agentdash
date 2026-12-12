@@ -88,8 +88,13 @@ ok("离线页能调回原生重连", "AgentDash.offline()" in off)
 ok("离线页中英成对", "点一下立即重试" in off and "Tap to retry" in off)
 
 # ---------- 7. 版本戳 ----------
-ok("versionCode 162", 'android:versionCode="162"' in man)
-ok("versionName 1.62", 'android:versionName="1.62"' in man)
+# v1.63 起改成跟 VERSION 对齐，不再写死数字 —— 否则每出一版这条闸门都要改一次。
+_ver = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()
+_vc = str(int(round(float(_ver) * 100)))
+ok("versionCode 跟 VERSION 一致",
+   'android:versionCode="%s"' % _vc in man, "期望 %s / %s" % (_vc, _ver))
+ok("versionName 跟 VERSION 一致",
+   'android:versionName="%s"' % _ver in man, "期望 %s" % _ver)
 
 # ---------- 8. 桥 token 必须能到独立音频进程 ----------
 # 事故（2026-12-11）：mic_worker 是独立进程，server.py 的 bridge_auth.configure()

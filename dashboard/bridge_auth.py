@@ -18,6 +18,7 @@
  token 由 server.py 启动时 configure(TOKEN) 注入（桥与 server 同进程）。
 """
 import os
+import socket
 import threading
 import time
 
@@ -67,35 +68,73 @@ def verify_line(line):
 
 
 def read_handshake(conn, allow_legacy):
-    """在 _serve_conn 开头调用：读一行握手并校验。
+    """在 _serve_conn 开头调用：判定是不是 AGENTAUTH 握手，并校验。
 
     返回 (ok, legacy)：
       ok     = 是否放行
       legacy = True 表示是老 APK 走窗口放行（调用方可记日志/提示升级）
     读不到 / 超时 / 校验失败 → (False, False)。
+
+    v1.63 修（Morty 实测：208 字节首帧被全部吞掉、解析器剩余 0 字节）：
+      原来逐字节 recv 到 buf，发现不是 AGENTAUTH 就把 buf 丢掉直接放行 ——
+      老 APK 的 cam 帧头+JPEG / mic 20 字节握手全被吃掉，桥的解析器必然失步。
+      现在先用 MSG_PEEK 只「偷看」不消费：
+        · 确认是 AGENTAUTH → 才真正 recv 掉这一行；
+        · 不是（老协议）→ 一个字节都不读走，原样留给桥的解析器。
     """
     try:
         import pair_auth
     except Exception:
         pair_auth = None
-    conn.settimeout(AUTH_TIMEOUT)
-    buf = b""
     try:
-        while len(buf) < MAX_LINE:
-            chunk = conn.recv(1)
-            if not chunk:
-                break
-            buf += chunk
-            if chunk == b"\n":
-                break
+        conn.settimeout(AUTH_TIMEOUT)
     except Exception:
-        buf = b""
-    line = buf.strip()
-    if line.startswith(MAGIC):
+        return False, False
+
+    deadline = time.time() + AUTH_TIMEOUT
+    head = b""
+    while True:
+        try:
+            head = conn.recv(MAX_LINE, socket.MSG_PEEK)
+        except socket.timeout:
+            head = b""
+        except Exception:
+            return False, False
+        if not head:
+            if time.time() >= deadline:
+                _note("reject_no_auth")
+                return False, False
+            time.sleep(0.02)
+            continue
+        n = min(len(head), len(MAGIC))
+        if head[:n] != MAGIC[:n]:
+            break                    # 已经能确定不是 AGENTAUTH（老协议）
+        if len(head) >= len(MAGIC):
+            break                    # 已能确定是 AGENTAUTH
+        if time.time() >= deadline:  # 只来了半行 "AGENT"，等到超时
+            _note("reject_no_auth")
+            return False, False
+        time.sleep(0.02)
+
+    if head[:len(MAGIC)] == MAGIC:
+        # 新协议：这一行是我们自己的，放心消费
+        line = b""
+        try:
+            while len(line) < MAX_LINE:
+                c = conn.recv(1)
+                if not c:
+                    break
+                line += c
+                if c == b"\n":
+                    break
+        except Exception:
+            pass
         ok = verify_line(line)
         _note("new" if ok else "bad_token")
         return ok, False
-    # 非 AUTH 行：可能是老 APK 的二进制首帧，也可能是攻击者。
+
+    # 非 AUTH：可能是老 APK 的二进制首帧，也可能是攻击者。上面全程只 peek，
+    # 这里一个字节都没消费，桥的解析器能完整拿到首帧。
     # 只在配对窗口开着时放行一次（用户主动授权 = 正在升级老 APK）。
     if allow_legacy and pair_auth is not None and pair_auth.window_open():
         with _LOCK:

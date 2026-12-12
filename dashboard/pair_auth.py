@@ -31,6 +31,10 @@ LOCK_SECONDS = 300            # 锁 5 分钟
 _LOCK = threading.RLock()
 _WINDOW_UNTIL = [0.0]          # 配对窗口截止时间戳（0 = 关闭）
 _PENDING = {}                 # nonce -> {ip, ts}
+# v1.63：已批准待消费的请求。PC 点「是」时把 pending 移到这里（而不是删掉），
+# 手机下一次轮询 take_approved() 才真正拿走 —— 一次性、带过期、校验来源 IP。
+# 原来 confirm() 直接 pop 掉 pending，轮询再 confirm 必然空 → 永远 403 pair_pending。
+_APPROVED = {}                # nonce -> {ip, ts}
 _FAILS = {}                   # ip -> [失败次数, 锁截止时间戳]
 _EVENTS = []                  # 最近的鉴权事件，给托盘/设置页显示（最多 30 条）
 
@@ -51,6 +55,7 @@ def open_window(seconds=WINDOW_SECONDS):
     with _LOCK:
         _WINDOW_UNTIL[0] = now() + max(1, int(seconds))
         _PENDING.clear()
+        _APPROVED.clear()
         _event("window_open", "", str(int(_WINDOW_UNTIL[0])))
         return _WINDOW_UNTIL[0]
 
@@ -59,6 +64,7 @@ def close_window():
     with _LOCK:
         _WINDOW_UNTIL[0] = 0.0
         _PENDING.clear()
+        _APPROVED.clear()
         _event("window_close", "", "")
 
 
@@ -94,14 +100,42 @@ def pending_list():
 
 
 def confirm(nonce, allow):
-    """用户点同意/拒绝。返回 (ok, ip)；ok=False 表示请求不存在或已过期。"""
+    """用户点同意/拒绝。返回 (ok, ip)；ok=False 表示请求不存在或已过期。
+
+    v1.63：同意时不再把请求「消费掉就没了」，而是移进 _APPROVED 等手机轮询取走
+    （见 take_approved）。拒绝则直接丢弃。这样 PC 点「是」之后，手机下一次
+    GET /api/pair?poll=<nonce> 能真正拿到 token，而不是第二次 confirm 落空。
+    """
     with _LOCK:
         p = _PENDING.pop(str(nonce), None)
         if not p or now() - p["ts"] > CONFIRM_TTL:
             return False, ""
         ip = p["ip"]
+        if allow:
+            _APPROVED[str(nonce)] = {"ip": ip, "ts": now()}
         _event("pair_allow" if allow else "pair_deny", ip, str(nonce))
         return True, ip
+
+
+def take_approved(nonce, ip):
+    """手机轮询时调用：批准记录存在、未过期、来源 IP 与申请 IP 一致 → True 并删除。
+
+    一次性：取走即删，同一个 nonce 不会发第二次 token。
+    来源 IP 不一致时**不删除**（防止别人猜 nonce 把记录烧掉），只返回 False。
+    """
+    with _LOCK:
+        key = str(nonce)
+        rec = _APPROVED.get(key)
+        if not rec:
+            return False
+        if now() - rec["ts"] > CONFIRM_TTL:
+            _APPROVED.pop(key, None)
+            return False
+        if str(ip) != rec["ip"]:
+            _event("pair_ip_mismatch", str(ip), key)
+            return False
+        _APPROVED.pop(key, None)
+        return True
 
 
 def take_request(nonce):

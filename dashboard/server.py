@@ -356,19 +356,13 @@ bridge_auth.configure(TOKEN)
 os.environ["AGENTDASH_TOKEN"] = TOKEN
 
 # ---- v1.61：配对确认（PC 弹窗）---------------------------------------------
-# 服务进程弹 MessageBox 需要用户在本机点一下，用户同意的 nonce 记到这里；
-# 手机轮询 /api/pair?poll=<nonce> 时才真正发 token。只存 nonce，不存 token。
-_PAIR_APPROVED = set()
-_PAIR_APPROVED_LOCK = threading.Lock()
-
-
-def _pair_approved(nonce):
-    with _PAIR_APPROVED_LOCK:
-        return str(nonce) in _PAIR_APPROVED
-
-
+# 服务进程弹 MessageBox 需要用户在本机点一下；用户同意的请求由 pair_auth 记成
+# 「已批准、待消费」的一条（带来源 IP + 过期时间），手机下一次轮询才取走 token。
+# v1.63：原来这里另有一个 _PAIR_APPROVED 集合，点同意时既写集合又消费掉 pending，
+# 轮询再 confirm 必然落空 → 永远 403 pair_pending（Morty 实测复现）。
+# 现在批准状态统一由 pair_auth 管，本文件不再保存任何批准集合。
 def _pair_prompt(nonce, ip):
-    """弹 PC 确认框：显示请求设备 IP，用户同意才把 nonce 记为已批准。"""
+    """弹 PC 确认框：显示请求设备 IP，用户同意才把该请求标记为已批准。"""
     try:
         s = i18n.ui_strings(current_locale())
         title = s.get("pair_prompt") or "AgentDash"
@@ -376,12 +370,7 @@ def _pair_prompt(nonce, ip):
                 "设备 IP：{ip}\n\n这是你的新设备吗？点『是』才发凭证。").format(ip=ip)
         # MB_YESNO(0x4) | MB_ICONQUESTION(0x20) | MB_TOPMOST(0x40000)
         ret = ctypes.windll.user32.MessageBoxW(None, text, title, 0x40024)
-        if ret == 6:      # IDYES
-            with _PAIR_APPROVED_LOCK:
-                _PAIR_APPROVED.add(str(nonce))
-            pair_auth.confirm(nonce, True)   # 消费 pending，留 approved 给轮询
-        else:
-            pair_auth.confirm(nonce, False)
+        pair_auth.confirm(nonce, ret == 6)   # IDYES=6；同意→转「待消费」，拒绝→丢弃
     except Exception:
         pair_auth.confirm(nonce, False)      # 弹窗失败 = 拒绝（fail-closed）
 
@@ -1444,20 +1433,21 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                 pair_auth.success(src)
                 return self._send(200, json.dumps({"token": TOKEN},
                                                   ensure_ascii=False))
-            # 新设备：必须窗口开着
-            if not pair_auth.window_open():
-                pair_auth.fail(src)
-                return self._send(403, '{"error":"pair_locked"}')
-            # 轮询已确认的请求
+            # 轮询已确认的请求 —— v1.63：必须在「窗口还开着」判断之前处理。
+            # 用户在窗口最后几秒点了同意、窗口随后到期，这条批准仍应能取走一次；
+            # 批准本身已经过「窗口内申请 + PC 人工点同意」两道，不靠窗口兜底。
             nonce = parse_qs(u.query).get("poll", [""])[0]
             if nonce:
-                ok, ip = pair_auth.confirm(nonce, True) if _pair_approved(nonce) \
-                    else (False, "")
-                if ok:
+                # 一次性消费：nonce 已批准、未过期、来源 IP 与申请 IP 一致才发
+                if pair_auth.take_approved(nonce, src):
                     pair_auth.success(src)
                     return self._send(200, json.dumps({"token": TOKEN},
                                                       ensure_ascii=False))
                 return self._send(403, '{"error":"pair_pending"}')
+            # 新设备：必须窗口开着
+            if not pair_auth.window_open():
+                pair_auth.fail(src)
+                return self._send(403, '{"error":"pair_locked"}')
             # 新建待确认请求，PC 弹窗问用户（授权状态在 pair_auth 里，
             # 弹窗线程异步写回 _approved set）
             nonce = secrets.token_hex(8)
@@ -1527,7 +1517,12 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
             # 其余来源看到的是无 token 的普通安装引导页 —— 堵住 /setup 泄凭证。
             src = self.client_address[0] if self.client_address else ""
             carried = parse_qs(u.query).get("k", [""])[0]
-            trusted = (carried == TOKEN and bool(carried)) or pair_auth.window_open()
+            # v1.63：窗口开着**不再**等于可信。原来 trusted 带 pair_auth.window_open()，
+            # 窗口一开任何局域网设备直接 GET /setup 就能拿到 token，PC 点同意形同虚设。
+            # 现在只认两种：本机（127.0.0.1/::1）或已配对（URL 带正确 ?k=）。
+            # 新设备一律走 /api/pair 的「窗口 + PC 确认」流程。
+            local = src in ("127.0.0.1", "::1")
+            trusted = local or (bool(carried) and carried == TOKEN)
             pair_token = TOKEN if (is_lan_ip(src) and trusted) else ""
             return self._send(200, setup_page.render(
                 current_locale(), local_ips(), token=pair_token, port=PORT),

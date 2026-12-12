@@ -5,6 +5,7 @@
 """
 import io
 import os
+import socket
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -57,6 +58,12 @@ bridge_auth.configure("TESTTOKEN1234567890")
 
 
 class FakeConn:
+    """v1.63：read_handshake 改成先用 MSG_PEEK 判定，假连接也要支持 flags。
+
+    peek 时不推进 pos，真实 socket 语义一致，这样「老 APK 首帧不被消费」
+    这条在假连接上同样能被验出来。
+    """
+
     def __init__(self, data):
         self.data = data
         self.pos = 0
@@ -64,11 +71,12 @@ class FakeConn:
     def settimeout(self, t):
         pass
 
-    def recv(self, n):
+    def recv(self, n, flags=0):
         if self.pos >= len(self.data):
             return b""
         b = self.data[self.pos:self.pos + n]
-        self.pos += len(b)
+        if not (flags & socket.MSG_PEEK):
+            self.pos += len(b)
         return b
 
 
