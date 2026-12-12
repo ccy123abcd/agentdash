@@ -1778,3 +1778,53 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 
 **回滚**：`git reset --hard v1.64`；用户侧卸载走设置页「断开」或 `workbuddy_hook.uninstall()`。
 
+
+## v1.65 → v1.66 · 2026-12-11
+
+**急修：手机看板黑屏 + 每 3 秒重载（用户实测"现在都没法用"）。** 本版只改手机 App 一处，服务端/设置页/配对逻辑一行未动。
+
+### 根因（真机抓包锁定，不是猜）
+
+- **现象**：adb 实拍手机主区全黑、卡片数据全是 `--`、左侧红点"无权限"；logcat 每 3.3 秒一轮
+  `offline() from page → reconnect #1 → found → load`，无限重载。电脑端 6 页 + 9 接口全正常。
+- **抓取证据**：临时在 `Handler.log_message` 记录 10.157.* 请求，看到
+  `/api/stats`、`/api/config`、`/api/events`、`/api/mic/status` 等**全部 403**，
+  而免 token 的 `/`、`/icons/*` 是 200 —— 这是 `pair_auth` IP 锁定的典型特征。
+- **根因链**：
+  1. 手机 `fetchToken()`（MainActivity）从 v1.61 起**无凭证** GET `/api/pair`；
+  2. v1.61 加固后该调用返回 403 并 `pair_auth.fail(src)` +1；
+  3. 页面每次重载都触发一次，约 10 次（30 秒）攒满 `FAIL_LIMIT` → 手机 IP 被锁 5 分钟；
+  4. `_authed()` 里 `is_locked` 检查在 token 校验**之前**，被锁后即使带正确 token 也是 403；
+  5. 页面 `/api/stats` 403 → `setOnline(false)` ×2 → `offline()` → 重载 → 再次失败 → **死循环**。
+  这是 v1.61 安全加固埋下的、v1.63 配对加固时没有覆盖到的回归。
+- **间歇性 explanation**：平时手机不频繁重载，fail 攒不满就不锁；一旦某个诱因（网络抖动/token 变更/
+  APK 重装）触发第一轮 reload，就自我强化成死循环，直到重启 server 清空内存计数才恢复。
+
+### 修法（最小改动，只动一处）
+
+`apk/src/com/agentdash/app/MainActivity.java` 的 `fetchToken()`：请求 URL 加上已缓存 token
+`?k=<Uri.encode(cached)>`。这样走 `/api/pair` 的「已配对设备」分支返回 200，
+`pair_auth.success(src)` 顺带清空该 IP 的失败计数，自愈通道恢复，不再攒锁。
+- 未开配对窗口也不影响：已配对设备带正确 k 不受窗口管辖（v1.61 设计如此）。
+- 新设备无 cached token 时行为不变（仍走配对窗口流程）。
+- 服务端、配对逻辑、设置页、i18n、桥握手**全部未改**。
+
+### 真机验收（adb 实拍 + 日志）
+
+- 装机 v1.66（versionCode 166）后，因旧锁仍在内存需重启一次 server 清空；
+  之后连续观测 **45 秒**：零 `offline()`、零 reload、手机看板满屏真实数据
+  （内存 11.7/16GB、CPU 62%、GPU 4%/81°C、进程、VIBE 日志）、左侧绿色"已连接"。
+- 服务端请求日志该时段 **75 个请求全 200**（之前全是 403）。
+- 静态闸门 `tools/test_v166_fetchtoken.py` 6/6（URL 带 cached token、`?k=`、Uri.encode、顺序、服务端未改）。
+
+### 逐文件改动
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `apk/src/.../MainActivity.java` | `fetchToken()` 加 `?k=<cached>`，走已配对分支，清 fail 计数 |
+| `apk/AndroidManifest.xml` | versionCode 165→166、versionName 1.65→1.66 |
+| `installer/EULA.txt` | 三处版本戳 1.66 |
+| `installer/AgentDash-Setup-v1.66.iss` | 新增（复制 v1.65，版本号/SourceDir 改 166） |
+| `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、§23、版本号 |
+
+**回滚**：`git reset --hard v1.65`；二进制回退用 `dist/` 的 v1.65 四件。

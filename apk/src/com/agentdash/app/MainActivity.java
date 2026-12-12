@@ -1184,8 +1184,15 @@ public class MainActivity extends Activity {
         PairResult r = new PairResult();
         java.net.HttpURLConnection c = null;
         try {
-            java.net.URL u = new java.net.URL(
-                    "http://" + host + ":" + PORT + "/api/pair");
+            // v1.66：必须带上已缓存 token。v1.61 起 /api/pair 对无凭证请求返回
+            // 403 并计入 pair_auth.fail()；手机每轮重载都无凭证请求一次，
+            // 10 次（约 30 秒）就把自己 IP 锁 5 分钟，期间连 /api/stats 都 403，
+            // 页面 setOnline(false)×2 → offline() → 重载 → 再次失败，死循环黑屏。
+            // 带 ?k= 后走「已配对设备」分支 200，success() 顺带清掉失败计数。
+            String cached = savedToken(host);
+            String url = "http://" + host + ":" + PORT + "/api/pair"
+                    + (cached.length() > 0 ? "?k=" + android.net.Uri.encode(cached) : "");
+            java.net.URL u = new java.net.URL(url);
             c = (java.net.HttpURLConnection) u.openConnection();
             c.setConnectTimeout(1200);
             c.setReadTimeout(1200);

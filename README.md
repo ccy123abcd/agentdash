@@ -87,6 +87,7 @@
 | v1.63 | fix(security): 修掉 v1.61 三条必修 —— 配对批准一次性消费、/setup 不再认窗口、桥握手不吞老协议首帧（v1.63） | 已提交 + tag；详见 CHANGELOG |
 | v1.64 | fix(mic+workbuddy): 麦克风退避态也吃 retryNow 修自愈卡死 + WorkBuddy 语音提示钩子（v1.64） | 已提交 + tag；详见 CHANGELOG |
 | v1.65 | feat(workbuddy): 语音提示钩子通用化 —— 脚本随包、路径动态推导、设置页一键接入（v1.65） | 已提交 + tag；详见 CHANGELOG |
+| v1.66 | fix(phone): 手机 fetchToken 带 cached token，修 pair_auth fail 累积锁死导致的黑屏重载死循环（v1.66） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -279,6 +280,25 @@
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
+
+### v1.66 续开发注意（鉴权失败限速：任何自动重试都必须带凭证）
+
+- **限速计数是全局的、按 IP 的**：`/api/pair`、`/api/stats`、`/api/config` 等所有走
+  `_authed()` 的接口，失败都记到 `pair_auth._FAILS[来源IP]`；满 10 次锁该 IP 5 分钟。
+  被锁后 `is_locked` 检查在 token 校验**之前** —— 带正确 token 也一样 403，无法自愈，
+  只能等 5 分钟到期或重启 server 清内存。
+- **手机 fetchToken 必须带 cached token**（`?k=`）。v1.61 起 `/api/pair` 无凭证返回 403+fail+1，
+  手机每轮 reload 都无凭证请求一次 → 30 秒攒满 10 次 → 锁死 → stats 403 →
+  `setOnline(false)`×2 → `offline()` → reload → 死循环黑屏（v1.66 实测）。
+  改这块要跑 `tools/test_v166_fetchtoken.py`。
+- **页面 `offline()` 是重载开关**：只有 `/api/stats` 连续两次失败才触发。
+  任何让 stats 403 的因素（限速锁、token 失效、协议版本不符）都会变成整页重载，
+  而重载又会触发更多请求——排查黑屏先看 logcat 有没有 `offline() from page` 循环。
+- **诊断手法（已验证）**：临时在 `Handler.log_message` 里记 `10.157.*` 请求的路径+返回码，
+  看哪些 403 哪些 200。免 token 的 `/`、`/icons/*` 200 而所有 `/api/*` 403 = IP 被锁。
+  抓完立刻撤掉诊断代码（`server.py.before-diag` 备份），别留进包。
+- **真机验证不能靠电脑无头浏览器**：电脑端 6 页 + 9 接口全绿时手机仍黑屏重载。
+  必须 `adb exec-out screencap` + `adb logcat -s AgentDashNet` 看真机。
 
 ### v1.65 续开发注意（第三方接入脚本必须随包分发，路径一律动态推导）
 
