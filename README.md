@@ -86,6 +86,7 @@
 | v1.62 | fix(phone): 手机硬重启后自动连回电脑 —— 重连单入口+有限退避+RNDIS 事件源 (v1.62) | 已提交 + tag；详见 CHANGELOG |
 | v1.63 | fix(security): 修掉 v1.61 三条必修 —— 配对批准一次性消费、/setup 不再认窗口、桥握手不吞老协议首帧（v1.63） | 已提交 + tag；详见 CHANGELOG |
 | v1.64 | fix(mic+workbuddy): 麦克风退避态也吃 retryNow 修自愈卡死 + WorkBuddy 语音提示钩子（v1.64） | 已提交 + tag；详见 CHANGELOG |
+| v1.65 | feat(workbuddy): 语音提示钩子通用化 —— 脚本随包、路径动态推导、设置页一键接入（v1.65） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -278,6 +279,24 @@
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
+
+### v1.65 续开发注意（第三方接入脚本必须随包分发，路径一律动态推导）
+
+- **任何"要写到别人电脑上"的脚本都必须放 `dashboard/`**，不能放 `tools/`：
+  `package_pc.py` 只复制 `dashboard/ runtime/ platform-tools/ zoomcam/`。
+  v1.64 的 `workbuddy_notify.py` 和 v1.34/v1.35 的 `hermes_hook.py` 都栽在这，
+  表现是"只有开发机自己能用"，别人装完包根本没有那个文件。
+- **command 里的路径一个字都不许写死**：Python 用 `sys.executable`，
+  脚本路径用 `os.path.dirname(os.path.abspath(__file__))`。Windows 下 WorkBuddy 的
+  command hook 走 Git Bash，路径要转成正斜杠并加引号（路径可能带空格）。
+  闸门会搜源码里的 `E:/Projects` / `C:/Users`，命中即失败。
+- **写别人的配置文件 = 只删自己的条目**：用 description marker 或 command 特征认领，
+  幂等、备份、写后自检、失败回滚。用户的 `SessionStart` 和其它顶层配置必须原样保留。
+  v1.64 手工装的旧钩子没有 marker，靠 command 含 `workbuddy_notify.py` 一并替换。
+- **脚本不复制出去**：command 直接指向本包内的 `dashboard/workbuddy_notify.py`，
+  这样升级 AgentDash 后自动用新脚本，不会在用户目录留一份过期副本。
+- **入口在设置页**：「WorkBuddy 语音提示」卡片，只在检测到 `~/.workbuddy-ai` 时显示；
+  中英 14 个键必须同提交补齐（铁律：改界面可见内容中英一起改）。
 
 ### v1.64 续开发注意（麦克风退避态也要吃 retryNow + WorkBuddy 钩子）
 

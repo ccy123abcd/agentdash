@@ -1752,6 +1752,18 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
             return self._send(200, json.dumps(
                 hermes_l0.usage_snapshot(), ensure_ascii=False))
 
+        # ---- v1.65：WorkBuddy 语音提示钩子状态（设置页卡片用，纯读）------
+        if u.path == "/api/workbuddy/hook":
+            if not self._authed():
+                return self._send(403, '{"error":"forbidden"}')
+            try:
+                import workbuddy_hook
+                return self._send(200, json.dumps(
+                    workbuddy_hook.status(), ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
+
         # ---- v1.36：HERMES 通知钩子状态（设置页「HERMES 通知」卡片用）------
         # 纯读：不写 HERMES 的任何文件，只回「装没装 / 钩子写没写 / 白名单有没有」。
         if u.path == "/api/hermes/hook":
@@ -1976,6 +1988,7 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
         if path not in ("/api/launch", "/api/media", "/api/config",
                         "/api/events", "/api/hermes/selftest",
                         "/api/hermes/hook/install", "/api/hermes/hook/uninstall",
+                        "/api/workbuddy/hook/install", "/api/workbuddy/hook/uninstall",
                         "/api/claude/selftest", "/api/license/activate",
                         "/api/license/open-buy", "/api/update/download",
                         "/api/update/install", "/api/diag/send",
@@ -2038,6 +2051,19 @@ Please install the latest APK from aivaultpro.com/agentdash.</p>
                     {"ok": False, "error": str(e)}, ensure_ascii=False))
             return self._send(200, json.dumps(
                 {"ok": bool(opened), "url": url}, ensure_ascii=False))
+
+        # v1.65：WorkBuddy 语音提示钩子的「接入 / 断开」。
+        if path in ("/api/workbuddy/hook/install", "/api/workbuddy/hook/uninstall"):
+            try:
+                import workbuddy_hook
+                res = (workbuddy_hook.install() if path.endswith("/install")
+                       else workbuddy_hook.uninstall())
+                res["status"] = workbuddy_hook.status()
+                return self._send(200 if res.get("ok") else 400,
+                                  json.dumps(res, ensure_ascii=False))
+            except Exception as e:
+                return self._send(200, json.dumps(
+                    {"ok": False, "error": str(e)}, ensure_ascii=False))
 
         # v1.36：HERMES 通知钩子的「接入 / 断开」。
         # 只在用户点了按钮之后才动 HERMES 的 config.yaml（会先备份）；

@@ -18,7 +18,7 @@ def ok(name, cond, detail=""):
     (PASS if cond else FAIL).append((name, detail))
 
 
-script = io.open(os.path.join(ROOT, "tools", "workbuddy_notify.py"),
+script = io.open(os.path.join(ROOT, "dashboard", "workbuddy_notify.py"),
                  encoding="utf-8").read()
 
 # 只发本机、token 运行时读、不写死密钥
@@ -32,7 +32,7 @@ ok("失败不影响钩子本体", "sys.exit(0)" in script)
 
 # 事件映射：直接调模块的纯函数，不发网络
 spec = importlib.util.spec_from_file_location(
-    "wb_notify", os.path.join(ROOT, "tools", "workbuddy_notify.py"))
+    "wb_notify", os.path.join(ROOT, "dashboard", "workbuddy_notify.py"))
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 

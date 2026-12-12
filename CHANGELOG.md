@@ -1732,3 +1732,49 @@ Morty 2026-12-11 00:25 验收 v1.61 不通过，逐条实测后列了 3 个必�
 **回滚**：`git reset --hard v1.63`；二进制回退用 `dist/` 里的 v1.63 四件。
 WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 `~/.workbuddy-ai/settings.json`（会同时去掉 Stop/Notification/PermissionRequest 三项）。
+
+## v1.64 → v1.65 · 2026-12-11
+
+**背景**：v1.64 的 WorkBuddy 语音钩子只能在这台开发机用 —— 脚本放 `tools/`（不进分发包），
+钩子 command 写死 `E:/Projects/agentdash/...`，而且注册只发生在我本机的 `settings.json`。
+用户点名要适配"别人电脑、不同用户名、不同安装目录"，故本版完整通用化。
+
+### 改动
+
+- **脚本进随包目录**：`tools/workbuddy_notify.py` → `dashboard/workbuddy_notify.py`
+  （`git mv`）。`package_pc.py` 只复制 `dashboard/ runtime/ platform-tools/ zoomcam/`，
+  放 `dashboard/` 才会跟着 PC zip / Setup EXE 走。这正是 v1.34/v1.35 的 `hermes_hook.py`
+  踩过并已记进规范里的同一个坑。
+- **新增 `dashboard/workbuddy_hook.py`**（装/卸/状态模块，照 `hermes_hook.py` 的成熟模式）：
+  · 脚本**不复制出去**，command 直接指向本包内 `dashboard/workbuddy_notify.py` ——
+    升级 AgentDash 后钩子自动用新脚本，不会在用户目录留旧副本；
+  · 路径全部由 `__file__` / `sys.executable` 推导，**零硬编码**；Windows 下转成正斜杠并加引号
+    （WorkBuddy 的 command hook 走 Git Bash）；
+  · 只认自己写的条目（description 带 marker 或 command 指向 `workbuddy_notify.py`，
+    后者用于把 v1.64 手装的旧钩子替换掉），**别人的 `SessionStart` 等钩子一个字不动**；
+  · 写前备份 `settings.json.bak-agentdash-<时间戳>`，写后自检，失败自动回滚；幂等，可卸载；
+  · 支持 `WORKBUDDY_HOME` / `WORKBUDDY_CONFIG_DIR` 环境变量覆盖用户目录（测试用，也方便多实例）。
+- **服务端**：GET `/api/workbuddy/hook` 读状态；POST `/api/workbuddy/hook/install|uninstall`
+  装/卸。都走 `_authed()`，错误不抛出。
+- **设置页**：新增「WorkBuddy 语音提示」卡片（检测到 `~/.workbuddy-ai` 才显示），
+  点「接入」才写配置，和 HERMES 卡片同款。中英文案 14 个键 `UI_ZH`/`UI_EN` 同提交补齐。
+- **测试**：`tools/test_v165_workbuddy_portable.py` **40/40**，其中模拟了另一台机器
+  （不同 HOME、别人的 `SessionStart` 钩子、其它顶层配置），验证安装/幂等/卸载/不覆盖。
+
+### 逐文件改动
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `dashboard/workbuddy_notify.py` | 从 `tools/` 移入（随包分发），路径推导不变 |
+| `dashboard/workbuddy_hook.py` | 新增安装/卸载/状态模块 |
+| `dashboard/server.py` | 新增 3 个 `/api/workbuddy/hook*` 接口 |
+| `dashboard/index.html` | 新增设置页卡片 + `renderWorkBuddyHook()` |
+| `dashboard/i18n.py` | 新增 14 个 `wb_*` / `set_sec_workbuddy` 中英键 |
+| `tools/test_v165_workbuddy_portable.py` | 新增 40 项通用化闸门 |
+| `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、§22、版本号 |
+
+**验证**：本机 HTTP 实测 `status`→`ready:true`、`install` 成功且备份、二次 install 幂等、
+`uninstall` 后只剩 `SessionStart`。**真机（别人电脑）未实测**，靠闸门模拟异机目录覆盖。
+
+**回滚**：`git reset --hard v1.64`；用户侧卸载走设置页「断开」或 `workbuddy_hook.uninstall()`。
+

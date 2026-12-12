@@ -1088,6 +1088,18 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
               <span class="sbtn" id="hermesRemove" style="display:none" data-i18n="hermes_disconnect">断开</span>
             </div>
           </div>
+          <!-- v1.65：WorkBuddy 语音提示接入。没装 WorkBuddy 时隐藏；
+               点「接入」才会写本机的 ~/.workbuddy-ai/settings.json，且先备份。 -->
+          <div class="setSec" id="wbCard" style="display:none">
+            <div class="setSecHd"><span data-i18n="set_sec_workbuddy">WorkBuddy 语音提示</span>
+              <span class="setSecTip" id="wbState"></span></div>
+            <div class="setSecHint" id="wbHint" data-i18n="wb_hint_off">未接入：WorkBuddy 干完活 / 需要权限时手机不会播报。</div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="wb_hook">完成 / 权限提示</span>
+              <span class="sbtn grn" id="wbInstall" data-i18n="wb_connect">接入</span>
+              <span class="sbtn" id="wbRemove" style="display:none" data-i18n="wb_disconnect">断开</span>
+            </div>
+          </div>
           <div class="setSec">
             <div class="setSecHd"><span data-i18n="set_sec_misc">反馈与账户</span></div>
             <!-- v1.08：匿名诊断回传（opt-in 默认关）+ 发送反馈按钮 -->
@@ -3148,10 +3160,57 @@ function renderHermesHook(){
   });
 }
 
+// v1.65：WorkBuddy 语音提示钩子（和 HERMES 卡片同款，只认自己写的条目）
+let WB_STATE = {};
+let WB_WIRED = false;
+
+function wbLabel(s){
+  if (!s || !s.workbuddy_installed) return T('wb_no_workbuddy');
+  if (s.ready) return T('wb_state_on');
+  if (s.hook_written && s.hook_written.length) return T('wb_state_partial');
+  return T('wb_state_off');
+}
+
+function renderWorkBuddyHook(){
+  const card = $('wbCard');
+  if (!card) return;
+  if (!DESKTOP) { card.style.display = 'none'; return; }
+  req('/api/workbuddy/hook', {headers: HDR}, 6000).then(r => r.json()).then(s => {
+    WB_STATE = s || {};
+    // 有 WorkBuddy 用户目录才显示这张卡（没装的人不骚扰）
+    card.style.display = (s && s.workbuddy_installed) ? '' : 'none';
+    const st = $('wbState'), hint = $('wbHint');
+    if (st) st.textContent = wbLabel(s);
+    if (hint) hint.textContent = T((s && s.ready) ? 'wb_hint_on' : 'wb_hint_off');
+    const ins = $('wbInstall'), rm = $('wbRemove');
+    if (ins) ins.style.display = (s && s.ready) ? 'none' : '';
+    if (rm) rm.style.display = (s && s.hook_written && s.hook_written.length) ? '' : 'none';
+  }).catch(() => { card.style.display = 'none'; });
+  if (WB_WIRED) return;
+  WB_WIRED = true;
+  const postHook = (p) => req(p, {method:'POST',
+      headers: Object.assign({}, HDR, {'Content-Type':'application/json'}),
+      body:'{}'}, 20000).then(r => r.json()).catch(() => ({}));
+  const ins = $('wbInstall'), rm = $('wbRemove');
+  if (ins) ins.addEventListener('click', async () => {
+    if (!confirm(T('wb_confirm_install'))) return;
+    const r = await postHook('/api/workbuddy/hook/install');
+    if (!r || !r.ok) { alert(T('wb_failed') + ((r && r.error) || '')); return; }
+    alert(T('wb_ok_new_session'));
+    renderWorkBuddyHook();
+  });
+  if (rm) rm.addEventListener('click', async () => {
+    if (!confirm(T('wb_confirm_remove'))) return;
+    await postHook('/api/workbuddy/hook/uninstall');
+    renderWorkBuddyHook();
+  });
+}
+
 function renderSettings(){
   renderUpdate();
   renderFont();
   renderHermesHook();
+  renderWorkBuddyHook();
   renderDiag();
   renderUsbTether();
   renderKeys();

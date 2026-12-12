@@ -18,7 +18,7 @@ WorkBuddy 钩子（本机 ~/.workbuddy-ai/settings.json）会把事件的 JSON �
   * 任何异常都 exit 0 —— 钩子挂掉绝不能拖累 WorkBuddy 本体。
 
 关闭：环境变量 AGENTDASH_WB_NOTIFY=0
-自测：python tools/workbuddy_notify.py --selftest
+自测：python dashboard/workbuddy_notify.py --selftest
 """
 import json
 import os
