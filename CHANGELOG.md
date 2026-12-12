@@ -1614,7 +1614,7 @@ Morty 2026-12-11 00:25 验收 v1.61 不通过，逐条实测后列了 3 个必�
   又调 `pair_auth.confirm(nonce, True)` —— 而 `confirm()` 的实现是 **pop 掉** pending。
   轮询分支看到 `_pair_approved(nonce)` 为真，再调一次 `confirm()`，此时 pending 已空，
   必然 `(False, "")`。实测输出：
-  `popup YES -> confirm: (True, '10.1.1.9')` → `phone poll -> confirm: (False, '')`。
+  `popup YES -> confirm: (True, '<手机IP>')` → `phone poll -> confirm: (False, '')`。
 - **修法**：批准状态统一由 `pair_auth` 管，`server.py` 不再保存任何批准集合。
   `confirm(allow=True)` 改为把请求**移进** `_APPROVED`（带来源 IP + 时间戳），
   新增 `take_approved(nonce, ip)` 由轮询**一次性**取走：校验未过期、来源 IP 与申请 IP 一致，
