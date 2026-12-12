@@ -88,6 +88,7 @@
 | v1.64 | fix(mic+workbuddy): 麦克风退避态也吃 retryNow 修自愈卡死 + WorkBuddy 语音提示钩子（v1.64） | 已提交 + tag；详见 CHANGELOG |
 | v1.65 | feat(workbuddy): 语音提示钩子通用化 —— 脚本随包、路径动态推导、设置页一键接入（v1.65） | 已提交 + tag；详见 CHANGELOG |
 | v1.66 | fix(phone): 手机 fetchToken 带 cached token，修 pair_auth fail 累积锁死导致的黑屏重载死循环（v1.66） | 已提交 + tag；详见 CHANGELOG |
+| v1.67 | fix(server): 图标请求 ?k= 优先于 _authed，修 v1.66 未覆盖的 pair_auth fail 自锁（v1.67） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
@@ -280,6 +281,22 @@
   署名闸门；`test_v140_installer.py` / 旧硬编码版本断言只看历史，不作现行门控。
 - 仍未验证：干净 Windows VM 的 EULA 页、一次 UAC、OBS `/S`、VB-CABLE helper
   的 `BM_CLICK`、重启后虚拟设备识别；不把静态闸门写成真机验收。
+
+### v1.67 续开发注意（图标 `<img>` 的 `?k=` 必须优先于 `_authed()`）
+
+- **v1.66 的判断不完整**：`fetchToken()` 带 cached token 确实堵住了一条 fail 源，但主页图标请求
+  `/api/icon?p=...&k=<TOKEN>` 才是把手机 IP 锁死的最后一根稻草。两版合起来才是完整的限速自锁闭环。
+- `_authed_any(query)` 是给 `<img>` 用的旁路接口：图标不能发 `X-Token`，只能靠 `?k=`。
+  **必须先比对 `?k=`，命中就 `return True`；绝不能先调 `_authed()`** —— 否则即使 `?k=` 正确，
+  `_authed()` 也会先按"没有请求头"记一次 `pair_auth.fail(src)`。主页 9 个图标一次加载就能攒满 10 次。
+- 被锁期间 `is_locked` 检查在 token 校验之前，正确 token 的 `/api/stats` 也会 403；
+  `setOnline(false)`×2 触发 `offline()` 整页重载，重载又产生一批图标 fail —— 死循环黑屏。
+  排查任何"有 token 却 403"都要先查 `pair_auth._FAILS` 是否已锁，而不是先怀疑 token 内容。
+- 诊断手法：在 `Handler.log_message` 临时记录来源 IP 的 fail 计数与路径，抓完立刻撤掉。
+  v1.67 的诊断证据是 `/api/icon` 计数 3→5→6→8→9→locked，随后 `/api/mic/status` 403。
+  诊断代码与 `logs/diag2.log` 不得进包；闸门 `tools/test_v167_icon_auth.py` 会查残留。
+- 真机验收不能靠电脑无头浏览器：必须 `adb exec-out screencap` + `adb logcat`，并且要看设置页左右两栏
+  + 主页面静置后的状态；v1.67 已验 90 秒主页面 + 60 秒静置 + 设置页全页截图。
 
 ### v1.66 续开发注意（鉴权失败限速：任何自动重试都必须带凭证）
 

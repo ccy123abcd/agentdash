@@ -1322,10 +1322,17 @@ class Handler(BaseHTTPRequestHandler):
         return ok
 
     def _authed_any(self, query):
-        """<img> 带不了请求头，所以图标接口额外允许 ?k= 传 token"""
-        if self._authed():
+        """<img> 带不了请求头，所以图标接口额外允许 ?k= 传 token。
+
+        v1.67：先查 ?k=，命中就直接放行，**不能先调 _authed()**。
+        原来先 _authed() 再 fallback，图标请求带正确 ?k= 时 _authed() 仍会
+        pair_auth.fail(src) +1 —— 主页 9 个图标 ×2 种路径一次加载就攒满
+        FAIL_LIMIT(10)，把手机自己 IP 锁 5 分钟，随后所有 API 403 →
+        页面 offline() 重载 → 又一批图标 fail → 死循环黑屏（v1.66 实测）。
+        """
+        if parse_qs(query).get("k", [""])[0] == TOKEN:
             return True
-        return parse_qs(query).get("k", [""])[0] == TOKEN
+        return self._authed()
 
     def _license_blocked(self, kind):
         """v0.28：Pro 媒体接口门控。返回 True 时响应已发出，调用方直接 return。

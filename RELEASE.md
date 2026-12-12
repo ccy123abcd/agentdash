@@ -711,6 +711,23 @@ runtime/python/python.exe tools/adb_dev.py --shell "dumpsys package com.agentdas
      临时访问日志（抓完即撤）看到 403 序列，才能定根因，不能靠猜。
 
 
+### 24. 带 `?k=` 的旁路请求不许先喂失败计数（v1.67 起）
+
+- **事故**：v1.66 只修了 `fetchToken()`，主页 `<img>` 图标仍走 `_authed_any()`；
+  原实现先调 `_authed()`，没有 `X-Token` 就先 `pair_auth.fail()` +1，
+  再用 `?k=<TOKEN>` 放行 —— 计数已经记上了。9 个图标一次加载攒满 `FAIL_LIMIT=10`，
+  手机 IP 被锁，stats 403 → `offline()` → 重载 → 再攒 fail，用户主页面黑屏、设置页不可用。
+- **规矩**：凡是为 `<img>` / 下载链接等"带不了请求头"的场景开的 query-token 旁路，
+  **必须先比对 token，命中就直接返回成功**；只有没带或带错时才回退到常规 `_authed()`。
+  任何"先记失败、后补成功"的顺序都算缺陷，失败计数是不可逆的燃料。
+- **排障口径**：出现"带正确 token 仍 403"先查 `pair_auth.is_locked(src)` 与 `_FAILS`，
+  再查 token；不能只盯着 token 字符串。被锁期间 `is_locked` 在 token 校验之前，正确 token 也无效。
+- **诊断收尾**：临时 `Handler.log_message` 访问日志、`logs/diag*.log` 抓完即撤；
+  `tools/test_v167_icon_auth.py` 会检查代码里没有诊断残留。
+- **落地**：`dashboard/server.py` 的 `_authed_any()` 先查 `?k=`；闸门 `tools/test_v167_icon_auth.py`。
+- **真机证据**：adb 抓图 + logcat 确认主页面 90 秒、静置 60 秒、设置页左右两栏全页无黑屏/错位。
+
+
 ## 五、回滚（每个版本都要能退回去）
 
 用户 2026-11-30 交代：「每次改动都要在之前基础上改动，而且做好版本管理可以回滚」。
@@ -788,3 +805,4 @@ tag 在本地和裸仓库 `backup` 上都有：`git ls-remote --tags backup` 可
 | 2026-12-11 | **四章 §21 退避不能饿死降级**：isConnected() 不等于活着；外部唤醒信号要在所有相关分支检查；修状态机必须给真机恢复证据 | v1.63 杀 mic_worker 后手机静默 152 秒，看门狗 adb 唤起全被吞 |
 | 2026-12-11 | **四章 §20 跨函数状态必须端到端验**：静态断言不算验证；一次性消费要测第二次失败；授权窗口≠可信；鉴权握手只许 peek 不许读走 | v1.61 的 44 项静态闸门全过，却被 Morty 实测打回 3 条（配对批准被 pop、`/setup` 窗口绕过确认、老 APK 首帧被握手吞掉） |
 | 2026-12-11 | **四章 §19 自愈链路单入口 + 异常路径必清标志 + 有限退避 + 事件源**：手机端重连收口到 `reconnectAsync()`、`discovering` 只在 post 收尾清、`connected` 只认页面真加载成功、未连接时有限退避（8 次≈3.7 分钟）用完等事件、USB 共享用 `TETHER_STATE_CHANGED` 系统广播、连接层统一 `AgentDashNet` 日志 | 手机 watchdog 硬重启后 App 自启却连不回电脑，必须手动重开；诊断发现 RNDIS 不在 ConnectivityManager 里、离线页无 JS、`discovering` 异常路径漏清 |
+| 2026-12-11 | **四章 §24 带 `?k=` 的旁路请求不许先喂失败计数**：query-token 旁路必须先比对 token 命中即返回；"先 fail 后成功"顺序算缺陷；带正确 token 仍 403 先查 `_FAILS` 锁定 | v1.66 只修 `fetchToken()`，主页图标 `/api/icon` 仍因 `_authed_any()` 先调 `_authed()` 攒满 fail 锁死手机 IP，用户主页面黑屏/设置页不可用 |

@@ -1828,3 +1828,52 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 | `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、§23、版本号 |
 
 **回滚**：`git reset --hard v1.65`；二进制回退用 `dist/` 的 v1.65 四件。
+
+## v1.66 → v1.67 · 2026-12-11
+
+**急修：v1.66 只堵住了 `/api/pair`，真正把手机 IP 锁死的是主页图标 `/api/icon`。** 本版只改服务端一处鉴权顺序；手机端源码、设置页、i18n、配对逻辑一行未动。
+
+### 根因（adb 真机 + 临时访问日志双重取证）
+
+- 用户反馈 v1.66 装机后主页面仍会整体变黑、设置页也"出问题"。adb 抓图仍是主区黑屏，logcat 仍有
+  `offline() from page → reconnect #1 → found → load` 循环。
+- 临时在 `Handler.log_message` 里记录手机来源请求的 `pair_auth._FAILS` 与锁定状态，抓到关键序列：
+  `GET /api/icon?p=...&k=<TOKEN>` 依次把 fail 计数推到 3→5→6→8→9，随后 `/api/icon` 变成
+  `locked=True`，紧接着 `/api/mic/status` 返回 403。
+- `/api/icon` 走 `_authed_any(u.query)`。原实现**先调 `_authed()`**：`<img>` 带不了 `X-Token` 请求头，
+  于是 `_authed()` 先 `pair_auth.fail(src)` +1；虽然随后 `?k=<TOKEN>` 回退能放行，失败计数已经记上了。
+  主页 9 个图标 × 多次重载路径探测，几十秒内攒满 `FAIL_LIMIT=10`，把手机自己的 IP 锁 5 分钟；
+  被锁期间 `is_locked` 在 token 校验之前，带正确 token 的 `/api/stats` 也 403 →
+  `setOnline(false)`×2 → `offline()` → 重载 → 再攒 fail → 死循环黑屏。
+- **v1.66 的修正并非无效，但只覆盖了 `fetchToken()` 这一条 fail 源**；图标这条源没堵住，所以用户实测仍坏。
+  本版把这个事实写清楚，避免以后只盯 `fetchToken()`。
+
+### 修法（最小改动）
+
+`dashboard/server.py` 的 `_authed_any()` 调整为**先查 `?k=`，命中就直接 `return True`，不再调用 `_authed()`**；
+只有 `?k=` 不存在或不对时才回退到 `_authed()`。这样带正确 token 的图标请求完全不进失败计数。
+
+### 真机验收（adb 实拍 + 日志）
+
+- 重启服务加载修复后强制 WebView 重载，连续观测 **90 秒**：零 `offline()`、零 `reconnect`、零 `load`；
+  主页面满屏真实数据（内存 11.3/16 GB、CPU 76%、GPU 54%/91°C、进程列表、VIBE 日志），左侧绿色"已连接"。
+- 逐页点开设置页并滚动左右两栏：状态页模块 / 手机端 / 语言与显示 / Pro 授权 / 启动页按钮 / 网络 /
+  版本与更新 / 反馈与账户 全部正常，无黑屏、空白、错位或文字截断；再切回主页面静置 **60 秒**仍满屏数据、绿色"已连接"。
+- 两次观测 logcat 均无 `offline() from page` / `reconnect` / `load http` 循环。
+- 新增闸门 `tools/test_v167_icon_auth.py`：确认 `_authed_any()` 先查 `?k=` 再 `_authed()`、`?k=` 命中直接返回、
+  无诊断代码残留，结果 **PASS**（脚本打印 5 项 OK）。
+- 临时访问日志与 `logs/diag2.log` 已清除，不随包分发。
+
+### 逐文件改动
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `dashboard/server.py` | `_authed_any()` 先查 `?k=` 再回退 `_authed()`，修图标请求自锁 |
+| `tools/test_v167_icon_auth.py` | 新增 5 项专项闸门 |
+| `tools/test_v166_fetchtoken.py` | 历史断言改为「v1.66 当时服务端未改」+「当前 dashboard 改动仅 `server.py`」，兼容 v1.67 已知修复，避免旧闸门误报 |
+| `apk/AndroidManifest.xml` | versionCode 166→167、versionName 1.66→1.67（四件同号，手机端逻辑未变） |
+| `installer/EULA.txt` | 三处版本戳 1.67 |
+| `installer/AgentDash-Setup-v1.67.iss` | 新增（复制 v1.66，版本号/SourceDir 改 167） |
+| `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、§24、版本号 |
+
+**回滚**：`git reset --hard v1.66`；二进制回退用 `dist/` 的 v1.66 四件。
