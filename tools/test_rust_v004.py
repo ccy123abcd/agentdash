@@ -132,6 +132,7 @@ def main():
         "AGENTDASH_RUST_CAM_PORT": str(CAM_PORT),
         "AGENTDASH_RUST_MIC_PORT": str(MIC_PORT),
         "AGENTDASH_RUST_BRIDGE": "1",
+        "AGENTDASH_RUST_SINK": "off",
         "AGENTDASH_RUST_CONFIG_PATH": cfg_path,
         "AGENTDASH_RUST_EVENTS_PATH": events_path,
     })

@@ -4,6 +4,7 @@
 //! 和 Python 版并行跑在不同端口，互不干扰。详见 SPEC.md。
 
 mod api;
+mod audio_sink;
 #[allow(dead_code)]
 mod bridge;
 mod bridge_service;

@@ -1,11 +1,13 @@
 [package]
 name = "agentdash-rust"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "AgentDash 电脑端 Rust 移植版（独立版本线 r0.xx）"
 
 # 一期 HTTP/UDP/JSON 用标准库手写；r0.02 起数据采集引入 windows-sys 调系统 API。
 [dependencies]
+# r0.05：WASAPI 渲染 PCM 进 VB-CABLE（MIT/Apache，风险见 HERMES-RISK.md）
+cpal = "0.15"
 windows-sys = { version = "0.52", features = [
     "Win32_Foundation",
     "Win32_System_SystemInformation",

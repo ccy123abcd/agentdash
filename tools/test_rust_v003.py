@@ -96,8 +96,8 @@ def main():
         and "bind((\"0.0.0.0\", 8868" not in src
         and "bind((\"0.0.0.0\", 8869" not in src)
     chk("默认关闭桥服务（显式开关）", 'AGENTDASH_RUST_BRIDGE' in src and '!= Some("1")' in src)
-    chk("虚拟声卡未冒充完成",
-        "rust_capture_only" in src and r'\"sink_ok\":false' in src)
+    chk("声卡状态真实回读（不冒充完成）",
+        "rust_capture_only" in src and "sink_ok" in src and "sink_frames" in src)
 
     token_cfg = json.load(open(os.path.join(ROOT, "dashboard", "apps.json"), encoding="utf-8"))
     token = token_cfg.get("token", "")
@@ -108,6 +108,8 @@ def main():
     env["AGENTDASH_RUST_CAM_PORT"] = str(CAM_PORT)
     env["AGENTDASH_RUST_MIC_PORT"] = str(MIC_PORT)
     env["AGENTDASH_RUST_BRIDGE"] = "1"
+    # 生产麦正在推 VB-CABLE，闸门只验协议/队列，不往用户声卡里灌测试音。
+    env["AGENTDASH_RUST_SINK"] = "off"
     proc = subprocess.Popen([EXE], cwd=RUST, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cam_sock = None

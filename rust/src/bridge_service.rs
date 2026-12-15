@@ -209,6 +209,9 @@ struct MicInner {
     level: f64,
     kbps: f64,
     error: String,
+    sink: String,
+    sink_ok: bool,
+    sink_frames: u64,
     last_pcm: Vec<u8>,
     recent: Vec<(Instant, usize)>,
 }
@@ -224,6 +227,7 @@ impl Default for MicState {
                 on: false, client: String::new(), device: String::new(),
                 rate: 0, ch: 0, bits: 0, frame_ms: 0, frames: 0, since: 0,
                 level: 0.0, kbps: 0.0, error: String::new(),
+                sink: "rust_capture_only".into(), sink_ok: false, sink_frames: 0,
                 last_pcm: Vec::new(), recent: Vec::new(),
             }),
         }
@@ -232,10 +236,22 @@ impl Default for MicState {
 
 impl MicState {
     fn begin(&self, ip: String, rate: u32, ch: u8, bits: u16, frame_ms: u32) {
+        let rate = if rate == 0 { 48000 } else { rate };
+        // 只有显式开桥时才动声卡；单测直接调 mic_conn 不会抢用户的 VB-CABLE。
+        let sink_off = std::env::var("AGENTDASH_RUST_SINK").ok().as_deref() == Some("off");
+        let (sink, sink_ok, sink_err) = if !sink_off
+            && std::env::var("AGENTDASH_RUST_BRIDGE").ok().as_deref() == Some("1") {
+            match crate::audio_sink::start(rate) {
+                Ok(name) => (name, true, String::new()),
+                Err(e) => ("rust_capture_only".to_string(), false, e),
+            }
+        } else {
+            ("rust_capture_only".to_string(), false, "bridge_disabled".to_string())
+        };
         let mut g = self.inner.lock().unwrap();
         g.on = true;
         g.client = ip;
-        g.rate = if rate == 0 { 48000 } else { rate };
+        g.rate = rate;
         g.ch = ch;
         g.bits = if bits == 0 { 16 } else { bits };
         g.frame_ms = frame_ms;
@@ -244,13 +260,19 @@ impl MicState {
         g.since = now_secs();
         g.level = 0.0;
         g.kbps = 0.0;
-        g.error.clear();
+        g.sink = sink;
+        g.sink_ok = sink_ok;
+        g.sink_frames = crate::audio_sink::frames_pushed();
+        g.error = if sink_ok { String::new() } else { sink_err };
         g.last_pcm.clear();
         g.recent.clear();
     }
 
     fn push_pcm(&self, pcm: &[u8]) {
+        crate::audio_sink::push_pcm(pcm);
+        let sink_frames = crate::audio_sink::frames_pushed();
         let mut g = self.inner.lock().unwrap();
+        g.sink_frames = sink_frames;
         let n = pcm.len();
         g.frames += 1;
         // 16bit PCM 的 RMS（够看板点亮，不冒充专业电平表）。
@@ -294,15 +316,16 @@ impl MicState {
     pub fn status_json(&self) -> String {
         let g = self.inner.lock().unwrap();
         format!(
-            "{{\"on\":{},\"client\":{},\"device\":{},\"rate\":{},\"ch\":{},\"bits\":{},\"frame_ms\":{},\"frames\":{},\"since\":{},\"level\":{},\"kbps\":{},\"sink\":\"rust_capture_only\",\"sink_ok\":false,\"error\":{}}}",
+            "{{\"on\":{},\"client\":{},\"device\":{},\"rate\":{},\"ch\":{},\"bits\":{},\"frame_ms\":{},\"frames\":{},\"since\":{},\"level\":{},\"kbps\":{},\"sink\":{},\"sink_ok\":{},\"sink_frames\":{},\"error\":{}}}",
             g.on, crate::json::escape(&g.client), crate::json::escape(&g.device),
             g.rate, g.ch, g.bits, g.frame_ms, g.frames, g.since,
-            g.level, g.kbps, crate::json::escape(&g.error))
+            g.level, g.kbps, crate::json::escape(&g.sink), g.sink_ok,
+            g.sink_frames, crate::json::escape(&g.error))
     }
 
-    pub fn health(&self) -> (bool, String, f64) {
+    pub fn health(&self) -> (bool, String, f64, String, bool) {
         let g = self.inner.lock().unwrap();
-        (g.on, g.device.clone(), g.level)
+        (g.on, g.device.clone(), g.level, g.sink.clone(), g.sink_ok)
     }
 }
 

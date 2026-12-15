@@ -308,7 +308,8 @@ fn api_stats() -> Response {
     let sysinfo = crate::hardware::sysinfo_json();
     let procs = crate::hardware::procs_json(8);
     let (cam_on, cam_client, cam_fps) = crate::bridge_service::cam_state().health();
-    let (mic_on, mic_device, mic_level) = crate::bridge_service::mic_state().health();
+    let (mic_on, mic_device, mic_level, mic_sink, mic_sink_ok) =
+        crate::bridge_service::mic_state().health();
 
     let cores_json: Vec<String> = cores.iter().map(|c| c.to_string()).collect();
     let body = format!(
@@ -317,7 +318,7 @@ fn api_stats() -> Response {
             "\"cpu\":{{\"pct\":{},\"cores\":[{}],\"freq\":0,\"src\":\"rust\"}},",
             "\"disk\":[],\"gpu\":{{\"temp\":null,\"util\":null,\"mem_used\":null,\"mem_total\":null}},",
             "\"health\":{{\"cam\":{{\"on\":{},\"link\":\"usb\",\"fps\":{},\"client\":{},\"error\":\"\"}},",
-            "\"mic\":{{\"on\":{},\"device\":{},\"level\":{},\"sink\":\"rust_capture_only\"}},\"net\":{{\"usb\":\"\",\"wifi\":\"\"}}}},",
+            "\"mic\":{{\"on\":{},\"device\":{},\"level\":{},\"sink\":{},\"sink_ok\":{}}},\"net\":{{\"usb\":\"\",\"wifi\":\"\"}}}},",
             "\"hw\":{{\"notes\":[\"r0.03: GPU温/网络流量/音频待搬，health 已接桥状态\"]}},\"license\":{{\"state\":\"inactive\"}},",
             "\"mem\":{{\"used\":{},\"total\":{},\"pct\":{}}},\"net\":[],\"phone\":{{}},",
             "\"proc_top5\":{},\"procs\":{},\"sys\":{},",
@@ -326,6 +327,7 @@ fn api_stats() -> Response {
         round1(cpu_pct), cores_json.join(","),
         cam_on, cam_fps, crate::json::escape(&cam_client),
         mic_on, crate::json::escape(&mic_device), mic_level,
+        crate::json::escape(&mic_sink), mic_sink_ok,
         mem_used, mem_total, mem_pct,
         procs, procs, sysinfo,
         now_secs()

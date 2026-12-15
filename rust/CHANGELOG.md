@@ -1,5 +1,31 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.05 · 2026-12-14 · VB-CABLE 渲染链路（麦克风真能喂进虚拟声卡）
+- 引入 `cpal 0.15`（MIT/Apache，调研见 HERMES-RISK.md），按 VB-CABLE 设备名
+  （virtual cable / vb-audio / cable input / cable in）枚举输出端点。
+- 新增 `src/audio_sink.rs`：
+  - cpal 0.15 的 WASAPI `Stream` 既非 Send 也非 Sync，设备枚举/建流/播放
+    全部放在专用线程 `rust-audio-sink`，主线程只通过 mpsc 发 Start 命令；
+    避免把 Stream 塞进全局 Mutex 的编译错误。
+  - 新增 100ms 抖动预缓冲 + 2 秒队列上限（与 Python mic_bridge 口径一致），
+    16bit 单声道 PCM 复制到输出声道。
+  - 新增 `sink_frames` 原子计数，状态接口可回读「 PCM 真的推进了渲染队列」。
+- **逐个端点重试**：第一台 VB-CABLE 端点被 Python 生产麦占用时
+  （`0x8889000A` AUDCLNT_E_DEVICE_IN_USE），会自动试下一个匹配端点；
+  实测最终在「扬声器 (VB-Audio Virtual Cable)」成功，且与 Python 共享模式共存。
+- `bridge_service.rs` 的 mic 状态回读真实 `sink` / `sink_ok` / `sink_frames`；
+  `/api/stats.health.mic` 同步。闸门可用 `AGENTDASH_RUST_SINK=off` 关声卡，
+  避免测试音污染用户转录软件。
+- 闸门：Rust 单测 **27/27**；v001 18/18、v002 21/21、v003 18/18、
+  v004 30/30、新 v005 **15/15** PASS。
+  v005 **只发静音帧**验证「TCP→鉴权→20字节头→PCM→cpal 输出流打开」，
+  不往用户转录里塞测试音；生产麦 `on:true` 且来源 IP 未变，三个 Python 端口未受影响。
+- 资源复测：桥空闲 RSS 7.54 MB / 3 线程 / 113 句柄；mic 推流+声卡激活
+  RSS 10.90 MB / 6 线程 / 191 句柄；exe 0.69 MB（cpal 静态链入）。见 BENCHMARK.md。
+- **诚实边界**：声卡设备已真打开、PCM 帧已真的进入输出回调，但** audible 听感未实测**
+  （闸门发的是静音，避免打断用户转录）；最终听感仍需用户自用确认。
+  老 APK 配对窗口、虚拟摄像头 DLL、看门狗/托盘/自启仍未做。
+
 ## r0.04 · 2026-12-14 · 配置写入 / 事件流 / 配对窗口（老 APK 可窗口内放行）
 - 新增 `src/pair_auth.rs`：照搬 Python v1.61/v1.63 三件套 —— 2 分钟配对窗口、
   PC 确认（一次性批准 + 来源 IP 绑定）、同 IP 10 次失败锁 5 分钟。
