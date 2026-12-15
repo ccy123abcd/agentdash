@@ -334,7 +334,7 @@ fn api_stats() -> Response {
             "\"hw\":{{\"notes\":[\"r0.03: GPU温/网络流量/音频待搬，health 已接桥状态\"]}},\"license\":{},",
             "\"mem\":{{\"used\":{},\"total\":{},\"pct\":{}}},\"net\":[],\"phone\":{{}},",
             "\"proc_top5\":{},\"procs\":{},\"sys\":{},",
-            "\"top\":{{}},\"ts\":{},\"uptime\":0,\"engine\":\"rust\"}}"
+            "\"top\":[],\"ts\":{},\"uptime\":0,\"engine\":\"rust\"}}"
         ),
         round1(cpu_pct), cores_json.join(","),
         cam_on, cam_fps, crate::json::escape(&cam_client),

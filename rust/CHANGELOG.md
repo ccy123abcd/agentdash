@@ -1,5 +1,26 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.11 · 2026-12-14 · 修 `/api/stats.top` 类型导致页面每 5 秒重载
+
+- 真机 r0.10 验证时看到 `AgentDashNet: offline() from page` 每 ~5 秒一次、
+  WebView 反复 `found → load → connected → offline`。无头浏览器复现并抓到异常：
+  `renderStatus (d.top || []).slice is not a function`。
+- 根因：Rust `api_stats()` 把 `"top"` 写成格式字符串里的转义字面量 `{{}}`，
+  实际输出 `"top":{}`；共用前端 `dashboard/index.html` 的 `renderStatus()`
+  用 `(d.top || []).slice(...)`，`{}` 为真值但没有 `.slice` → `tick()` 的 `catch`
+  调 `setOnline(false)`，连续两次触发 `AgentDash.offline()` → 页面重载 → 死循环。
+  这也是真机点摄像头「开」后 `/api/cam/status` 一直不亮的原因：页面根本没机会稳定停在多媒体页。
+- 修复：只把 `"top":{{}}` 改成 `"top":[]`，不动鉴权顺序、不动协议、不动前端、
+  不动 Python 版 `dashboard/` / 根 `VERSION` / APK。
+- 新闸门 `tools/test_rust_v011.py`：静态锁住 `"top":[]` 且禁止回退 `{{}}`；
+  隔离端口真起 Rust 读 `/api/stats`，断言 `top/proc_top5/procs/net/disk/apps`
+  全是数组、错误 token 仍 403、Python 8865/8868/8869 前后状态不变、隐私零命中。
+- 回归：Rust 单测仍 35/35；v001~v010 全过（18/21/18/30/15/22/24/25/24/20）；
+  v011 新闸门 **17/17 PASS**。
+- **诚实边界**：本轮只修看板重载死循环；摄像头是否真能推流、OBS MJPEG 画面、
+  真码 UI 激活、听感与托盘/UAC/看门狗仍按各自未验项记录，不冒充已验收。
+  Python 根 `VERSION` 仍 1.67，Python 源码/APK/桌面 v1.67 交付夹一概未动。
+
 ## r0.10 · 2026-12-14 · 兑换码激活（本地验签，真码不落盘）
 - 新增 `src/license.rs`：对齐 Python `voucher_core.py` / `license_core.py` 的
   **`AGENTDASH-XXXX-XXXX-XXXX` 兑换码分支**：规范化去空格/连字符 → SHA-256 →

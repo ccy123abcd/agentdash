@@ -130,6 +130,12 @@
   `/api/stats.license` 同步。清单与公钥随包分发（只有 hash/签名/公钥），无私钥。
   **只覆盖 `AGENTDASH-` 兑换码**；AD3、b64u 服务器 license、在线换绑/吊销同步未做。
   真码只由用户在设置页手动输入，代码/包/日志/截图/测试记录/LABOR 留言一律零命中。
+- **r0.11 ✅ 已完成（真机事故修复）**：`/api/stats.top` 从字面量 `{}` 改为 `[]`。
+  r0.10 真机验证出现页面每 ~5 秒 `offline() from page` 重载，根因是共用前端
+  `renderStatus()` 对 `d.top` 调 `.slice()`，而 Rust 返回空对象（真值、无 `.slice`）。
+  只修数据类型，不改前端、不改鉴权顺序、不碰 Python 版；新闸门 `tools/test_rust_v011.py`
+  锁住数组类型与错误 token 403。摄像头「开」按钮此前点不动是该重载死循环的连带现象，
+  本版只解除阻断，不冒充摄像头/OBS 已验收。
 
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
