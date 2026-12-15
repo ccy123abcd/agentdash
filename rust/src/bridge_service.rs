@@ -49,6 +49,8 @@ struct CamInner {
     on: bool,
     client: String,
     frames: u64,
+    // r0.06：MJPEG 流靠 seq 判断「是不是新帧」，跨连接单调递增，不能按连接清零。
+    seq: u64,
     since: u64,
     w: u32,
     h: u32,
@@ -67,7 +69,7 @@ impl Default for CamState {
     fn default() -> Self {
         Self {
             inner: Mutex::new(CamInner {
-                on: false, client: String::new(), frames: 0, since: 0,
+                on: false, client: String::new(), frames: 0, seq: 0, since: 0,
                 w: 0, h: 0, fps: 0.0, kbps: 0.0, error: String::new(),
                 latest: None, recent: Vec::new(),
             }),
@@ -100,6 +102,7 @@ impl CamState {
         }
         let n = frame.len();
         g.frames += 1;
+        g.seq += 1;
         g.latest = Some(frame);
         g.recent.push((Instant::now(), n));
         prune(&mut g.recent);
@@ -124,6 +127,12 @@ impl CamState {
 
     pub fn latest(&self) -> Option<Vec<u8>> {
         self.inner.lock().unwrap().latest.clone()
+    }
+
+    /// r0.06：MJPEG 流用 seq 去重，同一帧只推一次；跨连接单调，不会漏新帧。
+    pub fn latest_with_seq(&self) -> (u64, Option<Vec<u8>>) {
+        let g = self.inner.lock().unwrap();
+        (g.seq, g.latest.clone())
     }
 
     pub fn status_json(&self) -> String {
@@ -456,6 +465,20 @@ mod tests {
     fn jpeg_size_parses_sof() {
         assert_eq!(jpeg_size(&fake_jpeg()), (800, 240));
         assert_eq!(jpeg_size(b"not jpeg"), (0, 0));
+    }
+
+    #[test]
+    fn cam_seq_monotonic_across_connections() {
+        // MJPEG 流跨手机重连不能把 seq 清零，否则已连上的 OBS 会漏掉新帧。
+        let state = CamState::default();
+        state.begin("ip-1".into());
+        state.push(fake_jpeg());
+        let (first, _) = state.latest_with_seq();
+        state.end_if("ip-1");
+        state.begin("ip-2".into());
+        state.push(fake_jpeg());
+        let (second, _) = state.latest_with_seq();
+        assert!(second > first, "{} -> {}", first, second);
     }
 
     #[test]

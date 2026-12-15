@@ -106,8 +106,9 @@
   PC 确认暂用本机 `/api/pair/confirm`，系统托盘弹窗未做（r0.07 再搬）。
 - **r0.05 ✅ 已完成**：麦克风桥 18869 TCP + 握手 + PCM 收 + VB-CABLE 渲染（cpal）。
   闸门只发静音验证声卡真打开、PCM 真进队列；听感留用户实测。
-- **r0.06 摄像头桥**：r0.03 已完成 18868 收流 + `/api/cam/frame.jpg`；
-  仍缺 `/api/cam.mjpg` 流（OBS 媒体源用），本阶段补。
+- **r0.06 ✅ 已完成**：摄像头 MJPEG 流 `/api/cam.mjpg`，格式对齐 Python
+  `multipart/x-mixed-replace; boundary=frame`；按 seq 去重、20 秒无帧断开。
+  闸门用模拟 APK 推流在 HTTP 端读到两帧；**真实 OBS 媒体源显示仍待用户自用确认**。
 - **r0.07 托盘 + 看门狗 + 自启**：系统托盘、进程守护、端口修复、UAC 提权。
 - **r0.08 安装器 + 打包 + 切换脚本**：独立安装包；提供「一键切换 Python↔Rust」脚本，
   用户验收通过后才切主服务。

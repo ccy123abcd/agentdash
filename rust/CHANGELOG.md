@@ -1,5 +1,25 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.06 · 2026-12-14 · 摄像头 MJPEG 流（OBS 媒体源格式对齐）
+- 新增 `/api/cam.mjpg`：沿用 Python `cam_bridge.mjpeg_iter()` 的分片格式
+  `--frame` + `Content-Type: image/jpeg` + `Content-Length`，响应头
+  `multipart/x-mixed-replace; boundary=frame`、无 `Content-Length`、`Connection: close`。
+- `http.rs` 给 `Response` 加长连接分支：普通接口仍走一次性 body + Content-Length；
+  MJPEG 由专用写循环接管，只在 `CamState.seq` 变化时推新帧，20 秒无新帧断开让 OBS 重连。
+  **seq 跨连接单调递增**，手机换链路重连时不会让已连上的 OBS 漏帧。
+- `bridge_service.rs` 新增 `latest_with_seq()` 与单调递增 `seq`；`/api/cam/frame.jpg`
+  行为不变，`/api/cam/status` 结构不变。
+- 新闸门 `tools/test_rust_v006.py` **22/22 PASS**：静态检查路由/响应头/seq 去重/
+  20 秒超时；模拟 APK 推两帧到测试端口，HTTP 端真读到两个 multipart 分片且旧帧不重复；
+  错误 token 403、`/cam.html` 仍 200、Python 8865/8868/8869 全程未受影响。
+- 回归：Rust 单测 **28/28**；v001 18/18、v002 21/21、v003 18/18、v004 30/30、
+  v005 15/15 全过；`?k=` 优先与 fail 记账顺序未被改动。
+- 资源复测（测试端口，桥开启、声卡关）：空闲 RSS 7.52 MB / 3 线程 / 113 句柄；
+  MJPEG 两帧推送期间 7.60 MB / 5 线程 / 120 句柄；exe 725,504 B。见 BENCHMARK.md。
+- **诚实边界**：验证的是「模拟 APK 推流 → Rust 分片输出 → HTTP 端读到两帧」，
+  **没有接真实 OBS 媒体源画面**，最终画面显示仍需用户自用确认；托盘、看门狗、
+  自启、安装器、虚拟摄像头仍未做，Python v1.67 仍是生产版。
+
 ## r0.05 · 2026-12-14 · VB-CABLE 渲染链路（麦克风真能喂进虚拟声卡）
 - 引入 `cpal 0.15`（MIT/Apache，调研见 HERMES-RISK.md），按 VB-CABLE 设备名
   （virtual cable / vb-audio / cable input / cable in）枚举输出端点。

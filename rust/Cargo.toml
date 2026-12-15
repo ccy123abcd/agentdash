@@ -1,6 +1,6 @@
 [package]
 name = "agentdash-rust"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "AgentDash 电脑端 Rust 移植版（独立版本线 r0.xx）"
 

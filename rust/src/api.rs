@@ -227,6 +227,8 @@ pub fn dispatch(req: &Request) -> Response {
             Some(jpeg) => Response::bytes(200, "image/jpeg", jpeg),
             None => Response::json(404, "{\"error\":\"no frame yet\"}"),
         },
+        // r0.06：OBS 媒体源 / cam.html 用；HTTP 层接管长连接，只在 seq 变化时推新帧。
+        "/api/cam.mjpg" => Response::cam_mjpeg(),
         "/api/events" => {
             let recent = req.query_param("recent").and_then(|v| v.parse::<usize>().ok());
             let after = req.query_param("after").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);

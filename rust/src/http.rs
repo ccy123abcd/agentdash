@@ -3,6 +3,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::{api, config};
 
@@ -36,21 +37,37 @@ impl Request {
     }
 }
 
+/// r0.06：少数接口需要长连接推流（MJPEG），不能先攒完整 body。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StreamKind {
+    CamMjpeg,
+}
+
 pub struct Response {
     pub status: u16,
     pub content_type: String,
     pub body: Vec<u8>,
+    pub stream: Option<StreamKind>,
 }
 
 impl Response {
     pub fn json(status: u16, body: &str) -> Self {
-        Self { status, content_type: "application/json; charset=utf-8".into(), body: body.as_bytes().to_vec() }
+        Self { status, content_type: "application/json; charset=utf-8".into(), body: body.as_bytes().to_vec(), stream: None }
     }
     pub fn text(status: u16, body: &str) -> Self {
-        Self { status, content_type: "text/plain; charset=utf-8".into(), body: body.as_bytes().to_vec() }
+        Self { status, content_type: "text/plain; charset=utf-8".into(), body: body.as_bytes().to_vec(), stream: None }
     }
     pub fn bytes(status: u16, ct: &str, body: Vec<u8>) -> Self {
-        Self { status, content_type: ct.into(), body }
+        Self { status, content_type: ct.into(), body, stream: None }
+    }
+    /// OBS 媒体源用：multipart/x-mixed-replace，没有 Content-Length，一直推到客户端断开。
+    pub fn cam_mjpeg() -> Self {
+        Self {
+            status: 200,
+            content_type: "multipart/x-mixed-replace; boundary=frame".into(),
+            body: Vec::new(),
+            stream: Some(StreamKind::CamMjpeg),
+        }
     }
 }
 
@@ -135,13 +152,59 @@ fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn write_response(stream: &mut TcpStream, resp: &Response) {
-    let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
-        resp.status, reason(resp.status), resp.content_type, resp.body.len()
-    );
+    let header = if let Some(kind) = resp.stream {
+        // 长连接：不能给 Content-Length，OBS/浏览器才知道这是持续流。
+        let _ = kind;
+        format!(
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nConnection: close\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            resp.status, reason(resp.status), resp.content_type
+        )
+    } else {
+        format!(
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+            resp.status, reason(resp.status), resp.content_type, resp.body.len()
+        )
+    };
     let _ = stream.write_all(header.as_bytes());
+    if let Some(kind) = resp.stream {
+        match kind {
+            StreamKind::CamMjpeg => write_cam_mjpeg(stream),
+        }
+        return;
+    }
     let _ = stream.write_all(&resp.body);
     let _ = stream.flush();
+}
+
+/// 对齐 Python cam_bridge.mjpeg_iter：只在 seq 变化时推一帧；20 秒没新帧断开让 OBS 重连。
+fn write_cam_mjpeg(stream: &mut TcpStream) {
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let mut last = u64::MAX;
+    let mut idle_from = Instant::now();
+    loop {
+        let (seq, jpeg) = crate::bridge_service::cam_state().latest_with_seq();
+        if seq != last {
+            if let Some(jpeg) = jpeg {
+                let mut part = format!(
+                    "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+                    jpeg.len()).into_bytes();
+                part.extend_from_slice(&jpeg);
+                part.extend_from_slice(b"\r\n");
+                if stream.write_all(&part).is_err() || stream.flush().is_err() {
+                    return; // 客户端关了 / OBS 重连，正常现象
+                }
+                last = seq;
+                idle_from = Instant::now();
+            } else {
+                thread::sleep(Duration::from_millis(20));
+            }
+        } else {
+            thread::sleep(Duration::from_millis(20));
+        }
+        if idle_from.elapsed() >= Duration::from_secs(20) {
+            return;
+        }
+    }
 }
 
 fn handle(mut stream: TcpStream) {
