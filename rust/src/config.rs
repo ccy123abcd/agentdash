@@ -1,0 +1,107 @@
+//! 配置读取：token / 端口 / 路径 / 文案表。
+//! 全部只读 dashboard/ 下的文件，绝不写——和 Python 版并行时互不干扰。
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const DEFAULT_PORT: u16 = 18865;
+pub const VERSION: &str = "r0.01";
+
+/// dashboard 目录（Python 版的前端和资源都在这里）。
+/// 优先环境变量，其次按 exe 位置找 ../dashboard，最后退回 cwd/dashboard。
+pub fn dashboard_dir() -> PathBuf {
+    if let Ok(p) = env::var("AGENTDASH_DASHBOARD_DIR") {
+        let pb = PathBuf::from(&p);
+        if pb.join("index.html").exists() {
+            return pb;
+        }
+    }
+    // exe 在 rust/target/release/，仓库根要往上三级；但也兼容从 rust/ 或仓库根直接跑。
+    let exe = env::current_exe().ok();
+    if let Some(exe) = exe {
+        let parent = exe.parent().unwrap_or(Path::new("."));
+        let candidates = [
+            parent.join("..").join("..").join("..").join("dashboard"), // target/release → 仓库根
+            parent.join("..").join("dashboard"),                        // rust/ 下直接跑
+            parent.join("dashboard"),                                   // 仓库根跑
+            PathBuf::from("dashboard"),                                // cwd
+        ];
+        for cand in &candidates {
+            if cand.join("index.html").exists() {
+                return cand.clone();
+            }
+        }
+    }
+    PathBuf::from("dashboard")
+}
+
+/// Rust 版静态资源（文案表）目录。
+pub fn assets_dir() -> PathBuf {
+    let exe = env::current_exe().ok();
+    if let Some(exe) = exe {
+        let parent = exe.parent().unwrap_or(Path::new("."));
+        let candidates = [
+            parent.join("assets"),                                      // 和 exe 同目录
+            parent.join("..").join("..").join("assets"),                // target/release → rust/
+            parent.join("..").join("assets"),                           // rust/ 下直接跑
+            PathBuf::from("assets"),                                   // cwd
+        ];
+        for cand in &candidates {
+            if cand.join("ui_zh.json").exists() {
+                return cand.clone();
+            }
+        }
+    }
+    PathBuf::from("assets")
+}
+
+/// Rust 版端口：默认 18865，可用 AGENTDASH_RUST_PORT 覆盖。
+pub fn port() -> u16 {
+    if let Ok(v) = env::var("AGENTDASH_RUST_PORT") {
+        if let Ok(p) = v.trim().parse::<u16>() {
+            if p > 0 {
+                return p;
+            }
+        }
+    }
+    DEFAULT_PORT
+}
+
+/// 读 apps.json 里的 token。用极简字段查找，避免完整 JSON 依赖。
+pub fn token() -> String {
+    let path = dashboard_dir().join("apps.json");
+    match fs::read_to_string(&path) {
+        Ok(s) => crate::json::get_string_field(&s, "token").unwrap_or_default(),
+        Err(_) => String::new(),
+    }
+}
+
+/// 读 apps.json 里的 lang（zh/en），默认 zh。
+pub fn locale() -> String {
+    let path = dashboard_dir().join("apps.json");
+    match fs::read_to_string(&path) {
+        Ok(s) => crate::json::get_string_field(&s, "lang").unwrap_or_else(|| "zh".into()),
+        Err(_) => "zh".into(),
+    }
+}
+
+/// 读 apps.json 里的 theme，默认 dark。
+pub fn theme() -> String {
+    let path = dashboard_dir().join("apps.json");
+    match fs::read_to_string(&path) {
+        Ok(s) => crate::json::get_string_field(&s, "theme").unwrap_or_else(|| "dark".into()),
+        Err(_) => "dark".into(),
+    }
+}
+
+/// 载入文案表（已导出的 ui_zh.json / ui_en.json 原文）。
+pub fn ui_strings(loc: &str) -> String {
+    let name = if loc.starts_with("en") { "ui_en.json" } else { "ui_zh.json" };
+    fs::read_to_string(assets_dir().join(name)).unwrap_or_else(|_| "{}".into())
+}
+
+/// 候选主机表（一期简化：只回本机局域网 IP + 端口）。
+pub fn hosts_csv() -> String {
+    // 一期用 127.0.0.1 + 实际网卡 IP 的占位；完整 netinfo 采集后续搬。
+    "127.0.0.1".into()
+}

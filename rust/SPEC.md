@@ -1,0 +1,86 @@
+# AgentDash Rust 版 · 架构规格（自用验证阶段）
+
+> 建立日期：2026-12-14。用户拍板：电脑端用 Rust 重写，**只做"好搬 + 中等"**，
+> 难搞的系统绑定层（托盘 / 麦克风 / 摄像头 / 看门狗 / 注册表 / UAC）**暂不做**。
+> 目标：先用起来，运行稳定后再逐步全替换。本文件只增不改（和 RELEASE.md 同一纪律）。
+
+## 一、版本管理（用户特别强调：专门一个 Rust 版本，不许污染 v1.xx）
+
+- **代码位置**：同一仓库 `E:/Projects/agentdash/rust/` 子目录。与 Python 版 `dashboard/` 并列，
+  共用前端 `dashboard/index.html` 和历史文档，不另起仓库、不开分支。
+- **版本线**：Rust 版独立版本号，从 **r0.01** 起（Python 版当前 v1.67，两条线互不相干）。
+  - 版本文件：`rust/VERSION`（内容 `r0.01`）。
+  - git tag 前缀：`rv0.01`、`rv0.02`…（`git tag -a rv0.01`），与 `v1.xx` 一眼区分。
+  - CHANGELOG：Rust 版单独记在 `rust/CHANGELOG.md`，不写进根目录的 CHANGELOG.md。
+- **发版纪律**：Rust 版改动 → 更新 `rust/VERSION` + `rust/CHANGELOG.md` → commit
+  `[rv0.01]` → `git tag -a rv0.01` → `git push backup main --tags`。**没打 tag 不算做完**。
+  纯自用调试（未跑通）可以不打 tag，但一旦开始"给用户用"就必须走完整流程。
+- **Python 版绝不受影响**：不得修改 `dashboard/`、根目录 `VERSION`、`apk/`、`installer/`。
+  Rust 版任何构建产物不进 PC zip / EXE / APK。
+
+## 二、共存与端口（用户拍板：独立端口并行跑）
+
+- Python 版 8865（或 portcfg 让位后的 .port）**保持不动**、继续服务现有手机。
+- Rust 版默认端口 **18865**（对应 Python 的 ALT_PORTS 首选），可用环境变量
+  `AGENTDASH_RUST_PORT` 覆盖。Rust 版**不写** `dashboard/.port`（那是 Python 版三方共享状态）。
+- 单实例锁用独立端口或文件（如 `rust/.instance.lock`），不与 Python 的 `INSTANCE_LOCK_PORT` 冲突。
+- UDP 发现协议保持 `AGENTDASH?` → `AGENTDASH!<ip>:<port>`；Rust 版回**自己的端口**，
+  手机如需连 Rust 版，靠 UDP 发现自动跟随，不重装 APK。
+  注意：两个版本同时跑会同时回 UDP 发现，手机取最先到的包——自用验证时**只开一个**服务，
+  或靠明确 IP/端口直连区分。
+
+## 三、一期范围（用户拍板：看板 + 只读 API 骨架）
+
+### 做
+1. HTTP 服务：多线程，绑定 `0.0.0.0:<Rust 端口>`，静态文件服务复用 `dashboard/index.html`
+   （前端一个字不改）。
+2. UDP 8866 发现协议：`AGENTDASH?` → `AGENTDASH!<ip>:<port>`。
+3. 鉴权：token 从 `dashboard/apps.json` 读（只读，不写）；`X-Token` 头 / `?k=` 查询参数，
+   **`?k=` 优先命中直接放行**（避免 v1.67 的 `_authed()` 先记账锁 IP 陷阱）。
+4. 只读 API（返回结构与 Python 版对齐，前端能直接渲染）：
+   - `/api/ping`、`/api/stats`、`/api/net`、`/api/mic/status`、`/api/cam/status`
+   - `/api/events`、`/api/i18n`、`/api/license/status`
+   - `/icons/*`、`/manifest.json` 等静态资源
+5. 好搬的纯逻辑（能搬多少搬多少）：i18n 文案表、授权状态读取（只读）、端口配置解析。
+6. 运行数据采集：一期先用轻量实现（读系统信息 / 静态占位），不强求与 Python 版采集口径完全一致。
+
+### 不做（明确边界，用户拍板"难搞的不做"）
+- 托盘（tray / tray_v2 / tray_win）、系统通知、自启、注册表、快捷方式。
+- 麦克风桥（mic_bridge / sounddevice / VB-Cable）、摄像头桥、视频流。
+- 看门狗（watchdog）、进程守护、UAC 提权、adb 唤起。
+- 任何写入 API（配置写入 / 配对确认 / 更新安装 / 授权激活）——一期只读。
+- 前端可见内容不改 → 不触发 i18n 双语改动（Rust 只提供数据，文案表沿用现有键）。
+
+### 降级行为（前端能跑起来但不崩）
+- 未实现的 API 返回明确 JSON（如 `{"error":"not_implemented","module":"mic"}`）
+  或 Python 版同结构的空值；绝不返回 500 或HTML错误页把前端搞崩。
+- `/api/mic/status` 一期可返回 `{"on":false,"error":"rust_stub"}` 之类，
+  前端显示"未连接"即可。
+
+## 四、验证标准（一期能不能算"跑起来"）
+1. `cargo build --release` 通过，无警告或警告可接受。
+2. Rust 版独立端口启动，Python 版 8865 同时正常、互不干扰。
+3. 浏览器/手机访问 Rust 端口：`/` 看到完整看板页面，`/api/ping` 回 200。
+4. UDP 发现回 Rust 端口。
+5. 前端调用的各个只读 API 返回结构对齐，页面无 JS 报错、无空白卡片。
+6. 闸门测试（rust/tests/ 或 tools/）锁住：端口隔离、鉴权顺序、`?k=` 优先、发现协议。
+
+## 四之二、资源占用对比（用户 2026-12-14 要求，必须有）
+
+重写有没有意义要靠数字说话，不靠感觉。基线数据写在 `rust/BENCHMARK.md`：
+- **基线采集时机**：Python 版仍在正常运行时先采，存证不丢（v1.67 生产版）。
+- **对比口径完全一致**：同样的指标、同样的采集方式、同样的空闲/运行状态。
+- **必比指标**：
+  1. 常驻内存 RSS（主进程 + 子进程总和）；
+  2. 进程数 / 线程数 / 句柄数；
+  3. CPU 占用（空闲稳态）；
+  4. 磁盘占用（分发包体积 / 解压后体积）；
+  5. 启动耗时（冷启动到 `/api/ping` 200）。
+- **一期说明**：Rust 一期只做看板骨架，功能少于 Python 版，对比时必须注明
+  "同等功能下"的口径差异，不许拿缺失功能当"节约"来邀功。诚实标注哪些是功能差异、
+  哪些才是实现差异带来的真正节约。
+
+## 五、后续迭代方向（稳定后再说，不写进一期）
+- 按"难搞"程度逐块搬：只读 → 配置写入 → 事件流 → 托盘 → 麦克风 → 看门狗。
+- 全替换的条件：Rust 版连续稳定运行 N 天（用户定）、核心功能补齐、用户验收通过。
+- 在此之前，Python 版始终是"生产版"，Rust 版是"自用验证版"。

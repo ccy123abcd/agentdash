@@ -58,3 +58,6 @@ dashboard/icons/cache/
 dashboard/apps.json
 # v1.52：实际监听端口（8865 被系统保留段独占时才会生成，是运行态不是源码）
 dashboard/.port
+
+# r0.01：Rust 版编译产物（可重建，不进仓库；源码/资源/文档照常入库）
+/rust/target/

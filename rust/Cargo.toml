@@ -1,0 +1,12 @@
+[package]
+name = "agentdash-rust"
+version = "0.1.0"
+edition = "2021"
+description = "AgentDash 电脑端 Rust 验证版（独立版本线 r0.xx）"
+
+# 一期刻意零外部依赖：只用标准库实现 HTTP / UDP / JSON 读写。
+# 理由：最稳妥、离线可编译、无 supply-chain 风险；功能够了再考虑引入 crate。
+[dependencies]
+
+[profile.release]
+opt-level = 2
