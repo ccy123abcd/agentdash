@@ -61,7 +61,7 @@ pub fn dispatch(req: &Request) -> Response {
     // ---- 只读 API ----
     if p == "/api/ping" {
         return Response::json(200, &format!(
-            "{{\"ok\":true,\"version\":\"{}\",\"engine\":\"rust\"}}", config::VERSION));
+            "{{\"ok\":true,\"version\":\"{}\",\"engine\":\"rust\"}}", config::version()));
     }
     if p == "/api/i18n" {
         let default_loc = config::locale();
@@ -77,8 +77,12 @@ pub fn dispatch(req: &Request) -> Response {
     match p {
         "/api/stats" => api_stats(),
         "/api/net" => api_net(),
-        "/api/mic/status" => not_implemented("mic"),
-        "/api/cam/status" => not_implemented("cam"),
+        "/api/mic/status" => Response::json(200, &crate::bridge_service::mic_status_json()),
+        "/api/cam/status" => Response::json(200, &crate::bridge_service::cam_status_json()),
+        "/api/cam/frame.jpg" => match crate::bridge_service::cam_state().latest() {
+            Some(jpeg) => Response::bytes(200, "image/jpeg", jpeg),
+            None => Response::json(404, "{\"error\":\"no frame yet\"}"),
+        },
         "/api/events" => Response::json(200, "[]"),
         "/api/license/status" => Response::json(200,
             "{\"state\":\"inactive\",\"note\":\"Rust 一期授权只读占位\"}"),
@@ -154,11 +158,14 @@ fn api_config_get() -> Response {
 
 fn api_stats() -> Response {
     // r0.02：CPU / 内存 / 系统信息 / 进程列表真实采集；
-    // GPU 温度 / 网络流量 / 音频 / health 仍占位（后续阶段搬），诚实标注。
+    // r0.03：health.cam / health.mic 接入桥状态（默认关桥时为离线）。
+    // GPU 温度 / 网络流量 / 音频仍占位（后续阶段搬），诚实标注。
     let (cpu_pct, cores) = crate::sysinfo::cpu_snapshot();
     let (mem_used, mem_total, mem_pct) = crate::sysinfo::memory();
     let sysinfo = crate::hardware::sysinfo_json();
     let procs = crate::hardware::procs_json(8);
+    let (cam_on, cam_client, cam_fps) = crate::bridge_service::cam_state().health();
+    let (mic_on, mic_device, mic_level) = crate::bridge_service::mic_state().health();
 
     let cores_json: Vec<String> = cores.iter().map(|c| c.to_string()).collect();
     let body = format!(
@@ -166,14 +173,16 @@ fn api_stats() -> Response {
             "{{\"apps\":[],\"audio\":{{\"ok\":false,\"vol\":0,\"mute\":true}},",
             "\"cpu\":{{\"pct\":{},\"cores\":[{}],\"freq\":0,\"src\":\"rust\"}},",
             "\"disk\":[],\"gpu\":{{\"temp\":null,\"util\":null,\"mem_used\":null,\"mem_total\":null}},",
-            "\"health\":{{\"cam\":{{\"on\":false,\"link\":\"usb\",\"fps\":0.0,\"client\":\"\",\"error\":\"rust_stub\"}},",
-            "\"mic\":{{\"on\":false,\"device\":\"\",\"level\":0,\"sink\":\"\"}},\"net\":{{\"usb\":\"\",\"wifi\":\"\"}}}},",
-            "\"hw\":{{\"notes\":[\"r0.02: GPU温/网络流量/音频/health 待搬\"]}},\"license\":{{\"state\":\"inactive\"}},",
+            "\"health\":{{\"cam\":{{\"on\":{},\"link\":\"usb\",\"fps\":{},\"client\":{},\"error\":\"\"}},",
+            "\"mic\":{{\"on\":{},\"device\":{},\"level\":{},\"sink\":\"rust_capture_only\"}},\"net\":{{\"usb\":\"\",\"wifi\":\"\"}}}},",
+            "\"hw\":{{\"notes\":[\"r0.03: GPU温/网络流量/音频待搬，health 已接桥状态\"]}},\"license\":{{\"state\":\"inactive\"}},",
             "\"mem\":{{\"used\":{},\"total\":{},\"pct\":{}}},\"net\":[],\"phone\":{{}},",
             "\"proc_top5\":{},\"procs\":{},\"sys\":{},",
             "\"top\":{{}},\"ts\":{},\"uptime\":0,\"engine\":\"rust\"}}"
         ),
         round1(cpu_pct), cores_json.join(","),
+        cam_on, cam_fps, crate::json::escape(&cam_client),
+        mic_on, crate::json::escape(&mic_device), mic_level,
         mem_used, mem_total, mem_pct,
         procs, procs, sysinfo,
         now_secs()

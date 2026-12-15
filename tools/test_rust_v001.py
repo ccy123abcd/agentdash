@@ -91,8 +91,10 @@ def main():
 
         s, body = http("/api/ping")
         d = json.loads(body) if s == 200 else {}
-        chk("/api/ping 返回 rust 引擎", s == 200 and d.get("engine") == "rust"
-            and d.get("version") == "r0.01", "status=%s" % s)
+        expect_ver = open(os.path.join(RUST, "VERSION"), encoding="utf-8").read().strip()
+        chk("/api/ping 版本与 rust/VERSION 一致", s == 200 and d.get("engine") == "rust"
+            and d.get("version") == expect_ver,
+            "status=%s version=%s expect=%s" % (s, d.get("version"), expect_ver))
 
         s, body = http("/api/stats", token=token)
         chk("/api/stats X-Token 放行", s == 200)
@@ -118,7 +120,8 @@ def main():
 
         s, body = http("/api/mic/status", token=token)
         d = json.loads(body)
-        chk("未实现接口明确降级不报错", s == 200 and d.get("error") == "not_implemented")
+        chk("未开桥时 mic/status 明确离线", s == 200 and d.get("on") is False
+            and "sink_ok" in d, "body=%s" % body[:120])
 
         # 并行隔离：Python 版 8865 必须还在
         sock = socket.socket()

@@ -1,0 +1,501 @@
+//! r0.03：音视频桥服务（并行验证端口，默认关闭）。
+//!
+//! 只做「收流 + 状态 + 最新帧/PCM 留存」，虚拟声卡渲染留到后续阶段。
+//! 绝不碰 Python 版 8868/8869：默认端口 18868/18869，且必须显式
+//! `AGENTDASH_RUST_BRIDGE=1` 才启动。token 运行时从 dashboard/apps.json 读，
+//! 不写进二进制（红线）。协议完全走现有 APK：`bridge::authenticate` +
+//! `bridge::read_packet`（4 字节大端长度），麦克风多一层 20 字节 AGENTMIC 头。
+use std::env;
+use std::io::Read;
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::{bridge, config};
+
+const CAM_MAX_FRAME: usize = 4 * 1024 * 1024;   // 对齐 cam_bridge.py
+const PCM_MAX_CHUNK: usize = 512 * 1024;        // 对齐 mic_bridge.py
+const PCM_KEEP_BYTES: usize = 48000 * 2 * 10;   // 最近 10 秒 16bit 单声道
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn peer_ip(s: &TcpStream) -> String {
+    s.peer_addr().map(|a| a.ip().to_string()).unwrap_or_default()
+}
+
+fn prune(recent: &mut Vec<(Instant, usize)>) {
+    let cut = Instant::now() - Duration::from_secs(3);
+    recent.retain(|(t, _)| *t >= cut);
+}
+
+fn rate_kbps(recent: &[(Instant, usize)]) -> (f64, f64) {
+    if recent.len() < 2 {
+        return (0.0, 0.0);
+    }
+    let span = (recent.last().unwrap().0 - recent.first().unwrap().0)
+        .as_secs_f64().max(0.2);
+    let bytes: usize = recent.iter().map(|(_, n)| *n).sum();
+    let fps = ((recent.len() - 1) as f64 / span * 10.0).round() / 10.0;
+    let kbps = (bytes as f64 / span / 1024.0).round();
+    (fps, kbps)
+}
+
+// ---------------------------------------------------------------- 摄像头状态
+
+struct CamInner {
+    on: bool,
+    client: String,
+    frames: u64,
+    since: u64,
+    w: u32,
+    h: u32,
+    fps: f64,
+    kbps: f64,
+    error: String,
+    latest: Option<Vec<u8>>,
+    recent: Vec<(Instant, usize)>,
+}
+
+pub struct CamState {
+    inner: Mutex<CamInner>,
+}
+
+impl Default for CamState {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(CamInner {
+                on: false, client: String::new(), frames: 0, since: 0,
+                w: 0, h: 0, fps: 0.0, kbps: 0.0, error: String::new(),
+                latest: None, recent: Vec::new(),
+            }),
+        }
+    }
+}
+
+impl CamState {
+    fn begin(&self, ip: String) {
+        let mut g = self.inner.lock().unwrap();
+        g.on = true;
+        g.client = ip;
+        g.frames = 0;
+        g.since = now_secs();
+        g.w = 0;
+        g.h = 0;
+        g.fps = 0.0;
+        g.kbps = 0.0;
+        g.error.clear();
+        g.latest = None;
+        g.recent.clear();
+    }
+
+    fn push(&self, frame: Vec<u8>) {
+        let mut g = self.inner.lock().unwrap();
+        let (w, h) = jpeg_size(&frame);
+        if w > 0 && h > 0 {
+            g.w = w;
+            g.h = h;
+        }
+        let n = frame.len();
+        g.frames += 1;
+        g.latest = Some(frame);
+        g.recent.push((Instant::now(), n));
+        prune(&mut g.recent);
+        let (fps, kbps) = rate_kbps(&g.recent);
+        g.fps = fps;
+        g.kbps = kbps;
+    }
+
+    fn fail(&self, msg: &str) {
+        let mut g = self.inner.lock().unwrap();
+        g.error = msg.to_string();
+    }
+
+    fn end_if(&self, ip: &str) {
+        let mut g = self.inner.lock().unwrap();
+        if g.client == ip {
+            g.on = false;
+            g.client.clear();
+            g.error = "peer_closed".into();
+        }
+    }
+
+    pub fn latest(&self) -> Option<Vec<u8>> {
+        self.inner.lock().unwrap().latest.clone()
+    }
+
+    pub fn status_json(&self) -> String {
+        let g = self.inner.lock().unwrap();
+        format!(
+            "{{\"on\":{},\"client\":{},\"frames\":{},\"since\":{},\"w\":{},\"h\":{},\"fps\":{},\"kbps\":{},\"error\":{}}}",
+            g.on, crate::json::escape(&g.client), g.frames, g.since, g.w, g.h,
+            g.fps, g.kbps, crate::json::escape(&g.error))
+    }
+
+    pub fn health(&self) -> (bool, String, f64) {
+        let g = self.inner.lock().unwrap();
+        (g.on, g.client.clone(), g.fps)
+    }
+}
+
+/// 从 JPEG SOF 段读宽高（照搬 cam_bridge.py::_jpeg_size，零依赖）。
+pub fn jpeg_size(jpeg: &[u8]) -> (u32, u32) {
+    let n = jpeg.len();
+    let mut i = 2usize;
+    while i + 9 < n {
+        if jpeg[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let m = jpeg[i + 1];
+        if matches!(m, 0xC0 | 0xC1 | 0xC2 | 0xC3 | 0xC5 | 0xC6 | 0xC7
+                     | 0xC9 | 0xCA | 0xCB | 0xCD | 0xCE | 0xCF) {
+            let h = ((jpeg[i + 5] as u32) << 8) | jpeg[i + 6] as u32;
+            let w = ((jpeg[i + 7] as u32) << 8) | jpeg[i + 8] as u32;
+            return (w, h);
+        }
+        if m == 0xD8 || m == 0xD9 || (0xD0..=0xD7).contains(&m) {
+            i += 2;
+            continue;
+        }
+        if i + 3 >= n { break; }
+        let seg = ((jpeg[i + 2] as usize) << 8) | jpeg[i + 3] as usize;
+        i += 2 + seg;
+    }
+    (0, 0)
+}
+
+fn cam_conn(mut stream: TcpStream, token: String, state: Arc<CamState>) {
+    let ip = peer_ip(&stream);
+    let hs = match bridge::authenticate(&mut stream, &token, false) {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+            eprintln!("[rust/cam] {} 握手失败: {}", ip, e);
+            return;
+        }
+    };
+    if hs.legacy {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        eprintln!("[rust/cam] {} 老 APK 无握手，等 r0.05 配对窗口再放行", ip);
+        return;
+    }
+    state.begin(ip.clone());
+    loop {
+        match bridge::read_packet(&mut stream, CAM_MAX_FRAME) {
+            Ok(frame) => state.push(frame),
+            Err(e) => {
+                state.fail(&e.to_string());
+                break;
+            }
+        }
+    }
+    state.end_if(&ip);
+}
+
+// ---------------------------------------------------------------- 麦克风状态
+
+struct MicInner {
+    on: bool,
+    client: String,
+    device: String,
+    rate: u32,
+    ch: u8,
+    bits: u16,
+    frame_ms: u32,
+    frames: u64,
+    since: u64,
+    level: f64,
+    kbps: f64,
+    error: String,
+    last_pcm: Vec<u8>,
+    recent: Vec<(Instant, usize)>,
+}
+
+pub struct MicState {
+    inner: Mutex<MicInner>,
+}
+
+impl Default for MicState {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(MicInner {
+                on: false, client: String::new(), device: String::new(),
+                rate: 0, ch: 0, bits: 0, frame_ms: 0, frames: 0, since: 0,
+                level: 0.0, kbps: 0.0, error: String::new(),
+                last_pcm: Vec::new(), recent: Vec::new(),
+            }),
+        }
+    }
+}
+
+impl MicState {
+    fn begin(&self, ip: String, rate: u32, ch: u8, bits: u16, frame_ms: u32) {
+        let mut g = self.inner.lock().unwrap();
+        g.on = true;
+        g.client = ip;
+        g.rate = if rate == 0 { 48000 } else { rate };
+        g.ch = ch;
+        g.bits = if bits == 0 { 16 } else { bits };
+        g.frame_ms = frame_ms;
+        g.device = format!("手机麦克风 {}Hz/{}bit", g.rate, g.bits);
+        g.frames = 0;
+        g.since = now_secs();
+        g.level = 0.0;
+        g.kbps = 0.0;
+        g.error.clear();
+        g.last_pcm.clear();
+        g.recent.clear();
+    }
+
+    fn push_pcm(&self, pcm: &[u8]) {
+        let mut g = self.inner.lock().unwrap();
+        let n = pcm.len();
+        g.frames += 1;
+        // 16bit PCM 的 RMS（够看板点亮，不冒充专业电平表）。
+        let mut sum = 0f64;
+        let mut count = 0usize;
+        let mut i = 0usize;
+        while i + 1 < n {
+            let v = i16::from_le_bytes([pcm[i], pcm[i + 1]]) as f64;
+            sum += v * v;
+            count += 1;
+            i += 2;
+        }
+        if count > 0 {
+            g.level = ((sum / count as f64).sqrt() / 32768.0 * 1000.0).round() / 1000.0;
+        }
+        g.last_pcm.extend_from_slice(pcm);
+        if g.last_pcm.len() > PCM_KEEP_BYTES {
+            let drain = g.last_pcm.len() - PCM_KEEP_BYTES;
+            g.last_pcm.drain(..drain);
+        }
+        g.recent.push((Instant::now(), n));
+        prune(&mut g.recent);
+        let (_, kbps) = rate_kbps(&g.recent);
+        g.kbps = kbps;
+    }
+
+    fn fail(&self, msg: &str) {
+        let mut g = self.inner.lock().unwrap();
+        g.error = msg.to_string();
+    }
+
+    fn end_if(&self, ip: &str) {
+        let mut g = self.inner.lock().unwrap();
+        if g.client == ip {
+            g.on = false;
+            g.client.clear();
+            g.error = "peer_closed".into();
+        }
+    }
+
+    pub fn status_json(&self) -> String {
+        let g = self.inner.lock().unwrap();
+        format!(
+            "{{\"on\":{},\"client\":{},\"device\":{},\"rate\":{},\"ch\":{},\"bits\":{},\"frame_ms\":{},\"frames\":{},\"since\":{},\"level\":{},\"kbps\":{},\"sink\":\"rust_capture_only\",\"sink_ok\":false,\"error\":{}}}",
+            g.on, crate::json::escape(&g.client), crate::json::escape(&g.device),
+            g.rate, g.ch, g.bits, g.frame_ms, g.frames, g.since,
+            g.level, g.kbps, crate::json::escape(&g.error))
+    }
+
+    pub fn health(&self) -> (bool, String, f64) {
+        let g = self.inner.lock().unwrap();
+        (g.on, g.device.clone(), g.level)
+    }
+}
+
+fn mic_conn(mut stream: TcpStream, token: String, state: Arc<MicState>) {
+    let ip = peer_ip(&stream);
+    let hs = match bridge::authenticate(&mut stream, &token, false) {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+            eprintln!("[rust/mic] {} 握手失败: {}", ip, e);
+            return;
+        }
+    };
+    if hs.legacy {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        eprintln!("[rust/mic] {} 老 APK 无握手，等 r0.05 配对窗口再放行", ip);
+        return;
+    }
+    let mut head = [0u8; 20];
+    if let Err(e) = stream.read_exact(&mut head) {
+        state.fail("mic header short");
+        eprintln!("[rust/mic] {} 头部读取失败: {}", ip, e);
+        return;
+    }
+    let (rate, ch, bits, frame_ms) = match bridge::parse_mic_header(&head) {
+        Ok(v) => v,
+        Err(e) => {
+            state.fail(&e.to_string());
+            return;
+        }
+    };
+    state.begin(ip.clone(), rate, ch, bits, frame_ms);
+    loop {
+        match bridge::read_packet(&mut stream, PCM_MAX_CHUNK) {
+            Ok(pcm) => state.push_pcm(&pcm),
+            Err(e) => {
+                state.fail(&e.to_string());
+                break;
+            }
+        }
+    }
+    state.end_if(&ip);
+}
+
+// ---------------------------------------------------------------- 全局状态与启动
+
+static CAM: OnceLock<Arc<CamState>> = OnceLock::new();
+static MIC: OnceLock<Arc<MicState>> = OnceLock::new();
+
+pub fn cam_state() -> Arc<CamState> {
+    CAM.get_or_init(|| Arc::new(CamState::default())).clone()
+}
+pub fn mic_state() -> Arc<MicState> {
+    MIC.get_or_init(|| Arc::new(MicState::default())).clone()
+}
+
+pub fn cam_status_json() -> String { cam_state().status_json() }
+pub fn mic_status_json() -> String { mic_state().status_json() }
+
+/// 只有显式 `AGENTDASH_RUST_BRIDGE=1` 才起桥，默认不动 Python 的 8868/8869。
+pub fn maybe_start() {
+    if env::var("AGENTDASH_RUST_BRIDGE").ok().as_deref() != Some("1") {
+        return;
+    }
+    let token = config::token();
+    let cam_port = config::cam_port();
+    let mic_port = config::mic_port();
+
+    let cam = cam_state();
+    let cam_token = token.clone();
+    let t = thread::Builder::new().name("rust-cam-bridge".into()).spawn(move || {
+        match TcpListener::bind(("0.0.0.0", cam_port)) {
+            Ok(listener) => {
+                println!("[rust] cam 桥监听 0.0.0.0:{}", cam_port);
+                for stream in listener.incoming() {
+                    match stream {
+                        Ok(s) => {
+                            let st = cam.clone();
+                            let tk = cam_token.clone();
+                            thread::spawn(move || cam_conn(s, tk, st));
+                        }
+                        Err(e) => eprintln!("[rust/cam] accept 失败: {}", e),
+                    }
+                }
+            }
+            Err(e) => eprintln!("[rust/cam] 绑定 {} 失败: {}", cam_port, e),
+        }
+    });
+    if let Err(e) = t { eprintln!("[rust/cam] 线程启动失败: {}", e); }
+
+    let mic = mic_state();
+    let t = thread::Builder::new().name("rust-mic-bridge".into()).spawn(move || {
+        match TcpListener::bind(("0.0.0.0", mic_port)) {
+            Ok(listener) => {
+                println!("[rust] mic 桥监听 0.0.0.0:{}", mic_port);
+                for stream in listener.incoming() {
+                    match stream {
+                        Ok(s) => {
+                            let st = mic.clone();
+                            let tk = token.clone();
+                            thread::spawn(move || mic_conn(s, tk, st));
+                        }
+                        Err(e) => eprintln!("[rust/mic] accept 失败: {}", e),
+                    }
+                }
+            }
+            Err(e) => eprintln!("[rust/mic] 绑定 {} 失败: {}", mic_port, e),
+        }
+    });
+    if let Err(e) = t { eprintln!("[rust/mic] 线程启动失败: {}", e); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    fn fake_jpeg() -> Vec<u8> {
+        let mut v = vec![0xFF, 0xD8, 0xFF, 0xC0];
+        v.extend_from_slice(&[0, 17, 8]);      // 长度 + 精度
+        v.extend_from_slice(&[0, 240]);        // h=240
+        v.extend_from_slice(&[3, 32]);         // w=800
+        v.push(1);
+        v.extend_from_slice(&[0xFF, 0xD9]);
+        v
+    }
+
+    #[test]
+    fn jpeg_size_parses_sof() {
+        assert_eq!(jpeg_size(&fake_jpeg()), (800, 240));
+        assert_eq!(jpeg_size(b"not jpeg"), (0, 0));
+    }
+
+    #[test]
+    fn cam_conn_accepts_apk_protocol() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let state = cam_state();
+        let st = state.clone();
+        let server = thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            cam_conn(s, "tok".into(), st);
+        });
+        let mut client = TcpStream::connect(addr).unwrap();
+        client.write_all(b"AGENTAUTH tok\n").unwrap();
+        bridge::write_packet(&mut client, &fake_jpeg()).unwrap();
+        for _ in 0..50 {
+            if state.status_json().contains("\"frames\":1") { break; }
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(state.status_json().contains("\"frames\":1"));
+        assert!(state.status_json().contains("\"w\":800"));
+        assert_eq!(state.latest().unwrap(), fake_jpeg());
+        drop(client);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn mic_conn_accepts_apk_protocol() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let state = mic_state();
+        let st = state.clone();
+        let server = thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            mic_conn(s, "tok".into(), st);
+        });
+        let mut head = Vec::new();
+        head.extend_from_slice(bridge::MIC_HEADER_MAGIC);
+        head.extend_from_slice(&48000u32.to_be_bytes());
+        head.push(0);
+        head.push(1);
+        head.extend_from_slice(&16u16.to_be_bytes());
+        head.extend_from_slice(&20u32.to_be_bytes());
+        let mut pcm = Vec::new();
+        for _ in 0..160 {
+            pcm.extend_from_slice(&1000i16.to_le_bytes());
+        }
+        let mut client = TcpStream::connect(addr).unwrap();
+        client.write_all(b"AGENTAUTH tok\n").unwrap();
+        client.write_all(&head).unwrap();
+        bridge::write_packet(&mut client, &pcm).unwrap();
+        for _ in 0..50 {
+            if state.status_json().contains("\"frames\":1") { break; }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let s = state.status_json();
+        assert!(s.contains("\"frames\":1"), "{}", s);
+        assert!(s.contains("48000Hz/16bit"), "{}", s);
+        assert!(s.contains("\"level\":0.03"), "{}", s);
+        drop(client);
+        server.join().unwrap();
+    }
+}

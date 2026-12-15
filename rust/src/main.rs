@@ -4,6 +4,9 @@
 //! 和 Python 版并行跑在不同端口，互不干扰。详见 SPEC.md。
 
 mod api;
+#[allow(dead_code)]
+mod bridge;
+mod bridge_service;
 mod config;
 mod discovery;
 mod hardware;
@@ -15,6 +18,9 @@ fn main() {
     let port = config::port();
     println!("=== AgentDash Rust 验证版 {} ===", config::VERSION);
     println!("前端: {}", config::dashboard_dir().display());
+
+    // 音视频桥（默认关闭；显式 AGENTDASH_RUST_BRIDGE=1 才起，绝不碰 Python 8868/8869）
+    bridge_service::maybe_start();
 
     // UDP 发现线程
     let udp = std::thread::Builder::new()

@@ -5,7 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PORT: u16 = 18865;
-pub const VERSION: &str = "r0.01";
+pub const DEFAULT_CAM_PORT: u16 = 18868;
+pub const DEFAULT_MIC_PORT: u16 = 18869;
+// 仅作兜底；对外版本只认 rust/VERSION，见 version()。
+pub const VERSION: &str = "r0.02";
 
 /// dashboard 目录（Python 版的前端和资源都在这里）。
 /// 优先环境变量，其次按 exe 位置找 ../dashboard，最后退回 cwd/dashboard。
@@ -55,16 +58,48 @@ pub fn assets_dir() -> PathBuf {
     PathBuf::from("assets")
 }
 
-/// Rust 版端口：默认 18865，可用 AGENTDASH_RUST_PORT 覆盖。
-pub fn port() -> u16 {
-    if let Ok(v) = env::var("AGENTDASH_RUST_PORT") {
+fn env_port(name: &str, default: u16) -> u16 {
+    if let Ok(v) = env::var(name) {
         if let Ok(p) = v.trim().parse::<u16>() {
             if p > 0 {
                 return p;
             }
         }
     }
-    DEFAULT_PORT
+    default
+}
+
+/// Rust 版端口：默认 18865，可用 AGENTDASH_RUST_PORT 覆盖。
+pub fn port() -> u16 {
+    env_port("AGENTDASH_RUST_PORT", DEFAULT_PORT)
+}
+
+/// 桥服务端口：与 Python 8868/8869 错开，默认 18868/18869。
+pub fn cam_port() -> u16 {
+    env_port("AGENTDASH_RUST_CAM_PORT", DEFAULT_CAM_PORT)
+}
+pub fn mic_port() -> u16 {
+    env_port("AGENTDASH_RUST_MIC_PORT", DEFAULT_MIC_PORT)
+}
+
+/// 对外版本只认 rust/VERSION，杜绝 r0.02 了 /api/ping 还写 r0.01 的漂移。
+pub fn version() -> String {
+    let dash = dashboard_dir();
+    let repo = dash.parent().unwrap_or(Path::new("."));
+    let candidates = [
+        repo.join("rust").join("VERSION"),
+        PathBuf::from("rust/VERSION"),
+        PathBuf::from("VERSION"),
+    ];
+    for p in &candidates {
+        if let Ok(s) = fs::read_to_string(p) {
+            let v = s.trim();
+            if !v.is_empty() {
+                return v.to_string();
+            }
+        }
+    }
+    VERSION.to_string()
 }
 
 /// 读 apps.json 里的 token。用极简字段查找，避免完整 JSON 依赖。
