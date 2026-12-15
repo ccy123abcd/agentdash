@@ -1,5 +1,32 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.04 · 2026-12-14 · 配置写入 / 事件流 / 配对窗口（老 APK 可窗口内放行）
+- 新增 `src/pair_auth.rs`：照搬 Python v1.61/v1.63 三件套 —— 2 分钟配对窗口、
+  PC 确认（一次性批准 + 来源 IP 绑定）、同 IP 10 次失败锁 5 分钟。
+  `rec.lock_until==None` 是「累计中」不能清零的老坑照样避开。
+  nonce 用 OS 随机种子 + 时间 + PID + 原子计数生成，无 rand 依赖。
+- 新增 `/api/pair/open` `/api/pair/close` `/api/pair/status`（本机-only）、
+  `/api/pair`（局域网设备）、`POST /api/pair/confirm`（本机确认）。
+  **本阶段没有系统托盘弹窗**，PC 端用本地 confirm 接口点同意，不冒充已做托盘。
+- 新增 `src/config_store.rs`：POST `/api/config` 白名单写入 apps.json，
+  只改 blocks/apps/folder/haptic/mic_auto/keep_screen/auto_update/diag_enabled/
+  api_keys/usb_tether/diag_endpoint/lang/font_scale/theme/refresh_ms/block_sizes，
+  token 原样保留；临时文件 + rename 原子落盘。
+  写入测试可用 `AGENTDASH_RUST_CONFIG_PATH` 指到副本，绝不碰生产配置。
+- 新增 `src/events.rs`：GET/POST `/api/events` 与 Python events.jsonl 同格式，
+  服务端统一分配单调 id，按 kind 出 speak_text（TTS 表导出到 rust/assets/tts_*.json），
+  绝不念原始 text。`AGENTDASH_RUST_EVENTS_PATH` 可指临时文件。
+- 修 `json.rs` 的 `\uXXXX` 解码：Python `json.dumps` 默认转义中文，
+  不解码会让事件流中文变成字面 `\u9700\u8981`。
+- `bridge_service.rs` 的老 APK 放行改为跟随配对窗口：窗口内保留首帧继续解析，
+  窗口外 fail-closed（修掉 r0.03 里 legacy 一律拒收的半成品判断）。
+- `authed()` 接入失败限速，但 `?k=` 命中仍直接 return true，v1.67 教训不回退。
+- 闸门：Rust 单测 **25/25**；v001 18/18、v002 21/21、v003 18/18、新 v004 **30/30** PASS。
+  v004 用临时 apps.json/events.jsonl 验证配对一次性、配置 token 不丢、TTS 英文短句、
+  老 APK 窗口内首帧/窗口外拒绝；Python 8865/8868/8869 全程未受影响。
+- 资源复测：桥开启 RSS 5.95 MB / 3 线程 / 79 句柄 / exe 0.50 MB，见 BENCHMARK.md。
+- **未做**：系统托盘弹窗确认、虚拟声卡渲染、看门狗/自启、安装器。
+
 ## r0.03 · 2026-12-14 · 桥协议基础 + 独立端口收流（不开虚拟声卡）
 - 用户拍板「自己定方向，目的就是用 Rust 把这一套跑起来」；吸收 Hermes 原型后定一条线融合：
   复用其长度分包/帧上限/constant-time 比较/Sink trait/SharedFrameHeader/Stats/RISK，

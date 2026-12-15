@@ -61,12 +61,18 @@ def main():
         all(x in spec for x in ("托盘", "麦克风", "看门狗")))
 
     api_src = open(os.path.join(RUST, "src", "api.rs"), encoding="utf-8").read()
-    # v1.67 教训：?k= 必须先命中直接放行，不能先记 fail
-    kpos = api_src.find('query_param("k")')
-    hpos = api_src.find('header("X-Token")')
+    # v1.67 教训：?k= 必须先命中直接放行，不能先记 fail。
+    # r0.04 起 authed() 有 pair_auth::fail，但必须在两种凭证都没命中之后。
+    start = api_src.find("fn authed")
+    end = api_src.find("\n}\n", start)
+    body = api_src[start:end] if start >= 0 and end > start else ""
+    kpos = body.find('query_param("k")')
+    hpos = body.find('header("X-Token")')
+    fpos = body.find("::fail(")
     chk("?k= 检查在 X-Token 之前", 0 <= kpos < hpos, "k@%d h@%d" % (kpos, hpos))
-    chk("?k= 命中直接 return true", "return true;" in api_src[kpos:hpos] if kpos >= 0 else False)
-    chk("无 fail 计数（不踩 v1.67 坑）", "fail(" not in api_src)
+    chk("?k= 命中直接 return true", "return true;" in body[kpos:hpos] if kpos >= 0 else False)
+    chk("fail 只在两种凭证都未命中之后（不踩 v1.67 坑）", fpos > hpos >= 0,
+        "k@%d h@%d fail@%d" % (kpos, hpos, fpos))
 
     cfg = json.load(open(os.path.join(ROOT, "dashboard", "apps.json"), encoding="utf-8"))
     token = cfg.get("token", "")

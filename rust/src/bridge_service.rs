@@ -169,7 +169,7 @@ pub fn jpeg_size(jpeg: &[u8]) -> (u32, u32) {
 
 fn cam_conn(mut stream: TcpStream, token: String, state: Arc<CamState>) {
     let ip = peer_ip(&stream);
-    let hs = match bridge::authenticate(&mut stream, &token, false) {
+    let hs = match bridge::authenticate(&mut stream, &token, crate::pair_auth::window_open()) {
         Ok(v) => v,
         Err(e) => {
             let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -178,9 +178,8 @@ fn cam_conn(mut stream: TcpStream, token: String, state: Arc<CamState>) {
         }
     };
     if hs.legacy {
-        let _ = stream.shutdown(std::net::Shutdown::Both);
-        eprintln!("[rust/cam] {} 老 APK 无握手，等 r0.05 配对窗口再放行", ip);
-        return;
+        // authenticate 已经确认配对窗口开着才返回 legacy；窗口外根本走不到这里。
+        println!("[rust/cam] {} 老 APK 在配对窗口内放行，首帧未丢", ip);
     }
     state.begin(ip.clone());
     loop {
@@ -309,7 +308,7 @@ impl MicState {
 
 fn mic_conn(mut stream: TcpStream, token: String, state: Arc<MicState>) {
     let ip = peer_ip(&stream);
-    let hs = match bridge::authenticate(&mut stream, &token, false) {
+    let hs = match bridge::authenticate(&mut stream, &token, crate::pair_auth::window_open()) {
         Ok(v) => v,
         Err(e) => {
             let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -318,9 +317,7 @@ fn mic_conn(mut stream: TcpStream, token: String, state: Arc<MicState>) {
         }
     };
     if hs.legacy {
-        let _ = stream.shutdown(std::net::Shutdown::Both);
-        eprintln!("[rust/mic] {} 老 APK 无握手，等 r0.05 配对窗口再放行", ip);
-        return;
+        println!("[rust/mic] {} 老 APK 在配对窗口内放行，20 字节头未丢", ip);
     }
     let mut head = [0u8; 20];
     if let Err(e) = stream.read_exact(&mut head) {

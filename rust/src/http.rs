@@ -13,6 +13,7 @@ pub struct Request {
     pub query: String,     // ? 之后的部分（不含 ?）
     pub headers: Vec<(String, String)>,
     pub body: String,
+    pub peer: String,      // r0.04：配对限速/本机-only 需要来源 IP
 }
 
 impl Request {
@@ -123,7 +124,9 @@ fn read_request(stream: &mut TcpStream) -> Option<Request> {
         None => (target, String::new()),
     };
 
-    Some(Request { method, path, query, headers, body })
+    let peer = stream.peer_addr()
+        .map(|a| a.ip().to_string()).unwrap_or_default();
+    Some(Request { method, path, query, headers, body, peer })
 }
 
 fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -152,8 +155,9 @@ fn handle(mut stream: TcpStream) {
 
 pub fn serve(port: u16) -> std::io::Result<()> {
     let listener = TcpListener::bind(("0.0.0.0", port))?;
-    println!("[{}] HTTP 服务已启动 0.0.0.0:{}", config::VERSION, port);
-    println!("[{}] 前端目录: {}", config::VERSION, config::dashboard_dir().display());
+    let ver = config::version();
+    println!("[{}] HTTP 服务已启动 0.0.0.0:{}", ver, port);
+    println!("[{}] 前端目录: {}", ver, config::dashboard_dir().display());
     for stream in listener.incoming() {
         match stream {
             Ok(s) => {

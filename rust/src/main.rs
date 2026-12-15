@@ -8,10 +8,13 @@ mod api;
 mod bridge;
 mod bridge_service;
 mod config;
+mod config_store;
 mod discovery;
+mod events;
 mod hardware;
 mod http;
 mod json;
+mod pair_auth;
 mod sysinfo;
 
 fn main() {

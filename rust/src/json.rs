@@ -38,23 +38,49 @@ fn unquote(s: &str) -> Option<(String, &str)> {
 
 fn unescape(s: &str) -> String {
     let mut out = String::new();
-    let mut it = s.chars();
+    let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
-        if c == '\\' {
-            match it.next() {
-                Some('n') => out.push('\n'),
-                Some('r') => out.push('\r'),
-                Some('t') => out.push('\t'),
-                Some('"') => out.push('"'),
-                Some('\\') => out.push('\\'),
-                Some(other) => {
-                    out.push('\\');
-                    out.push(other);
-                }
-                None => out.push('\\'),
-            }
-        } else {
+        if c != '\\' {
             out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('n') => out.push('\n'),
+            Some('r') => out.push('\r'),
+            Some('t') => out.push('\t'),
+            Some('"') => out.push('"'),
+            Some('\\') => out.push('\\'),
+            Some('/') => out.push('/'),
+            Some('u') => {
+                // Python json.dumps 默认把中文写成 \uXXXX；不解码会让事件流变成乱码。
+                let mut code = 0u32;
+                for _ in 0..4 {
+                    let h = it.next().and_then(|x| x.to_digit(16)).unwrap_or(0);
+                    code = code * 16 + h;
+                }
+                if (0xD800..=0xDBFF).contains(&code) {
+                    let mut low = 0u32;
+                    if it.peek() == Some(&'\\') {
+                        it.next();
+                        if it.peek() == Some(&'u') {
+                            it.next();
+                            for _ in 0..4 {
+                                let h = it.next().and_then(|x| x.to_digit(16)).unwrap_or(0);
+                                low = low * 16 + h;
+                            }
+                            code = 0x10000 + ((code - 0xD800) << 10) + (low.saturating_sub(0xDC00));
+                        }
+                    }
+                }
+                if let Some(ch) = char::from_u32(code) {
+                    out.push(ch);
+                }
+            }
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
         }
     }
     out
@@ -80,6 +106,7 @@ pub fn escape(s: &str) -> String {
 }
 
 /// 构造一个简洁的 JSON 对象字符串（值为 &str）。
+#[allow(dead_code)]
 pub fn obj_str(pairs: &[(&str, String)]) -> String {
     let mut out = String::from("{");
     for (i, (k, v)) in pairs.iter().enumerate() {
@@ -92,6 +119,167 @@ pub fn obj_str(pairs: &[(&str, String)]) -> String {
     }
     out.push('}');
     out
+}
+
+// ---- r0.04：够用的 JSON 值解析（配置写入 / 事件流要用）----
+// 不引 serde_json：项目保持零第三方 JSON 依赖。只支持对象/数组/字符串/数字/布尔/null。
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum JVal {
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+    Arr(Vec<JVal>),
+    Obj(Vec<(String, JVal)>),
+}
+
+impl JVal {
+    pub fn get(&self, key: &str) -> Option<&JVal> {
+        match self {
+            JVal::Obj(items) => items.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+    pub fn as_str(&self) -> Option<&str> {
+        if let JVal::Str(s) = self { Some(s) } else { None }
+    }
+    pub fn as_bool(&self) -> Option<bool> {
+        if let JVal::Bool(b) = self { Some(*b) } else { None }
+    }
+    pub fn as_f64(&self) -> Option<f64> {
+        if let JVal::Num(n) = self { Some(*n) } else { None }
+    }
+    pub fn set(&mut self, key: &str, value: JVal) {
+        if let JVal::Obj(items) = self {
+            if let Some((_, v)) = items.iter_mut().find(|(k, _)| k == key) {
+                *v = value;
+            } else {
+                items.push((key.to_string(), value));
+            }
+        }
+    }
+    pub fn to_compact(&self) -> String {
+        let mut out = String::new();
+        write_compact(self, &mut out);
+        out
+    }
+}
+
+fn write_compact(v: &JVal, out: &mut String) {
+    match v {
+        JVal::Null => out.push_str("null"),
+        JVal::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        JVal::Num(n) => {
+            if n.fract() == 0.0 && n.abs() < 9e15 {
+                out.push_str(&(*n as i64).to_string());
+            } else {
+                out.push_str(&n.to_string());
+            }
+        }
+        JVal::Str(s) => out.push_str(&escape(s)),
+        JVal::Arr(xs) => {
+            out.push('[');
+            for (i, x) in xs.iter().enumerate() {
+                if i > 0 { out.push(','); }
+                write_compact(x, out);
+            }
+            out.push(']');
+        }
+        JVal::Obj(items) => {
+            out.push('{');
+            for (i, (k, x)) in items.iter().enumerate() {
+                if i > 0 { out.push(','); }
+                out.push_str(&escape(k));
+                out.push(':');
+                write_compact(x, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+struct Parser<'a> {
+    s: &'a str,
+    i: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn ws(&mut self) {
+        while self.i < self.s.len() && self.s.as_bytes()[self.i].is_ascii_whitespace() {
+            self.i += 1;
+        }
+    }
+    fn value(&mut self) -> Option<JVal> {
+        self.ws();
+        let c = *self.s.as_bytes().get(self.i)?;
+        match c {
+            b'{' => self.object(),
+            b'[' => self.array(),
+            b'"' => {
+                let (v, rest) = unquote(&self.s[self.i..])?;
+                self.i = self.s.len() - rest.len();
+                Some(JVal::Str(v))
+            }
+            b't' if self.s[self.i..].starts_with("true") => { self.i += 4; Some(JVal::Bool(true)) }
+            b'f' if self.s[self.i..].starts_with("false") => { self.i += 5; Some(JVal::Bool(false)) }
+            b'n' if self.s[self.i..].starts_with("null") => { self.i += 4; Some(JVal::Null) }
+            b'-' | b'0'..=b'9' => {
+                let start = self.i;
+                while self.i < self.s.len()
+                    && matches!(self.s.as_bytes()[self.i], b'-' | b'+' | b'0'..=b'9' | b'.' | b'e' | b'E')
+                { self.i += 1; }
+                self.s[start..self.i].parse::<f64>().ok().map(JVal::Num)
+            }
+            _ => None,
+        }
+    }
+    fn object(&mut self) -> Option<JVal> {
+        self.i += 1; // {
+        let mut items = Vec::new();
+        self.ws();
+        if self.s.as_bytes().get(self.i) == Some(&b'}') { self.i += 1; return Some(JVal::Obj(items)); }
+        loop {
+            self.ws();
+            let (k, rest) = unquote(&self.s[self.i..])?;
+            self.i = self.s.len() - rest.len();
+            self.ws();
+            if self.s.as_bytes().get(self.i) != Some(&b':') { return None; }
+            self.i += 1;
+            let v = self.value()?;
+            items.push((k, v));
+            self.ws();
+            match self.s.as_bytes().get(self.i) {
+                Some(b',') => self.i += 1,
+                Some(b'}') => { self.i += 1; break; }
+                _ => return None,
+            }
+        }
+        Some(JVal::Obj(items))
+    }
+    fn array(&mut self) -> Option<JVal> {
+        self.i += 1; // [
+        let mut xs = Vec::new();
+        self.ws();
+        if self.s.as_bytes().get(self.i) == Some(&b']') { self.i += 1; return Some(JVal::Arr(xs)); }
+        loop {
+            xs.push(self.value()?);
+            self.ws();
+            match self.s.as_bytes().get(self.i) {
+                Some(b',') => self.i += 1,
+                Some(b']') => { self.i += 1; break; }
+                _ => return None,
+            }
+        }
+        Some(JVal::Arr(xs))
+    }
+}
+
+pub fn parse(text: &str) -> Option<JVal> {
+    let mut p = Parser { s: text, i: 0 };
+    let v = p.value()?;
+    p.ws();
+    if p.i == text.len() { Some(v) } else { None }
 }
 
 #[cfg(test)]
@@ -107,5 +295,32 @@ mod tests {
     #[test]
     fn escaping() {
         assert_eq!(escape("a\"b"), "\"a\\\"b\"");
+    }
+
+    #[test]
+    fn parse_nested_values() {
+        let v = parse(r#"{"lang":"zh","ok":true,"n":3,"xs":[1,"二",false],"o":{"a":1}}"#).unwrap();
+        assert_eq!(v.get("lang").and_then(|x| x.as_str()), Some("zh"));
+        assert_eq!(v.get("ok").and_then(|x| x.as_bool()), Some(true));
+        assert_eq!(v.get("n").and_then(|x| x.as_f64()), Some(3.0));
+        match v.get("xs") {
+            Some(JVal::Arr(xs)) => assert_eq!(xs.len(), 3),
+            _ => panic!("xs not array"),
+        }
+        assert!(v.get("o").and_then(|x| x.get("a")).is_some());
+        assert!(parse(r#"{"bad":}"#).is_none());
+    }
+
+    #[test]
+    fn unicode_escape_decoded() {
+        let v = parse(r#"{"text":"\u9700\u8981\u6388\u6743"}"#).unwrap();
+        assert_eq!(v.get("text").and_then(|x| x.as_str()), Some("需要授权"));
+    }
+
+    #[test]
+    fn compact_roundtrip() {
+        let v = parse(r#"{"a":"中文","b":[true,null,2]}"#).unwrap();
+        let s = v.to_compact();
+        assert_eq!(parse(&s).unwrap(), v);
     }
 }

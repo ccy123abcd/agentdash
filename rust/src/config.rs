@@ -102,9 +102,21 @@ pub fn version() -> String {
     VERSION.to_string()
 }
 
+/// apps.json 路径。r0.04 写入接口可用 AGENTDASH_RUST_CONFIG_PATH 指到测试副本，
+/// 闸门测试绝不碰生产 apps.json。
+pub fn apps_path() -> PathBuf {
+    if let Ok(p) = env::var("AGENTDASH_RUST_CONFIG_PATH") {
+        let pb = PathBuf::from(p);
+        if pb.is_file() {
+            return pb;
+        }
+    }
+    dashboard_dir().join("apps.json")
+}
+
 /// 读 apps.json 里的 token。用极简字段查找，避免完整 JSON 依赖。
 pub fn token() -> String {
-    let path = dashboard_dir().join("apps.json");
+    let path = apps_path();
     match fs::read_to_string(&path) {
         Ok(s) => crate::json::get_string_field(&s, "token").unwrap_or_default(),
         Err(_) => String::new(),
@@ -113,7 +125,7 @@ pub fn token() -> String {
 
 /// 读 apps.json 里的 lang（zh/en），默认 zh。
 pub fn locale() -> String {
-    let path = dashboard_dir().join("apps.json");
+    let path = apps_path();
     match fs::read_to_string(&path) {
         Ok(s) => crate::json::get_string_field(&s, "lang").unwrap_or_else(|| "zh".into()),
         Err(_) => "zh".into(),
@@ -122,7 +134,7 @@ pub fn locale() -> String {
 
 /// 读 apps.json 里的 theme，默认 dark。
 pub fn theme() -> String {
-    let path = dashboard_dir().join("apps.json");
+    let path = apps_path();
     match fs::read_to_string(&path) {
         Ok(s) => crate::json::get_string_field(&s, "theme").unwrap_or_else(|| "dark".into()),
         Err(_) => "dark".into(),
@@ -133,6 +145,20 @@ pub fn theme() -> String {
 pub fn ui_strings(loc: &str) -> String {
     let name = if loc.starts_with("en") { "ui_en.json" } else { "ui_zh.json" };
     fs::read_to_string(assets_dir().join(name)).unwrap_or_else(|_| "{}".into())
+}
+
+/// TTS 短句表（只按 kind 取，绝不念原始 text），与 dashboard/i18n.py 同步导出。
+pub fn tts_strings(loc: &str) -> String {
+    let name = if loc.starts_with("en") { "tts_en.json" } else { "tts_zh.json" };
+    fs::read_to_string(assets_dir().join(name)).unwrap_or_else(|_| "{}".into())
+}
+
+/// 事件流文件。闸门可用 AGENTDASH_RUST_EVENTS_PATH 指到临时文件。
+pub fn events_path() -> PathBuf {
+    if let Ok(p) = env::var("AGENTDASH_RUST_EVENTS_PATH") {
+        return PathBuf::from(p);
+    }
+    dashboard_dir().parent().unwrap_or(Path::new(".")).join("logs").join("events.jsonl")
 }
 
 /// 候选主机表（一期简化：只回本机局域网 IP + 端口）。

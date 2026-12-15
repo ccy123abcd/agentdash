@@ -9,12 +9,33 @@ use crate::http::{Request, Response};
 /// 鉴权：X-Token 头 或 ?k= 查询参数。任一命中即放行。
 /// 注意顺序：先查 ?k=（<img> 带不了头），命中直接 return true；
 /// 一期没有 fail 计数，但顺序保持和 Python v1.67 一致，避免踩老坑。
+fn is_local(ip: &str) -> bool {
+    ip.is_empty() || ip == "127.0.0.1" || ip == "::1"
+}
+
+/// v0.44 的 is_lan_ip：只拒绝「明确公网」来源，避免公司/VPN/Tailscale 白名单漏。
+fn is_lan_ip(ip: &str) -> bool {
+    let parts: Vec<&str> = ip.split('.').collect();
+    if parts.len() == 4 {
+        let a = parts[0].parse::<u8>().ok();
+        let b = parts[1].parse::<u8>().ok();
+        if let (Some(a), Some(b)) = (a, b) {
+            return a == 10 || a == 127 || a == 169 && b == 254
+                || a == 172 && (16..=31).contains(&b)
+                || a == 192 && b == 168
+                || a == 100 && (64..=127).contains(&b);
+        }
+        return false;
+    }
+    ip.starts_with("fe80:") || ip.starts_with("fd") || ip == "::1"
+}
+
 fn authed(req: &Request) -> bool {
     let token = config::token();
     if token.is_empty() {
-        // 读不到 token 时 fail-closed，但给页面一个能看的空壳（一期自用）。
         return false;
     }
+    // v1.67 铁律：?k= 命中就直接放行，绝不先记 fail（图标 <img> 带不了头）。
     if let Some(k) = req.query_param("k") {
         if k == token {
             return true;
@@ -22,8 +43,14 @@ fn authed(req: &Request) -> bool {
     }
     if let Some(h) = req.header("X-Token") {
         if h == token {
+            if !is_local(&req.peer) {
+                crate::pair_auth::success(&req.peer);
+            }
             return true;
         }
+    }
+    if !is_local(&req.peer) {
+        crate::pair_auth::fail(&req.peer);
     }
     false
 }
@@ -37,8 +64,92 @@ fn forbidden() -> Response {
     Response::json(403, "{\"error\":\"forbidden\"}")
 }
 
+fn token_resp(token: &str) -> Response {
+    Response::json(200, &format!("{{\"token\":{}}}", crate::json::escape(token)))
+}
+
+fn handle_pair(req: &Request) -> Response {
+    let src = req.peer.as_str();
+    if !is_lan_ip(src) {
+        return Response::json(403, "{\"error\":\"lan_only\"}");
+    }
+    if crate::pair_auth::is_locked(src) {
+        return Response::json(403, "{\"error\":\"rate_limited\"}");
+    }
+    let token = config::token();
+    let carried = req.query_param("k").or_else(|| req.header("X-Token"));
+    if let Some(c) = carried {
+        if !token.is_empty() && c == token {
+            crate::pair_auth::success(src);
+            return token_resp(&token);
+        }
+    }
+    // v1.63：poll 必须在「窗口还开着」判断之前处理，窗口最后一秒点同意也能取走。
+    if let Some(nonce) = req.query_param("poll") {
+        if crate::pair_auth::take_approved(nonce, src) {
+            crate::pair_auth::success(src);
+            return token_resp(&token);
+        }
+        return Response::json(403, "{\"error\":\"pair_pending\"}");
+    }
+    if !crate::pair_auth::window_open() {
+        crate::pair_auth::fail(src);
+        return Response::json(403, "{\"error\":\"pair_locked\"}");
+    }
+    let nonce = crate::pair_auth::new_nonce();
+    if !crate::pair_auth::create_request(src, &nonce) {
+        crate::pair_auth::fail(src);
+        return Response::json(403, "{\"error\":\"pair_locked\"}");
+    }
+    // 本阶段没有系统托盘弹窗；PC 端用 /api/pair/confirm 本地接口点同意。
+    Response::json(200, &format!("{{\"pending\":true,\"poll\":{},\"ip\":{}}}",
+        crate::json::escape(&nonce), crate::json::escape(src)))
+}
+
+fn pair_confirm(req: &Request) -> Response {
+    if !is_local(&req.peer) {
+        return Response::json(403, "{\"error\":\"local_only\"}");
+    }
+    let body = crate::json::parse(&req.body).unwrap_or(crate::json::JVal::Obj(Vec::new()));
+    let nonce = body.get("nonce").and_then(|v| v.as_str()).unwrap_or("");
+    let allow = body.get("allow").and_then(|v| v.as_bool()).unwrap_or(false);
+    match crate::pair_auth::confirm(nonce, allow) {
+        Some(ip) => Response::json(200, &format!("{{\"ok\":true,\"ip\":{}}}",
+            crate::json::escape(&ip))),
+        None => Response::json(400, "{\"ok\":false,\"error\":\"no pending\"}"),
+    }
+}
+
+fn dispatch_post(req: &Request) -> Response {
+    let p = req.path.as_str();
+    if p == "/api/pair/confirm" {
+        return pair_confirm(req);
+    }
+    if p == "/api/config" {
+        if !authed(req) { return forbidden(); }
+        return match crate::config_store::apply(&req.body) {
+            Ok(s) => Response::json(200, &s),
+            Err(e) => Response::json(400, &format!("{{\"ok\":false,\"msg\":{}}}",
+                crate::json::escape(&e))),
+        };
+    }
+    if p == "/api/events" {
+        if !authed(req) { return forbidden(); }
+        return match crate::events::append(&req.body) {
+            Ok(s) => Response::json(200, &format!("{{\"ok\":true,\"event\":{}}}", s)),
+            Err(e) => Response::json(400, &format!("{{\"ok\":false,\"error\":{}}}",
+                crate::json::escape(&e))),
+        };
+    }
+    Response::json(404, "{\"error\":\"not found\"}")
+}
+
 pub fn dispatch(req: &Request) -> Response {
     let p = req.path.as_str();
+
+    if req.method == "POST" {
+        return dispatch_post(req);
+    }
 
     // ---- 静态资源（前端全套）----
     if p == "/" || p == "/index.html" {
@@ -69,6 +180,39 @@ pub fn dispatch(req: &Request) -> Response {
         return Response::json(200, &config::ui_strings(loc));
     }
 
+    // r0.04：配对窗口与配对请求（本机-only 的开窗/状态，局域网设备走 /api/pair）
+    if p == "/api/pair/open" {
+        if !is_local(&req.peer) {
+            return Response::json(403, "{\"error\":\"local_only\"}");
+        }
+        let until = crate::pair_auth::open_window_default();
+        return Response::json(200, &format!(
+            "{{\"ok\":true,\"seconds\":{},\"until\":{}}}",
+            crate::pair_auth::WINDOW_SECONDS, until));
+    }
+    if p == "/api/pair/close" {
+        if !is_local(&req.peer) {
+            return Response::json(403, "{\"error\":\"local_only\"}");
+        }
+        crate::pair_auth::close_window();
+        return Response::json(200, "{\"ok\":true}");
+    }
+    if p == "/api/pair/status" {
+        if !is_local(&req.peer) {
+            return Response::json(403, "{\"error\":\"local_only\"}");
+        }
+        let pending: Vec<String> = crate::pair_auth::pending_list().into_iter()
+            .map(|(n, ip, age)| format!("{{\"nonce\":{},\"ip\":{},\"age\":{}}}",
+                crate::json::escape(&n), crate::json::escape(&ip), age)).collect();
+        return Response::json(200, &format!(
+            "{{\"open\":{},\"remaining\":{},\"pending\":[{}]}}",
+            crate::pair_auth::window_open(), crate::pair_auth::window_remaining(),
+            pending.join(",")));
+    }
+    if p == "/api/pair" {
+        return handle_pair(req);
+    }
+
     // 以下接口需要鉴权（和 Python 版一致）
     if !authed(req) {
         return forbidden();
@@ -83,7 +227,16 @@ pub fn dispatch(req: &Request) -> Response {
             Some(jpeg) => Response::bytes(200, "image/jpeg", jpeg),
             None => Response::json(404, "{\"error\":\"no frame yet\"}"),
         },
-        "/api/events" => Response::json(200, "[]"),
+        "/api/events" => {
+            let recent = req.query_param("recent").and_then(|v| v.parse::<usize>().ok());
+            let after = req.query_param("after").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+            match recent {
+                Some(n) => Response::json(200, &crate::events::read(0, n.clamp(1, 30))),
+                None if req.query_param("after").is_none() =>
+                    Response::json(200, &crate::events::read(0, 0)),
+                None => Response::json(200, &crate::events::read(after, 50)),
+            }
+        }
         "/api/license/status" => Response::json(200,
             "{\"state\":\"inactive\",\"note\":\"Rust 一期授权只读占位\"}"),
         "/api/quota" => not_implemented("quota"),
@@ -96,7 +249,7 @@ pub fn dispatch(req: &Request) -> Response {
         "/api/diag/preview" => Response::json(200, "{\"enabled\":false}"),
         "/api/folder" => Response::json(200, "{\"folder\":\"\"}"),
         "/api/media" => not_implemented("media"),
-        "/api/config" => api_config_get(),
+        "/api/config" => Response::json(200, &crate::config_store::get_summary()),
         "/api/icon" => not_implemented("icon"),
         // 写入类 API 一期一律明确拒绝
         _ if req.method == "POST" => Response::json(403,
@@ -144,16 +297,6 @@ fn serve_file(path: &Path, ct: &str) -> Response {
         Ok(b) => Response::bytes(200, ct, b),
         Err(_) => Response::json(404, "{\"error\":\"not found\"}"),
     }
-}
-
-fn api_config_get() -> Response {
-    // 一期只读：返回前端需要的最小配置（不含 token / api_keys）
-    let path = config::dashboard_dir().join("apps.json");
-    let raw = fs::read_to_string(path).unwrap_or_default();
-    let lang = crate::json::get_string_field(&raw, "lang").unwrap_or_else(|| "zh".into());
-    let theme = crate::json::get_string_field(&raw, "theme").unwrap_or_else(|| "dark".into());
-    Response::json(200, &format!("{{\"lang\":{},\"theme\":{}}}",
-        crate::json::escape(&lang), crate::json::escape(&theme)))
 }
 
 fn api_stats() -> Response {
