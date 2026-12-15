@@ -1,5 +1,33 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.08 · 2026-12-14 · 独立包 / 首启 token / Python↔Rust 切换脚本
+- 新增 `rust/tools/package_rust.py`：从 `rust/target/release/agentdash-rust.exe` +
+  `rust/assets/*.json` + `dashboard/index.html/cam.html/keys.html/manifest.json/icons` +
+  `server/assets/tray.ico` + Rust 工具脚本打独立 zip；**包内 apps.json 是空 `{}`**，
+  绝不打进 Python 运行时、`.py` 源码、生产 token / apps.json / `.port`。
+  默认要求最新 tag `rv0.xx` 与 `rust/VERSION` 对齐；`--allow-untagged` 仅供闸门。
+- 打包脚本在写 zip 前对每个暂存文件跑 `tools/scan_private.py`；闸门再对**zip 本体**
+  扫一次（exe 是自解压壳，内部字符串扫不到，必须扫 zip）。
+- `config::ensure_token()`：独立包首启发现 token 为空，用 `pair_auth::new_nonce()` 生成
+  32 位 token 并原子写回包内 `dashboard/apps.json`；并行验证时生产 token 已存在，**只读不覆盖**。
+  `config::version()` 增加包根 `VERSION` 候选，packaged exe 不再报默认 r0.02。
+- `config::repo_root()` 统一给托盘图标 / 端口修复脚本定位，包内也能找到。
+- 新增 `src/switch.rs` + `rust/tools/switch_to_rust.bat` / `switch_to_python.bat`：
+  用户手动执行 `--switch-rust` / `--switch-python`，只改 HKCU Run：
+  切 Rust 时把 Python `AgentDash` 备份成 `AgentDashDisabledByRust` 再写 `AgentDashRust`；
+  切回时恢复并删除 Rust 项。脚本有 `pause` 确认提示，**不删文件、不碰 apps.json/token/APK**，
+  只影响下次登录，立即切换要用户自己停/起服务。闸门只做静态检查，**没有真写注册表**。
+- 新闸门 `tools/test_rust_v008.py` **25/25 PASS**：实打临时 zip → 拆包核对（31 entries、
+  0 个 .py、无 token、关键文件齐全）→ zip 隐私零命中 → 解包到临时目录直接启动，
+  验证首启生成新 token 且 `?k=` 通过 / 错误 token 403；Python 三端口全程未受影响。
+- 全量回归：Rust 单测 **30/30**；v001~v008 全过（18/21/18/30/15/22/24/25）。
+- 资源复测（托盘/watchdog 关）：空闲 RSS 7.96 MB / 3 线程 / 125 句柄；
+  MJPEG 两帧 8.05 MB / 5 线程 / 132 句柄；exe 864,256 B；
+  **独立 zip 584,408 B（0.56 MB）**，对比 Python PC zip 47.3 MB。见 BENCHMARK.md。
+- **诚实边界**：切换脚本没有真跑（不写用户注册表），没有做 Windows 安装器 EXE，
+  只有绿色 zip + 启动脚本；真实托盘/UAC/OBS/听感仍需用户自用确认。
+  Python v1.67 仍是生产版，切主服务的最终动作必须用户明确执行。
+
 ## r0.07 · 2026-12-14 · 托盘 / 配对确认 / 自启 / 端口修复 / 看门狗
 - 新增 `src/tray.rs`：纯 Win32 托盘（零新增托盘依赖）。按 Python `tray_win.py` 的坑处理：
   **顶层窗口**、WNDPROC 常驻、弹菜单前 `SetForegroundWindow` + 之后 `WM_NULL`/`NIM_SETFOCUS`、

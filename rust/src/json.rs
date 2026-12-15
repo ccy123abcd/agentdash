@@ -86,6 +86,37 @@ fn unescape(s: &str) -> String {
     out
 }
 
+/// 顶层字符串字段写入（只改字符串值，不动其它字段）。
+/// apps.json 首启生成 token 时用；不引完整 JSON 依赖。
+pub fn set_string_field(text: &str, key: &str, value: &str) -> String {
+    let needle = format!("\"{}\"", key);
+    if let Some(k) = text.find(&needle) {
+        let after = &text[k + needle.len()..];
+        if let Some(colon) = after.find(':') {
+            let bytes = text.as_bytes();
+            let mut i = k + needle.len() + colon + 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() { i += 1; }
+            if i < bytes.len() && bytes[i] == b'"' {
+                let mut j = i + 1;
+                while j < bytes.len() {
+                    match bytes[j] {
+                        b'\\' => j += 2,
+                        b'"' => { j += 1; break; }
+                        _ => j += 1,
+                    }
+                }
+                return format!("{}{}{}", &text[..i], escape(value), &text[j..]);
+            }
+        }
+    }
+    if let Some(pos) = text.rfind('}') {
+        let prefix = &text[..pos];
+        let sep = if prefix.trim_end().ends_with('{') { "" } else { "," };
+        return format!("{}{}\"{}\":{}{}", prefix, sep, key, escape(value), &text[pos..]);
+    }
+    format!("{{\"{}\":{}}}", key, escape(value))
+}
+
 /// JSON 字符串转义。
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);

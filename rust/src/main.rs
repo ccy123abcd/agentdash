@@ -16,6 +16,7 @@ mod hardware;
 mod http;
 mod json;
 mod pair_auth;
+mod switch;
 mod sysinfo;
 mod tray;
 mod watchdog;
@@ -31,12 +32,23 @@ fn main() {
         let ok = watchdog::check_once();
         std::process::exit(if ok { 0 } else { 1 });
     }
+    // r0.08：只由用户手动执行，工具/闸门绝不调用。
+    if args.iter().any(|a| a == "--switch-rust") {
+        switch::switch_to_rust();
+        return;
+    }
+    if args.iter().any(|a| a == "--switch-python") {
+        switch::switch_to_python();
+        return;
+    }
 
     // 默认（双击）：起服务 + 顺手拉独立 watchdog；--server 只起服务（watchdog 拉起时用）。
     let spawn_watchdog = !args.iter().any(|a| a == "--server");
     let port = config::port();
     println!("=== AgentDash Rust 验证版 {} ===", config::version());
     println!("前端: {}", config::dashboard_dir().display());
+    // r0.08 独立包首启生成 token；并行验证时读现有 token，不覆盖 Python 生产配置。
+    let _ = config::ensure_token();
 
     // 音视频桥（默认关闭；显式 AGENTDASH_RUST_BRIDGE=1 才起，绝不碰 Python 8868/8869）
     bridge_service::maybe_start();

@@ -113,8 +113,9 @@
   `AgentDashRust` + 端口修复 UAC 脚本 + 单例 watchdog（`--watchdog-loop` / `--watchdog-check`）。
   **真实托盘可见/点击、UAC 提示、注册表写入、杀进程重拉未在本机交互桌面实测**，
   必须用户自用确认后才能切主服务。
-- **r0.08 安装器 + 打包 + 切换脚本**：独立安装包；提供「一键切换 Python↔Rust」脚本，
-  用户验收通过后才切主服务。
+- **r0.08 ✅ 已完成（代码+闸门）**：独立绿色 zip（不是 Windows 安装器 EXE）+ 首启 token +
+  用户手动执行的 Python↔Rust 自启切换脚本。包内无 Python 源码/运行时/生产 token。
+  **切换脚本未真写注册表、真实托盘/UAC/OBS/听感未实测**；用户自用验收后才切主服务。
 
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，

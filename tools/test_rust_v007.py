@@ -130,7 +130,7 @@ def main():
         and "VERSION" in open(launch, encoding="utf-8", errors="replace").read())
 
     rust_ver = open(os.path.join(RUST, "VERSION"), encoding="utf-8").read().strip()
-    chk("Rust 版本线独立 r0.07", rust_ver == "r0.07", rust_ver)
+    chk("Rust 版本线独立 r0.xx", rust_ver.startswith("r0."), rust_ver)
 
     env = env_for_server()
     proc = subprocess.Popen([EXE], cwd=RUST, env=env,

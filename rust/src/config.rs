@@ -92,7 +92,8 @@ pub fn version() -> String {
     let dash = dashboard_dir();
     let repo = dash.parent().unwrap_or(Path::new("."));
     let candidates = [
-        repo.join("rust").join("VERSION"),
+        repo.join("rust").join("VERSION"), // 仓库内 rust/ 运行
+        repo.join("VERSION"),              // 独立包：VERSION 在包根
         PathBuf::from("rust/VERSION"),
         PathBuf::from("VERSION"),
     ];
@@ -125,6 +126,29 @@ pub fn token() -> String {
     match fs::read_to_string(&path) {
         Ok(s) => crate::json::get_string_field(&s, "token").unwrap_or_default(),
         Err(_) => String::new(),
+    }
+}
+
+/// 独立包首启：token 为空时生成一次并写回 apps.json。
+/// 并行验证时 production apps.json 已有 token，这里只读不写，绝不覆盖。
+pub fn ensure_token() -> String {
+    let existing = token();
+    if !existing.is_empty() {
+        return existing;
+    }
+    let fresh = crate::pair_auth::new_nonce();
+    let path = apps_path();
+    let raw = fs::read_to_string(&path).unwrap_or_else(|_| "{}".to_string());
+    let patched = crate::json::set_string_field(&raw, "token", &fresh);
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("token.tmp");
+    if fs::write(&tmp, patched.as_bytes()).is_ok() && fs::rename(&tmp, &path).is_ok() {
+        fresh
+    } else {
+        // 写盘失败也返回内存 token，本次进程还能配对；下次会重新生成。
+        fresh
     }
 }
 
