@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PORT: u16 = 18865;
+pub const DISCOVER_PORT: u16 = 8866;
 pub const DEFAULT_CAM_PORT: u16 = 18868;
 pub const DEFAULT_MIC_PORT: u16 = 18869;
 // 仅作兜底；对外版本只认 rust/VERSION，见 version()。
@@ -77,6 +78,11 @@ fn env_port(name: &str, default: u16) -> u16 {
 /// Rust 版端口：默认 18865，可用 AGENTDASH_RUST_PORT 覆盖。
 pub fn port() -> u16 {
     env_port("AGENTDASH_RUST_PORT", DEFAULT_PORT)
+}
+
+/// UDP 发现端口：默认 8866，可用 AGENTDASH_RUST_DISCOVER_PORT 覆盖（闸门用）。
+pub fn discover_port() -> u16 {
+    env_port("AGENTDASH_RUST_DISCOVER_PORT", DISCOVER_PORT)
 }
 
 /// 桥服务端口：与 Python 8868/8869 错开，默认 18868/18869。

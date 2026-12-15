@@ -1,5 +1,21 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.09 · 2026-12-14 · 修 UDP 发现回错 IP（手机连自己被拒）
+- 真机切换才发现：`discovery.rs` 原样把 UDP 请求源 IP 回给手机；手机据此得到
+  `http://<手机自己的IP>:18865`，TCP 连自己 → `Connection refused`，页面一直
+  「正在寻找电脑」并进入 `reconnect #9 / heal exhausted` 忙循环。
+- 按 Python `dashboard/server.py::local_ip_for()` 口径修：本机起临时 UDP socket，
+  `connect(手机源地址)` 只选路由不发包，用 `local_addr().ip()` 回「电脑到手机这条
+  链路的本机 IP」+ Rust 端口；拿不到才退回源 IP。端口仍来自 `config::port()`。
+- `config` 新增 `DISCOVER_PORT=8866` 与 `AGENTDASH_RUST_DISCOVER_PORT` 覆盖（闸门避让），
+  启动横幅改读运行时 `config::version()`，不再打 r0.02 常量。
+- 新增 Rust 单测 `local_ip_for_loopback_is_loopback`；新闸门 `tools/test_rust_v009.py`
+  静态锁住「不能回 src.ip()」+ 运行时验证发现回包端口跟随 HTTP 端口、
+  `?k=` 鉴权不变、Python 源码线未被改动。
+- **诚实边界**：r0.09 只修发现回包 IP；LABOR `t_26d2b19848b5` 的 Pro 激活仍被
+  r0.08 的只读 `/api/license/status` 占位卡住，未实现激活接口/UI，不冒充已激活。
+  Python 根 `VERSION` 仍 1.67，Python 源码/APK/桌面 v1.67 交付夹一概未动。
+
 ## r0.08 · 2026-12-14 · 独立包 / 首启 token / Python↔Rust 切换脚本
 - 新增 `rust/tools/package_rust.py`：从 `rust/target/release/agentdash-rust.exe` +
   `rust/assets/*.json` + `dashboard/index.html/cam.html/keys.html/manifest.json/icons` +

@@ -28,6 +28,11 @@
   手机如需连 Rust 版，靠 UDP 发现自动跟随，不重装 APK。
   注意：两个版本同时跑会同时回 UDP 发现，手机取最先到的包——自用验证时**只开一个**服务，
   或靠明确 IP/端口直连区分。
+- r0.09 修正（真机事故）：回包里的 IP 必须是**电脑到手机这条链路的本机 IP**
+  （对齐 Python `local_ip_for()`，UDP `connect(手机源地址)` 后读 `local_addr()`），
+  **不是请求源 IP**。源 IP 是手机自己的地址，回给手机会让它连自己 →
+  `Connection refused` → 页面永久「正在寻找电脑」。端口仍回 Rust 自己的 HTTP 端口。
+  闸门期间可用 `AGENTDASH_RUST_DISCOVER_PORT` 避开生产 8866。
 
 ## 三、一期范围（用户拍板：看板 + 只读 API 骨架）
 
