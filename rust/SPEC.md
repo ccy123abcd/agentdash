@@ -144,6 +144,15 @@
   地址前三段判 usb/wifi/other。只补显示数据，不改推流/鉴权/前端/Python/APK；
   新闸门 `tools/test_rust_v012.py` 29/29 PASS。
   真机 `riNet` 稳定显示与 OBS 联动仍待用户验收。
+- **r0.13 ✅ 已完成（代码+闸门，对齐 Python 缺口）**：多媒体页的媒体键/音量/静音此前是
+  Rust 移植占位（`/api/media` = not_implemented，`/api/stats.audio` 写死）。
+  新增 `src/media.rs` 用 windows-sys 手写 WASAPI COM vtable（零新增依赖，加 3 个 feature），
+  按 Python `do_media()` 同一口径：keybd_event 发 VK_MEDIA_PLAY/NEXT/PREV，
+  `IAudioEndpointVolume` 读写默认播放设备的音量/静音；COM 接口每次现取不缓存、
+  音量写进程级 Mutex 串行化。`/api/media` 接 `{action,value}`→`{ok,msg,audio}`，
+  `/api/stats.audio` 改真值。不改录音 sink/推流/前端/Python/APK；
+  闸门 `tools/test_rust_v013.py` 29/29 PASS（幂等写回当前音量、不切静音不发媒体键），
+  真机按钮听感/OBS 仍待用户验收。
 
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，

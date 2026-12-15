@@ -151,6 +151,17 @@ fn dispatch_post(req: &Request) -> Response {
         if !authed(req) { return forbidden(); }
         return Response::json(200, &crate::license::open_buy_json());
     }
+    // r0.13：多媒体页的 上一首/播放/下一首/静音/音量 走这里，对齐 Python do_media()。
+    if p == "/api/media" {
+        if !authed(req) { return forbidden(); }
+        let action = crate::json::parse(&req.body)
+            .and_then(|v| v.get("action").and_then(|a| a.as_str()).map(|s| s.to_string()))
+            .unwrap_or_default();
+        let value = crate::json::parse(&req.body)
+            .and_then(|v| v.get("value").and_then(|a| a.as_f64()))
+            .unwrap_or(0.0) as i32;
+        return Response::json(200, &crate::media::media_json(&action, value));
+    }
     Response::json(404, "{\"error\":\"not found\"}")
 }
 
@@ -259,7 +270,7 @@ pub fn dispatch(req: &Request) -> Response {
         "/api/update/status" => Response::json(200, "{\"state\":\"idle\"}"),
         "/api/diag/preview" => Response::json(200, "{\"enabled\":false}"),
         "/api/folder" => Response::json(200, "{\"folder\":\"\"}"),
-        "/api/media" => not_implemented("media"),
+        // r0.13：/api/media 由 dispatch_post 处理（真实读写系统音量/媒体键），GET 不再有占位。
         "/api/config" => Response::json(200, &crate::config_store::get_summary()),
         "/api/icon" => not_implemented("icon"),
         // 写入类 API 一期一律明确拒绝
@@ -320,6 +331,7 @@ fn api_stats() -> Response {
     let procs = crate::hardware::procs_json(8);
     let license = crate::license::public_status_json();
     let net = crate::netinfo::info();
+    let audio = crate::media::collect();
     let (cam_on, cam_client, cam_fps) = crate::bridge_service::cam_state().health();
     let (mic_on, mic_device, mic_level, mic_sink, mic_sink_ok) =
         crate::bridge_service::mic_state().health();
@@ -327,7 +339,7 @@ fn api_stats() -> Response {
     let cores_json: Vec<String> = cores.iter().map(|c| c.to_string()).collect();
     let body = format!(
         concat!(
-            "{{\"apps\":[],\"audio\":{{\"ok\":false,\"vol\":0,\"mute\":true}},",
+            "{{\"apps\":[],\"audio\":{},",
             "\"cpu\":{{\"pct\":{},\"cores\":[{}],\"freq\":0,\"src\":\"rust\"}},",
             "\"disk\":[],\"gpu\":{{\"temp\":null,\"util\":null,\"mem_used\":null,\"mem_total\":null}},",
             "\"health\":{{\"cam\":{{\"on\":{},\"link\":{},\"fps\":{},\"client\":{},\"error\":\"\"}},",
@@ -337,6 +349,7 @@ fn api_stats() -> Response {
             "\"proc_top5\":{},\"procs\":{},\"sys\":{},",
             "\"top\":[],\"ts\":{},\"uptime\":0,\"engine\":\"rust\"}}"
         ),
+        audio.json(),
         round1(cpu_pct), cores_json.join(","),
         cam_on, crate::json::escape(crate::netinfo::link_of(&cam_client)),
         cam_fps, crate::json::escape(&cam_client),

@@ -16,6 +16,7 @@ mod hardware;
 mod http;
 mod json;
 mod license;
+mod media;
 mod netinfo;
 mod pair_auth;
 mod switch;

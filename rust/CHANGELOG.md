@@ -1,5 +1,31 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.13 · 2026-12-15 · 补多媒体页「媒体键 + 音量 + 静音」真实系统控制
+- 用户点名：录音现在可用不要动，但多媒体按钮、音量调节要全部重测。r0.12 真机自测发现
+  「上一首/播放/下一首」只改前端图标、`/api/media` 返回 404；音量条和喇叭按钮无反应，
+  `/api/stats.audio` 一直写死 `{"ok":false,"vol":0,"mute":true}`。
+- 根因：Rust 把这两项留成占位（`not_implemented("media")` + 写死的 audio），而 Python 版
+  `dashboard/server.py::do_media()` 是真实现（keybd_event 发 VK_MEDIA_* + WASAPI
+  `IAudioEndpointVolume` 读写默认播放设备音量）。这是 Rust 移植既有缺口，非 r0.12 引入、
+  也非 APK 问题。本版只补这一个面，**不动录音(VB-CABLE sink)/推流/APK/Python/前端**。
+- 实现新增 `src/media.rs`，零新增依赖（windows-sys 加 3 个 feature：Win32_System_Com /
+  Win32_Media_Audio / Win32_UI_Input_KeyboardAndMouse）：手写 COM vtable 走
+  `CoCreateInstance(MMDeviceEnumerator) → GetDefaultAudioEndpoint(eRender,eConsole)
+  → Activate(IAudioEndpointVolume)`，实现 `Get/SetMasterVolumeLevelScalar`、`Get/SetMute`；
+  媒体键用 `keybd_event`。沿用 Python 的两条老经验：COM 接口线程绑定故**每次现取不缓存**、
+  音量写用进程级 `Mutex` 串行化（避免多 HTTP 线程抢写导致音量跳回旧值）。
+  `/api/stats.audio` 改为实时真值；`POST /api/media` 接受 `{action,value}` 并回
+  `{ok,msg,audio}`，与 Python 契约一致。
+- 新闸门 `tools/test_rust_v013.py` **29/29 PASS**：静态锁住接线/feature/去占位；
+  隔离端口真起 Rust 读真 audio（本机 vol=40、ok=true），未知 action 被拒且不产生副作用，
+  音量「写回当前值」幂等成功且 mute 未变（闸门刻意不发媒体键、不切静音，避免改用户系统状态），
+  错误 token 403、Python 三端口前后不变、隐私零命中。
+- 回归：串行 `cargo test -- --test-threads=1` **41/41 PASS**（新增 3 个 media 单测）；
+  v001~v012 全过，v013 29/29。旧的 `pair_auth` 并行测试竞态只记录未改（见 r0.12）。
+- **诚实边界**：闸门只证明接口读写真系统音量；真机点按钮的实际听感、
+  OBS MJPEG 联动、真码激活、托盘/UAC/看门狗仍待用户自用确认。用户要求本轮「全部重测」，
+  真机多媒体/音量复验在安装 r0.13 后由助手用 adb 直接做，不冒充已验收。
+
 ## r0.12 · 2026-12-14 · 修左侧链路指示一直「离线」
 - 用户反馈「USB 一下离线一下断线」：先自己查真机与接口，确认**主连接没断**
   （`rConnTx` 一直是「已连接」，一段时间内也没有 `offline() from page` 重载），

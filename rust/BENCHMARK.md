@@ -186,6 +186,21 @@
 - 修复对象是左侧链路指示的**显示数据**，不是推流链路本身；不产生带宽/延迟收益，
   也不能据此宣称摄像头或 OBS 已验收。
 
+## 三之十二、Rust r0.12 之外 / r0.13 说明（2026-12-15，媒体键 + 音量/静音）
+
+- 新增 `src/media.rs` 手写 WASAPI `IAudioEndpointVolume` COM vtable（windows-sys 加
+  `Win32_System_Com`/`Win32_Media_Audio`/`Win32_UI_Input_KeyboardAndMouse` 三个 feature，
+  **仍是 windows-sys 零新增 crate 依赖**）：只在处理 `/api/media` 与统计音频字段时
+  现取 COM 接口，用完即释放；**没有新增常驻线程、监听端口或自启项**。
+- 每次音量/静音读都跑一次 COM 初始化 + `CoCreateInstance` + 两次 COM 调用（几毫秒级），
+  前端 3 秒 tick 才会读一次，代价与 Python `pycaw` 每次现取端点同一量级；
+  写入用进程级 Mutex 串行化，和 Python `AUDIO_LOCK` 同口径。
+- 本轮未重采 RSS/线程/句柄，资源口径沿用 r0.08 实测（7.96 MB / 3 线程 / 125 句柄），
+  不把未测数字冒充新结果；也不拿「音量条能用了」当资源节约邀功。
+- 体积随新增 media 模块与文档行微变；最终 exe/zip 字节数以打包回读为准，
+  包内仍无 Python 运行时、`.py` 源码、生产 token、明文激活码、开发机 IP。
+- 这是补齐 Python 既有功能，不产生新的资源节约，也不能据此宣称真机音量听感已验收。
+
 ## 四、结论（诚实口径）
 
 **真正由实现差异带来的节约（可信）**：

@@ -28,6 +28,10 @@ windows-sys = { version = "0.52", features = [
     "Win32_System_LibraryLoader",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
+    # r0.13：系统音量/静音（WASAPI IAudioEndpointVolume）+ 媒体键（keybd_event）
+    "Win32_System_Com",
+    "Win32_Media_Audio",
+    "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
 [profile.release]
