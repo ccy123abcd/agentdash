@@ -1,12 +1,25 @@
 [package]
 name = "agentdash-rust"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "AgentDash 电脑端 Rust 验证版（独立版本线 r0.xx）"
+description = "AgentDash 电脑端 Rust 移植版（独立版本线 r0.xx）"
 
-# 一期刻意零外部依赖：只用标准库实现 HTTP / UDP / JSON 读写。
-# 理由：最稳妥、离线可编译、无 supply-chain 风险；功能够了再考虑引入 crate。
+# 一期 HTTP/UDP/JSON 用标准库手写；r0.02 起数据采集引入 windows-sys 调系统 API。
 [dependencies]
+windows-sys = { version = "0.52", features = [
+    "Win32_Foundation",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Performance",
+    "Win32_System_WindowsProgramming",
+    "Win32_Storage_FileSystem",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Registry",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Performance",
+    "Win32_System_Kernel",
+    "Win32_System_ProcessStatus",
+] }
 
 [profile.release]
 opt-level = 2

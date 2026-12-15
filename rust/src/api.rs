@@ -153,23 +153,36 @@ fn api_config_get() -> Response {
 }
 
 fn api_stats() -> Response {
-    // 一期占位：结构对齐 Python 版，前端能渲染不报错。
-    // 真实采集（CPU/内存/GPU/进程）后续搬，届时替换这里。
+    // r0.02：CPU / 内存 / 系统信息 / 进程列表真实采集；
+    // GPU 温度 / 网络流量 / 音频 / health 仍占位（后续阶段搬），诚实标注。
+    let (cpu_pct, cores) = crate::sysinfo::cpu_snapshot();
+    let (mem_used, mem_total, mem_pct) = crate::sysinfo::memory();
+    let sysinfo = crate::hardware::sysinfo_json();
+    let procs = crate::hardware::procs_json(8);
+
+    let cores_json: Vec<String> = cores.iter().map(|c| c.to_string()).collect();
     let body = format!(
         concat!(
             "{{\"apps\":[],\"audio\":{{\"ok\":false,\"vol\":0,\"mute\":true}},",
-            "\"cpu\":{{\"pct\":0,\"cores\":[],\"freq\":0,\"src\":\"rust_stub\"}},",
+            "\"cpu\":{{\"pct\":{},\"cores\":[{}],\"freq\":0,\"src\":\"rust\"}},",
             "\"disk\":[],\"gpu\":{{\"temp\":null,\"util\":null,\"mem_used\":null,\"mem_total\":null}},",
             "\"health\":{{\"cam\":{{\"on\":false,\"link\":\"usb\",\"fps\":0.0,\"client\":\"\",\"error\":\"rust_stub\"}},",
             "\"mic\":{{\"on\":false,\"device\":\"\",\"level\":0,\"sink\":\"\"}},\"net\":{{\"usb\":\"\",\"wifi\":\"\"}}}},",
-            "\"hw\":{{\"notes\":[\"rust 一期占位\"]}},\"license\":{{\"state\":\"inactive\"}},",
-            "\"mem\":{{\"used\":0,\"total\":0,\"pct\":0}},\"net\":[],\"phone\":{{}},",
-            "\"proc_top5\":[],\"procs\":[],\"sys\":{{\"cores\":0,\"threads\":0,\"freq_max\":0,\"mem_total\":0,\"disks\":[]}},",
+            "\"hw\":{{\"notes\":[\"r0.02: GPU温/网络流量/音频/health 待搬\"]}},\"license\":{{\"state\":\"inactive\"}},",
+            "\"mem\":{{\"used\":{},\"total\":{},\"pct\":{}}},\"net\":[],\"phone\":{{}},",
+            "\"proc_top5\":{},\"procs\":{},\"sys\":{},",
             "\"top\":{{}},\"ts\":{},\"uptime\":0,\"engine\":\"rust\"}}"
         ),
+        round1(cpu_pct), cores_json.join(","),
+        mem_used, mem_total, mem_pct,
+        procs, procs, sysinfo,
         now_secs()
     );
     Response::json(200, &body)
+}
+
+fn round1(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
 }
 
 fn api_net() -> Response {

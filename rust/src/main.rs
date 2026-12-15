@@ -6,8 +6,10 @@
 mod api;
 mod config;
 mod discovery;
+mod hardware;
 mod http;
 mod json;
+mod sysinfo;
 
 fn main() {
     let port = config::port();
