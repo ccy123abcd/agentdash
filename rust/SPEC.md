@@ -136,6 +136,14 @@
   只修数据类型，不改前端、不改鉴权顺序、不碰 Python 版；新闸门 `tools/test_rust_v011.py`
   锁住数组类型与错误 token 403。摄像头「开」按钮此前点不动是该重载死循环的连带现象，
   本版只解除阻断，不冒充摄像头/OBS 已验收。
+- **r0.12 ✅ 已完成（显示数据修复）**：左侧链路指示 `riNet` 一直「离线」不是主连接断，
+  而是 Rust `/api/net`、`/api/stats.health.net` 占位空串、`health.cam.link` 写死。
+  新增 `src/netinfo.rs` 对齐 Python `dashboard/netinfo.py` 的网卡扫描口径
+  （描述关键字 + IPv4 行 + 10 秒缓存，不认本地化名称、不写死 IP），
+  给 `/api/net`、`health.net`、cam/mic `status.link` 供数，`link_of()` 按客户端
+  地址前三段判 usb/wifi/other。只补显示数据，不改推流/鉴权/前端/Python/APK；
+  新闸门 `tools/test_rust_v012.py` 29/29 PASS。
+  真机 `riNet` 稳定显示与 OBS 联动仍待用户验收。
 
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，

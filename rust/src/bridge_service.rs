@@ -138,8 +138,10 @@ impl CamState {
     pub fn status_json(&self) -> String {
         let g = self.inner.lock().unwrap();
         format!(
-            "{{\"on\":{},\"client\":{},\"frames\":{},\"since\":{},\"w\":{},\"h\":{},\"fps\":{},\"kbps\":{},\"error\":{}}}",
-            g.on, crate::json::escape(&g.client), g.frames, g.since, g.w, g.h,
+            "{{\"on\":{},\"client\":{},\"link\":{},\"frames\":{},\"since\":{},\"w\":{},\"h\":{},\"fps\":{},\"kbps\":{},\"error\":{}}}",
+            g.on, crate::json::escape(&g.client),
+            crate::json::escape(crate::netinfo::link_of(&g.client)),
+            g.frames, g.since, g.w, g.h,
             g.fps, g.kbps, crate::json::escape(&g.error))
     }
 
@@ -325,8 +327,10 @@ impl MicState {
     pub fn status_json(&self) -> String {
         let g = self.inner.lock().unwrap();
         format!(
-            "{{\"on\":{},\"client\":{},\"device\":{},\"rate\":{},\"ch\":{},\"bits\":{},\"frame_ms\":{},\"frames\":{},\"since\":{},\"level\":{},\"kbps\":{},\"sink\":{},\"sink_ok\":{},\"sink_frames\":{},\"error\":{}}}",
-            g.on, crate::json::escape(&g.client), crate::json::escape(&g.device),
+            "{{\"on\":{},\"client\":{},\"link\":{},\"device\":{},\"rate\":{},\"ch\":{},\"bits\":{},\"frame_ms\":{},\"frames\":{},\"since\":{},\"level\":{},\"kbps\":{},\"sink\":{},\"sink_ok\":{},\"sink_frames\":{},\"error\":{}}}",
+            g.on, crate::json::escape(&g.client),
+            crate::json::escape(crate::netinfo::link_of(&g.client)),
+            crate::json::escape(&g.device),
             g.rate, g.ch, g.bits, g.frame_ms, g.frames, g.since,
             g.level, g.kbps, crate::json::escape(&g.sink), g.sink_ok,
             g.sink_frames, crate::json::escape(&g.error))

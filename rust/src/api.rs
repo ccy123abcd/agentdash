@@ -319,6 +319,7 @@ fn api_stats() -> Response {
     let sysinfo = crate::hardware::sysinfo_json();
     let procs = crate::hardware::procs_json(8);
     let license = crate::license::public_status_json();
+    let net = crate::netinfo::info();
     let (cam_on, cam_client, cam_fps) = crate::bridge_service::cam_state().health();
     let (mic_on, mic_device, mic_level, mic_sink, mic_sink_ok) =
         crate::bridge_service::mic_state().health();
@@ -329,17 +330,19 @@ fn api_stats() -> Response {
             "{{\"apps\":[],\"audio\":{{\"ok\":false,\"vol\":0,\"mute\":true}},",
             "\"cpu\":{{\"pct\":{},\"cores\":[{}],\"freq\":0,\"src\":\"rust\"}},",
             "\"disk\":[],\"gpu\":{{\"temp\":null,\"util\":null,\"mem_used\":null,\"mem_total\":null}},",
-            "\"health\":{{\"cam\":{{\"on\":{},\"link\":\"usb\",\"fps\":{},\"client\":{},\"error\":\"\"}},",
-            "\"mic\":{{\"on\":{},\"device\":{},\"level\":{},\"sink\":{},\"sink_ok\":{}}},\"net\":{{\"usb\":\"\",\"wifi\":\"\"}}}},",
+            "\"health\":{{\"cam\":{{\"on\":{},\"link\":{},\"fps\":{},\"client\":{},\"error\":\"\"}},",
+            "\"mic\":{{\"on\":{},\"device\":{},\"level\":{},\"sink\":{},\"sink_ok\":{}}},\"net\":{{\"usb\":{},\"wifi\":{}}}}},",
             "\"hw\":{{\"notes\":[\"r0.03: GPU温/网络流量/音频待搬，health 已接桥状态\"]}},\"license\":{},",
             "\"mem\":{{\"used\":{},\"total\":{},\"pct\":{}}},\"net\":[],\"phone\":{{}},",
             "\"proc_top5\":{},\"procs\":{},\"sys\":{},",
             "\"top\":[],\"ts\":{},\"uptime\":0,\"engine\":\"rust\"}}"
         ),
         round1(cpu_pct), cores_json.join(","),
-        cam_on, cam_fps, crate::json::escape(&cam_client),
+        cam_on, crate::json::escape(crate::netinfo::link_of(&cam_client)),
+        cam_fps, crate::json::escape(&cam_client),
         mic_on, crate::json::escape(&mic_device), mic_level,
         crate::json::escape(&mic_sink), mic_sink_ok,
+        crate::json::escape(&net.usb), crate::json::escape(&net.wifi),
         license,
         mem_used, mem_total, mem_pct,
         procs, procs, sysinfo,
@@ -353,7 +356,19 @@ fn round1(v: f64) -> f64 {
 }
 
 fn api_net() -> Response {
-    Response::json(200, "{\"usb\":\"\",\"wifi\":\"\",\"order\":[],\"hosts\":\"\"}")
+    let d = crate::netinfo::info();
+    let order = d.order.iter()
+        .map(|ip| crate::json::escape(ip))
+        .collect::<Vec<_>>()
+        .join(",");
+    let body = format!(
+        "{{\"usb\":{},\"wifi\":{},\"order\":[{}],\"hosts\":{}}}",
+        crate::json::escape(&d.usb),
+        crate::json::escape(&d.wifi),
+        order,
+        crate::json::escape(&d.hosts)
+    );
+    Response::json(200, &body)
 }
 
 fn now_secs() -> u64 {

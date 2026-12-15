@@ -1,5 +1,38 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.12 · 2026-12-14 · 修左侧链路指示一直「离线」
+- 用户反馈「USB 一下离线一下断线」：先自己查真机与接口，确认**主连接没断**
+  （`rConnTx` 一直是「已连接」，一段时间内也没有 `offline() from page` 重载），
+  断的是左侧状态栏 `riNet`。Rust 侧 `/api/net` 与 `/api/stats.health.net`
+  都还是占位空串，`health.cam.link` 更写死成 `"usb"`（摄像头关着也是 usb）；
+  共用前端 `paintRail()` 拿不到 USB/WiFi 信息，就落到红字「离线」。
+- 修复只补显示数据口径：新增 `src/netinfo.rs`，按 `dashboard/netinfo.py`
+  同一口径实时扫网卡（`ipconfig /all` 描述关键字 + IPv4 行，10 秒缓存，
+  不认本地化网卡名、不写死任何 IP），给 `/api/net`、`/api/stats.health.net`
+  和 cam/mic 的 `status.link` 供数；`health.cam.link` 改为按客户端地址
+  用 `link_of()` 算。**没有动推流、鉴权、配对、前端、Python 版或 APK。**
+- 源码里单测原本写了开发机内网 IP，按红线改成通用占位/协议保留地址；
+  `tools/scan_private.py` 对全部改动文件零命中。
+- 新闸门 `tools/test_rust_v012.py` **29/29 PASS**：隔离端口真起 Rust，
+  与同机 Python `dashboard/netinfo.py` 的 usb/wifi/order 逐字段对比、
+  `hosts` 是 order 的 CSV、`health.net` 与 `/api/net` 一致、
+  `health.cam.link` 按客户端地址算、cam/mic status 带 `link`、
+  `top/proc_top5/procs/net/disk/apps` 仍是数组、错误 token 403、
+  Python 8865/8868/8869 前后状态不变、隐私零命中。
+- 回归：串行 `cargo test -- --test-threads=1` **38/38 PASS**；
+  v001~v011 全过（18/21/18/30/15/22/24/25/24/20/17）。
+- **新发现的旧坑（未改，等用户点头）**：`cargo test` 默认并行时
+  `pair_auth::tests::approve_is_one_shot_and_ip_bound` 偶发失败
+  （12 次里 11 次失败，串行 6/6 全过）。根因是三个测试共用全局
+  `pair_auth STATE`，`window_closed_rejects_new_request` 的 `close_window()`
+  会清掉另一个测试刚写入的 approved；`src/pair_auth.rs` 自 rv0.11 起未改，
+  与本轮 netinfo 无关。属于测试隔离问题，不在本次「链路显示」范围内，
+  只记录不改产品代码；回归以串行为准。
+- **诚实边界**：本轮只修链路显示数据；真机 `riNet` 是否稳定显示 USB、
+  摄像头和 OBS MJPEG 联动、麦克风听感、真码激活、托盘/UAC/看门狗
+  仍待用户自用确认，不冒充已验收。Python 根 `VERSION` 仍 1.67，
+  Python 源码/APK/桌面 v1.67 交付夹一概未动。
+
 ## r0.11 · 2026-12-14 · 修 `/api/stats.top` 类型导致页面每 5 秒重载
 
 - 真机 r0.10 验证时看到 `AgentDashNet: offline() from page` 每 ~5 秒一次、
