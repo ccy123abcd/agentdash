@@ -9,6 +9,7 @@
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -31,6 +32,25 @@ MIC_PORT = 19993
 
 passed = [0]
 failed = [0]
+
+
+PY_PORTS_BEFORE = {}
+
+
+def py_port_open(port):
+    s = socket.socket()
+    s.settimeout(0.5)
+    try:
+        s.connect(("127.0.0.1", port))
+        return True
+    except Exception:
+        return False
+    finally:
+        s.close()
+
+
+for _p in (8865, 8868, 8869):
+    PY_PORTS_BEFORE[_p] = py_port_open(_p)
 
 
 def chk(name, ok, detail=""):
@@ -75,7 +95,8 @@ def main():
         return
 
     ver = open(os.path.join(RUST, "VERSION"), encoding="utf-8").read().strip()
-    chk("Rust 版本线独立 r0.08", ver == "r0.08", ver)
+    m = re.match(r"^r0\.(\d+)$", ver)
+    chk("Rust 版本线独立 r0.xx >= r0.08", bool(m) and int(m.group(1)) >= 8, ver)
 
     pkg_src = open(PACKAGER, encoding="utf-8").read()
     switch_src = open(os.path.join(RUST, "src", "switch.rs"), encoding="utf-8").read()
@@ -175,16 +196,14 @@ def main():
                 proc2.kill()
             time.sleep(0.2)
 
+    # 并行隔离：Rust 闸门不能改变 Python 端口状态。
+    # 用户已按验证方案停掉 Python；这里比对前后，既不要求它必须运行，
+    # 也不允许 Rust 抢占/顶掉它。
     for port in (8865, 8868, 8869):
-        s = socket.socket()
-        s.settimeout(2)
-        try:
-            s.connect(("127.0.0.1", port))
-            chk("Python 版 %d 未受影响" % port, True)
-        except Exception as e:
-            chk("Python 版 %d 未受影响" % port, False, str(e))
-        finally:
-            s.close()
+        now = py_port_open(port)
+        chk("Python 版 %d 状态未被 Rust 改变" % port,
+            now == PY_PORTS_BEFORE[port],
+            "before=%s after=%s" % (PY_PORTS_BEFORE[port], now))
 
     summary()
 

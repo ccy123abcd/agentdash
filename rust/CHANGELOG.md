@@ -1,5 +1,36 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.10 · 2026-12-14 · 兑换码激活（本地验签，真码不落盘）
+- 新增 `src/license.rs`：对齐 Python `voucher_core.py` / `license_core.py` 的
+  **`AGENTDASH-XXXX-XXXX-XXXX` 兑换码分支**：规范化去空格/连字符 → SHA-256 →
+  在**已签清单**里查哈希 → 写本机 `license_state.json`。只存 `VOUCHER-<hash>`，
+  绝不存明文码。验签用 `ed25519-dalek` + `sha2`，canonical 消息与 Python
+  `SIG_DOMAIN + json.dumps({"v":1,"hashes":sorted(hashes)}, sort_keys=True, separators=(",",":"))`
+  逐字节一致，清单被改就整份拒收。清单/公钥只有 hash + 签名，无私钥、无明文码。
+- 接上现有前端：`POST /api/license/activate`、`POST /api/license/open-buy`、
+  真实 `GET /api/license/status`，`/api/stats.license` 从写死的 `inactive` 改成真实状态。
+  前端激活输入框一字未改，仍只发 `code`，不回显明文码。
+- `package_rust.py` 随包带 `voucher_manifest.json` + `voucher_pubkey.json`
+  （只有 hash / 签名 / 公钥，已过隐私扫描），但仍不带 Python 运行时、`.py` 源码、生产 token。
+- 新闸门 `tools/test_rust_v010.py` **20/20 PASS**：临时生成测试密钥签一个**假码**清单，
+  在隔离目录里真激活一次 → 状态变 `activated` → 同码二次 `already_used` →
+  格式错码 `bad_code` → 状态文件只有 hash 没有明文 → 生产清单/apps.json 未被改动 →
+  改动文件隐私扫描零命中。真实激活码**没有**写进代码、包、日志、截图、测试记录或 LABOR 留言。
+- 回归时发现并修掉一个**本轮真 bug**：`api_stats()` 插入 `license` 时格式化参数放到了末尾，
+  而占位符在 `mem` 之前，导致 `/api/stats.mem.pct` 变成数组；顺序已改为与占位符一致，
+  v002 重新 21/21 通过。不是旧闸门误报。
+- 旧闸门 v001/v003~v008 原先把「Python 8865 必须在听」写死；本机已按用户要求切到 Rust
+  验证态、Python 是按设计停掉的。检查改为**闸门前后端口状态比对**（既不强制 Python 运行，
+  也不允许 Rust 抢占/顶掉它）；v008 写死 `r0.08` 的版本判断改成 `>= r0.08`。
+  没有放宽任何鉴权/协议检查。
+- 回归：Rust 单测 **35/35**；v001~v010 全过（18/21/18/30/15/22/24/25/24/20）。
+  独立包实测 exe **987,136 B**、zip **651,339 B / 33 条目**
+  （比 r0.08 多 122,880 B / 66,931 B，主要是 Ed25519 验签依赖）。
+- **诚实边界**：本轮只实现 `AGENTDASH-` 兑换码；AD3 本地签名码、b64u 服务器 license、
+  在线凭证换码/换绑/吊销同步**尚未搬**。真码只由用户在设置页手动输入一次，
+  本版未代替用户激活；用户实测 Pro 解锁、摄像头/麦克风状态仍待自用确认。
+  Python 根 `VERSION` 仍 1.67，Python 源码/APK/桌面 v1.67 交付夹一概未动。
+
 ## r0.09 · 2026-12-14 · 修 UDP 发现回错 IP（手机连自己被拒）
 - 真机切换才发现：`discovery.rs` 原样把 UDP 请求源 IP 回给手机；手机据此得到
   `http://<手机自己的IP>:18865`，TCP 连自己 → `Connection refused`，页面一直

@@ -23,6 +23,25 @@ passed = [0]
 failed = [0]
 
 
+PY_PORTS_BEFORE = {}
+
+
+def py_port_open(port):
+    s = socket.socket()
+    s.settimeout(0.5)
+    try:
+        s.connect(("127.0.0.1", port))
+        return True
+    except Exception:
+        return False
+    finally:
+        s.close()
+
+
+for _p in (8865, 8868, 8869):
+    PY_PORTS_BEFORE[_p] = py_port_open(_p)
+
+
 def chk(name, ok, detail=""):
     tag = "OK  " if ok else "FAIL"
     print("  %s %s%s" % (tag, name, (" — " + detail) if detail else ""))
@@ -132,15 +151,12 @@ def main():
             and "sink_ok" in d, "body=%s" % body[:120])
 
         # 并行隔离：Python 版 8865 必须还在
-        sock = socket.socket()
-        sock.settimeout(2)
-        try:
-            sock.connect(("127.0.0.1", 8865))
-            chk("Python 版 8865 未受影响", True)
-        except Exception as e:
-            chk("Python 版 8865 未受影响", False, str(e))
-        finally:
-            sock.close()
+        # 并行隔离：Rust 闸门不能改变 Python 8865 的状态。
+        # 用户已按验证方案停掉 Python；这里比对前后，既不要求它必须运行，
+        # 也不允许 Rust 抢占/顶掉它。
+        now = py_port_open(8865)
+        chk("Python 版 8865 状态未被 Rust 改变", now == PY_PORTS_BEFORE[8865],
+            "before=%s after=%s" % (PY_PORTS_BEFORE[8865], now))
     finally:
         proc.terminate()
         try:

@@ -8,6 +8,9 @@ description = "AgentDash 电脑端 Rust 移植版（独立版本线 r0.xx）"
 [dependencies]
 # r0.05：WASAPI 渲染 PCM 进 VB-CABLE（MIT/Apache，风险见 HERMES-RISK.md）
 cpal = "0.15"
+# r0.10：兑换码清单验签（只验签，无私钥），与 Python voucher_core 同一套 Ed25519
+ed25519-dalek = { version = "2", default-features = false, features = ["alloc"] }
+sha2 = "0.10"
 windows-sys = { version = "0.52", features = [
     "Win32_Foundation",
     "Win32_System_SystemInformation",

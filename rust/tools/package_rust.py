@@ -74,6 +74,9 @@ def build_stage(stage, version):
                  "youtube.png", "reddit.png", "wechat.png", "zoom.png"):
         copy_one(root, "dashboard/icons/" + name, "dashboard/icons/" + name)
     write_text(os.path.join(root, "dashboard", "apps.json"), "{}\n")
+    # r0.10：兑换码清单只有 hash + 签名 + 公钥，没有明文码；可随包分发。
+    for name in ("voucher_manifest.json", "voucher_pubkey.json"):
+        copy_one(root, "dashboard/" + name, "dashboard/" + name)
     copy_one(root, "server/assets/tray.ico", "server/assets/tray.ico")
 
     for name in ("fix_port_reserve_rust.bat", "switch_to_rust.bat", "switch_to_python.bat"):

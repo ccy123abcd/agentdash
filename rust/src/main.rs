@@ -15,6 +15,7 @@ mod events;
 mod hardware;
 mod http;
 mod json;
+mod license;
 mod pair_auth;
 mod switch;
 mod sysinfo;

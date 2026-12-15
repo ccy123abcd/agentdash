@@ -142,6 +142,15 @@ fn dispatch_post(req: &Request) -> Response {
                 crate::json::escape(&e))),
         };
     }
+    // r0.10：前端设置页激活框走这里；只收 code，绝不回显明文码。
+    if p == "/api/license/activate" {
+        if !authed(req) { return forbidden(); }
+        return Response::json(200, &crate::license::activate(&req.body));
+    }
+    if p == "/api/license/open-buy" {
+        if !authed(req) { return forbidden(); }
+        return Response::json(200, &crate::license::open_buy_json());
+    }
     Response::json(404, "{\"error\":\"not found\"}")
 }
 
@@ -240,8 +249,7 @@ pub fn dispatch(req: &Request) -> Response {
                 None => Response::json(200, &crate::events::read(after, 50)),
             }
         }
-        "/api/license/status" => Response::json(200,
-            "{\"state\":\"inactive\",\"note\":\"Rust 一期授权只读占位\"}"),
+        "/api/license/status" => Response::json(200, &crate::license::status_json()),
         "/api/quota" => not_implemented("quota"),
         "/api/usage" => Response::json(200, "{\"events\":[]}"),
         "/api/workbuddy/hook" => Response::json(200,
@@ -310,6 +318,7 @@ fn api_stats() -> Response {
     let (mem_used, mem_total, mem_pct) = crate::sysinfo::memory();
     let sysinfo = crate::hardware::sysinfo_json();
     let procs = crate::hardware::procs_json(8);
+    let license = crate::license::public_status_json();
     let (cam_on, cam_client, cam_fps) = crate::bridge_service::cam_state().health();
     let (mic_on, mic_device, mic_level, mic_sink, mic_sink_ok) =
         crate::bridge_service::mic_state().health();
@@ -322,7 +331,7 @@ fn api_stats() -> Response {
             "\"disk\":[],\"gpu\":{{\"temp\":null,\"util\":null,\"mem_used\":null,\"mem_total\":null}},",
             "\"health\":{{\"cam\":{{\"on\":{},\"link\":\"usb\",\"fps\":{},\"client\":{},\"error\":\"\"}},",
             "\"mic\":{{\"on\":{},\"device\":{},\"level\":{},\"sink\":{},\"sink_ok\":{}}},\"net\":{{\"usb\":\"\",\"wifi\":\"\"}}}},",
-            "\"hw\":{{\"notes\":[\"r0.03: GPU温/网络流量/音频待搬，health 已接桥状态\"]}},\"license\":{{\"state\":\"inactive\"}},",
+            "\"hw\":{{\"notes\":[\"r0.03: GPU温/网络流量/音频待搬，health 已接桥状态\"]}},\"license\":{},",
             "\"mem\":{{\"used\":{},\"total\":{},\"pct\":{}}},\"net\":[],\"phone\":{{}},",
             "\"proc_top5\":{},\"procs\":{},\"sys\":{},",
             "\"top\":{{}},\"ts\":{},\"uptime\":0,\"engine\":\"rust\"}}"
@@ -331,6 +340,7 @@ fn api_stats() -> Response {
         cam_on, cam_fps, crate::json::escape(&cam_client),
         mic_on, crate::json::escape(&mic_device), mic_level,
         crate::json::escape(&mic_sink), mic_sink_ok,
+        license,
         mem_used, mem_total, mem_pct,
         procs, procs, sysinfo,
         now_secs()

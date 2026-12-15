@@ -121,6 +121,15 @@
 - **r0.08 ✅ 已完成（代码+闸门）**：独立绿色 zip（不是 Windows 安装器 EXE）+ 首启 token +
   用户手动执行的 Python↔Rust 自启切换脚本。包内无 Python 源码/运行时/生产 token。
   **切换脚本未真写注册表、真实托盘/UAC/OBS/听感未实测**；用户自用验收后才切主服务。
+- **r0.09 ✅ 已完成（真机事故修复）**：UDP 发现回包改为「电脑到手机这条链路的本机 IP」
+  （`local_ip_for()`，不是请求源 IP），并加 `AGENTDASH_RUST_DISCOVER_PORT` 闸门避让端口。
+  真机连自己被拒的根因修复；资源口径沿用 r0.08，不拿修复邀功。
+- **r0.10 ✅ 已完成（代码+闸门）**：对齐现有前端的**兑换码激活**。`AGENTDASH-` 码走
+  SHA-256 哈希 + Ed25519 已签清单本地验真，只写 `VOUCHER-<hash>`，不存明文码；
+  `/api/license/activate` / `/api/license/open-buy` / 真实 `/api/license/status` 已接，
+  `/api/stats.license` 同步。清单与公钥随包分发（只有 hash/签名/公钥），无私钥。
+  **只覆盖 `AGENTDASH-` 兑换码**；AD3、b64u 服务器 license、在线换绑/吊销同步未做。
+  真码只由用户在设置页手动输入，代码/包/日志/截图/测试记录/LABOR 留言一律零命中。
 
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
