@@ -1,5 +1,32 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.07 · 2026-12-14 · 托盘 / 配对确认 / 自启 / 端口修复 / 看门狗
+- 新增 `src/tray.rs`：纯 Win32 托盘（零新增托盘依赖）。按 Python `tray_win.py` 的坑处理：
+  **顶层窗口**、WNDPROC 常驻、弹菜单前 `SetForegroundWindow` + 之后 `WM_NULL`/`NIM_SETFOCUS`、
+  图标绝对路径、`TaskbarCreated` 重建、`ChangeWindowMessageFilterEx` 提权消息放行、
+  退出 `NIM_DELETE` 防幽灵图标。消息循环独占 `rust-tray` 线程，业务不阻塞它。
+- 托盘菜单：打开看板 / 允许新设备配对（2 分钟）/ 修复端口被系统占用（UAC）/ 开机自启（可勾选）/ 退出。
+  `/api/pair` 产生新请求时通过 mpsc 交给托盘线程弹**中英双结合一** MessageBox，用户点 Yes 才
+  调 `pair_auth::confirm(nonce, true)`；闸门用 `AGENTDASH_RUST_TRAY=off` 关掉，确认接口仍可本地调用，不卡死。
+- 开机自启写 HKCU Run 的**独立值 `AgentDashRust`**，命令指向当前 exe 并带 `--server`；
+  绝不覆盖 Python 的 `AgentDash` 自启项。
+- 新增 `rust/tools/fix_port_reserve_rust.bat`：托盘以 `runas` 拉起，UAC 后恢复动态端口范围
+  `49152-65535`、重启 winnat，针对 Rust 独立端口 **18865/18868/18869**；不动 Python 8865/8868/8869。
+- 新增 `src/watchdog.rs` 与三种模式：默认双击 = server + detached 拉 watchdog；`--server` 只起服务；
+  `--watchdog-loop` 用命名互斥保证单例，每 10s 探 `/api/ping`，不健康就 `CREATE_BREAKAWAY_FROM_JOB`
+  detached 重拉 `--server`；`--watchdog-check` 只探活，给闸门用。
+- 修 `main.rs` 启动横幅仍打印 `config::VERSION`（r0.02 常量）的漂移，改成运行时 `config::version()`。
+  `启动Rust验证版.bat` 动态读 `rust/VERSION`、显式打开托盘，不再写死 r0.01。
+- 闸门：Rust 单测 **30/30**；v001 18/18、v002 21/21、v003 18/18、v004 30/30、
+  v005 15/15、v006 22/22、新 `tools/test_rust_v007.py` **24/24** PASS。
+  v007 静态核对 Win32 托盘/确认/自启/UAC/watchdog 路径，运行时验证关托盘后配对不阻塞、
+  `--watchdog-check` 在服务在/不在分别回 true/false；Python 三端口全程未受影响。
+- 资源复测（闸门口径：托盘关、watchdog 关，桥开、声卡关）：空闲 RSS 8.04 MB / 3 线程 / 125 句柄；
+  MJPEG 两帧推送 8.14 MB / 5 线程 / 132 句柄；exe 854,528 B。见 BENCHMARK.md。
+- **诚实边界**：本轮**没有**在交互桌面里亲眼看到托盘图标、没点过右键菜单、没触发真实 UAC、
+  没写注册表、也没真杀进程验证 watchdog 重拉。静态+探活闸门通过不等于界面可用，
+  必须由用户双击 `启动Rust验证版.bat` 自用确认。Python v1.67 仍是生产版。
+
 ## r0.06 · 2026-12-14 · 摄像头 MJPEG 流（OBS 媒体源格式对齐）
 - 新增 `/api/cam.mjpg`：沿用 Python `cam_bridge.mjpeg_iter()` 的分片格式
   `--frame` + `Content-Type: image/jpeg` + `Content-Length`，响应头

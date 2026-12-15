@@ -1,21 +1,23 @@
 @echo off
 chcp 65001 >nul
-title AgentDash Rust 验证版 r0.01
 cd /d "%~dp0"
+for /f "usebackq delims=" %%v in ("%~dp0VERSION") do set VER=%%v
+title AgentDash Rust %VER%
 
 echo ============================================
-echo   AgentDash Rust 验证版 r0.01
-echo   端口 18865（Python 正式版 8865 不受影响）
+echo   AgentDash Rust %VER%
+echo   HTTP 18865 / cam 18868 / mic 18869
+echo   Python production 8865 is untouched.
 echo ============================================
 echo.
-echo 正在启动，请保持此窗口打开...
-echo 浏览器会自动打开 http://127.0.0.1:18865
-echo 关闭此窗口 = 停止 Rust 服务
+set AGENTDASH_RUST_TRAY=1
+echo Tray icon and watchdog are enabled.
+echo Close this window to stop the Rust validation server.
 echo.
 
 start "" "http://127.0.0.1:18865"
 "%~dp0target\release\agentdash-rust.exe"
 
 echo.
-echo Rust 服务已停止。
+echo Rust service stopped.
 pause

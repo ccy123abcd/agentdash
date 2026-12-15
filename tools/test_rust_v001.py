@@ -78,6 +78,8 @@ def main():
     token = cfg.get("token", "")
 
     env = dict(os.environ)
+    env["AGENTDASH_RUST_TRAY"] = "off"
+    env["AGENTDASH_RUST_NO_WATCHDOG"] = "1"
     env["AGENTDASH_RUST_PORT"] = str(PORT)
     proc = subprocess.Popen([EXE], cwd=RUST, env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

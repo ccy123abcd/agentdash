@@ -104,6 +104,8 @@ def main():
     chk("读到本机 token（非空）", bool(token))
 
     env = dict(os.environ)
+    env["AGENTDASH_RUST_TRAY"] = "off"
+    env["AGENTDASH_RUST_NO_WATCHDOG"] = "1"
     env["AGENTDASH_RUST_PORT"] = str(HTTP_PORT)
     env["AGENTDASH_RUST_CAM_PORT"] = str(CAM_PORT)
     env["AGENTDASH_RUST_MIC_PORT"] = str(MIC_PORT)

@@ -1,6 +1,6 @@
 [package]
 name = "agentdash-rust"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 description = "AgentDash 电脑端 Rust 移植版（独立版本线 r0.xx）"
 
@@ -21,6 +21,10 @@ windows-sys = { version = "0.52", features = [
     "Win32_System_Performance",
     "Win32_System_Kernel",
     "Win32_System_ProcessStatus",
+    "Win32_Security",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
 ] }
 
 [profile.release]

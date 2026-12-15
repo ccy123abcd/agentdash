@@ -38,6 +38,11 @@ pub fn dashboard_dir() -> PathBuf {
     PathBuf::from("dashboard")
 }
 
+/// 仓库根目录（dashboard 的上一级）。托盘图标、端口修复脚本都从这里取。
+pub fn repo_root() -> PathBuf {
+    dashboard_dir().parent().unwrap_or(Path::new(".")).to_path_buf()
+}
+
 /// Rust 版静态资源（文案表）目录。
 pub fn assets_dir() -> PathBuf {
     let exe = env::current_exe().ok();

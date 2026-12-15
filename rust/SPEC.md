@@ -109,7 +109,10 @@
 - **r0.06 ✅ 已完成**：摄像头 MJPEG 流 `/api/cam.mjpg`，格式对齐 Python
   `multipart/x-mixed-replace; boundary=frame`；按 seq 去重、20 秒无帧断开。
   闸门用模拟 APK 推流在 HTTP 端读到两帧；**真实 OBS 媒体源显示仍待用户自用确认**。
-- **r0.07 托盘 + 看门狗 + 自启**：系统托盘、进程守护、端口修复、UAC 提权。
+- **r0.07 ✅ 已完成（代码+闸门）**：Win32 托盘 + 配对 MessageBox 确认 + 独立自启项
+  `AgentDashRust` + 端口修复 UAC 脚本 + 单例 watchdog（`--watchdog-loop` / `--watchdog-check`）。
+  **真实托盘可见/点击、UAC 提示、注册表写入、杀进程重拉未在本机交互桌面实测**，
+  必须用户自用确认后才能切主服务。
 - **r0.08 安装器 + 打包 + 切换脚本**：独立安装包；提供「一键切换 Python↔Rust」脚本，
   用户验收通过后才切主服务。
 

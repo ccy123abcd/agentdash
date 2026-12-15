@@ -101,7 +101,8 @@ fn handle_pair(req: &Request) -> Response {
         crate::pair_auth::fail(src);
         return Response::json(403, "{\"error\":\"pair_locked\"}");
     }
-    // 本阶段没有系统托盘弹窗；PC 端用 /api/pair/confirm 本地接口点同意。
+    // r0.07：有托盘就在消息线程弹确认框；闸门关托盘时是 no-op，仍可用 confirm 接口。
+    crate::tray::request_confirm(src, &nonce);
     Response::json(200, &format!("{{\"pending\":true,\"poll\":{},\"ip\":{}}}",
         crate::json::escape(&nonce), crate::json::escape(src)))
 }

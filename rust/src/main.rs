@@ -17,10 +17,25 @@ mod http;
 mod json;
 mod pair_auth;
 mod sysinfo;
+mod tray;
+mod watchdog;
+mod winutil;
 
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--watchdog-loop") {
+        watchdog::loop_forever();
+        return;
+    }
+    if args.iter().any(|a| a == "--watchdog-check") {
+        let ok = watchdog::check_once();
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+
+    // 默认（双击）：起服务 + 顺手拉独立 watchdog；--server 只起服务（watchdog 拉起时用）。
+    let spawn_watchdog = !args.iter().any(|a| a == "--server");
     let port = config::port();
-    println!("=== AgentDash Rust 验证版 {} ===", config::VERSION);
+    println!("=== AgentDash Rust 验证版 {} ===", config::version());
     println!("前端: {}", config::dashboard_dir().display());
 
     // 音视频桥（默认关闭；显式 AGENTDASH_RUST_BRIDGE=1 才起，绝不碰 Python 8868/8869）
@@ -36,6 +51,12 @@ fn main() {
         });
     if let Err(e) = udp {
         eprintln!("[rust] 无法启动发现线程: {}", e);
+    }
+
+    // r0.07：托盘消息线程（闸门可用 AGENTDASH_RUST_TRAY=off 关掉）
+    tray::start();
+    if spawn_watchdog {
+        watchdog::ensure_watchdog();
     }
 
     // HTTP 服务（主线程）

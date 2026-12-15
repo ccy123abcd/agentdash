@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agentdash-rust"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "cpal",
  "windows-sys 0.52.0",

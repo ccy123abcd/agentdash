@@ -127,6 +127,8 @@ def main():
     chk("测试配置副本含 token", bool(token))
 
     env = dict(os.environ)
+    env["AGENTDASH_RUST_TRAY"] = "off"
+    env["AGENTDASH_RUST_NO_WATCHDOG"] = "1"
     env.update({
         "AGENTDASH_RUST_PORT": str(HTTP_PORT),
         "AGENTDASH_RUST_CAM_PORT": str(CAM_PORT),

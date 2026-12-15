@@ -146,9 +146,11 @@ def main():
     token = token_cfg.get("token", "")
     chk("读到本机 token（非空）", bool(token))
     rust_ver = open(os.path.join(RUST, "VERSION"), encoding="utf-8").read().strip()
-    chk("Rust 版本线独立 r0.06", rust_ver == "r0.06", rust_ver)
+    chk("Rust 版本线独立 r0.xx", rust_ver.startswith("r0."), rust_ver)
 
     env = dict(os.environ)
+    env["AGENTDASH_RUST_TRAY"] = "off"
+    env["AGENTDASH_RUST_NO_WATCHDOG"] = "1"
     env["AGENTDASH_RUST_PORT"] = str(HTTP_PORT)
     env["AGENTDASH_RUST_CAM_PORT"] = str(CAM_PORT)
     env["AGENTDASH_RUST_MIC_PORT"] = str(MIC_PORT)
