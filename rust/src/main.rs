@@ -22,6 +22,7 @@ mod netinfo;
 mod pair_auth;
 mod switch;
 mod sysinfo;
+mod tether;
 mod tray;
 mod watchdog;
 mod winutil;
@@ -40,6 +41,12 @@ fn main() {
     }
     if let Some(code) = workbuddy_hook::run_cli(&args) {
         std::process::exit(code);
+    }
+    // r0.16：USB 共享自动开启单次巡检（闸门/排查用），不启动任何服务/线程。
+    if args.iter().any(|a| a == "--tether-once") {
+        let force = args.iter().any(|a| a == "--force");
+        let _ = tether::cli_once(force);
+        std::process::exit(0);
     }
     if args.iter().any(|a| a == "--watchdog-loop") {
         watchdog::loop_forever();

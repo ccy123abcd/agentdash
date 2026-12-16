@@ -79,6 +79,11 @@ def build_stage(stage, version):
         copy_one(root, "dashboard/" + name, "dashboard/" + name)
     copy_one(root, "server/assets/tray.ico", "server/assets/tray.ico")
 
+    # r0.16：USB 网络共享自动开启需要 adb（独立包不再依赖 Python 仓库的 platform-tools）。
+    # 只带 adb 必需的 3 个二进制 + 官方 NOTICE，不带 fastboot 等无关工具。
+    for name in ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "NOTICE.txt"):
+        copy_one(root, "platform-tools/" + name, "platform-tools/" + name)
+
     for name in ("fix_port_reserve_rust.bat", "switch_to_rust.bat", "switch_to_python.bat"):
         copy_one(root, "rust/tools/" + name, "rust/tools/" + name)
 

@@ -43,6 +43,15 @@ pub fn info() -> Info {
     data
 }
 
+/// r0.16：绕过 10 秒缓存立即重扫并刷新缓存（tether 判定用，对齐 Python netinfo.info(force=True)）。
+pub fn refresh() -> Info {
+    let data = scan();
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((Instant::now(), data.clone()));
+    }
+    data
+}
+
 fn scan() -> Info {
     // 0x08000000 = CREATE_NO_WINDOW，和无控制台的 Python 服务口径一致，避免闪黑窗。
     let output = Command::new("ipconfig")

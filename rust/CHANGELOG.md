@@ -1,5 +1,38 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.16 · 2026-12-16 · 补 USB 网络共享自动开启（对齐 Python watchdog + 已 root 手机默认每次都开）
+- 用户 2026-12-16 要求：手机已 root（越狱）→ 每次自动打开 USB 网络共享（默认走 USB，延迟更好）；
+  没 root 的其他用户不自动打开。先查证：**Python 版与 APK 都没有 root 判定**（只有 v1.12 三态
+  `usb_tether`：auto/always/never），用户记忆里的「越狱后默认开」此前没实现 —— 按用户「记录一下」
+  写在这里；Rust 版此前也完全没有 adb / tether 逻辑。本轮不改 APK/Python 运行代码。
+- 新增 `rust/src/tether.rs`（零新增依赖），对齐 `dashboard/watchdog.py::ensure_usb_tether` 并补 root 规则：
+  · 三态 `usb_tether`（apps.json，缺项/坏值回落 auto）：
+    - `never`：什么都不做（不主动关已开 RNDIS：麦克风走 USB_ONLY，关了会把麦断掉）；
+    - `always`：手机在线且 rndis0 无 IP → `svc usb setFunctions rndis`；
+    - `auto`（默认）：**已 root 手机等同 always**（跳过 WiFi 探测直接开）；未 root 手机沿用 Python
+      （手机 wlan0 能 ping 通就不开，不通才兜底开）。
+  · root 判定只「查存在」（`which su` / `which magisk` / `[ -x /system/bin/su ]` 等），
+    **绝不执行 su**（不会弹 Magisk 授权框）；按序列号缓存 60s。
+  · adb 端口固定 15037（对齐 `dashboard/adb_port.py`）；`adb devices` 只认唯一物理机
+    （排除 emulator-*，多台不瞎猜）；adb 离线时看 Windows 侧 RNDIS 是否已有 IP（对齐
+    netinfo.info(force=True)）；15s 冷却；子进程带超时 + CREATE_NO_WINDOW。
+  · `--tether-once [--force]` 单次巡检子命令（打印 `decision=... reason=...` 摘要，闸门/排查用），
+    不启动任何服务/线程；`netinfo.rs` 新增 `refresh()`。
+  · `watchdog.rs` 每轮巡检调用 `tether::ensure(false)`（与 Python watchdog 每轮 `ensure_usb_tether()` 对齐）。
+- 打包 `rust/tools/package_rust.py` 起带 `platform-tools/{adb.exe,AdbWinApi.dll,AdbWinUsbApi.dll,NOTICE.txt}`
+  （独立包不再依赖 Python 仓库）；zip 33 条目/751,805 B → **37 条目/5,072,634 B**（adb 8.27 MB 压后约 4.3 MB）。
+- 设置页「手机网络共享 · 自动」提示中英同步更新（`dashboard/i18n.py` + `rust/assets/ui_zh.json`/`ui_en.json`）：
+  已 root 手机默认每次都自动开、未 root 沿用旧规则；`check_parity()` 四项全空。只改提示文案，
+  Python 版本线保持 1.67 不动。
+- 新闸门 `tools/test_rust_v016.py` **52/52 PASS**（静态接线 + 假 adb.cmd / 假 ping.cmd 真跑
+  `--tether-once` 12 场景：rooted+auto 开且不探 WiFi、未 root WiFi 通跳过、WiFi 不通 / 无 IP 兜底、
+  always 不查 root、never 不碰 adb、rndis 已开跳过、adb 离线、坏值/缺键回落 auto、无 adb 不回落真机、
+  多台物理机跳过、adb 端口 15037、序列号、i18n 同步、隐私零命中）。
+- 回归：串行 `cargo test -- --test-threads=1` **66/66 PASS**（新增 13 个 tether 单测）；
+  v001~v016 全过（18/21/18/30/15/22/24/25/24/20/17/29/29/43/52/52）。
+- **诚实边界**：真机效果（Magisk root 手机自动下发 `svc usb setFunctions rndis`、未 root 行为不变）
+  等用户双击 r0.16 后确认；APK 的选路偏好（Wi-Fi 先回包时优先 Wi-Fi）未改，待用户点头再动。
+
 ## r0.15 · 2026-12-15 · 补 HERMES 通知钩子全链路（对齐 Python v1.36）
 - 用户定调：按自己节奏把 Python 电脑端功能全部复刻到 Rust，别老问。r0.14 补完 WorkBuddy 钩子后，
   本轮补 HERMES：Python 版 `hermes_hook.py` + `hermes_notify.py` 是真实现，Rust 侧

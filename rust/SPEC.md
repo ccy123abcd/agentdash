@@ -170,6 +170,16 @@
   不改 APK/Python/前端；闸门 `tools/test_rust_v015.py` 52/52 PASS。
   本机真实 HERMES 仍是 Python 钩子，按红线未自动改写，等用户点「接入」。
 
+### r0.16（2026-12-16）：USB 网络共享自动开启 + 已 root 手机默认每次都开
+- 新增 `src/tether.rs`，由 watchdog 每轮巡检调用（对齐 Python `ensure_usb_tether`）：
+  `usb_tether` 三态（never 不动 / always 手机在线且 rndis0 无 IP 就开 / auto 默认）；
+  **auto 下已 root 手机（adb shell 查得到 su/magisk，只查存在不执行 su）等同 always**，
+  跳过 WiFi 探测直接 `svc usb setFunctions rndis`；未 root 手机沿用 Python（wlan0 ping 通就不开）。
+  adb 固定端口 15037，唯一物理机序列号，adb 离线看 Windows RNDIS，15s 冷却。
+- `--tether-once [--force]` 单次巡检子命令；`netinfo::refresh()`；独立包新增 `platform-tools/`
+  （adb.exe + 两个 DLL + NOTICE）。设置页 auto 提示中英同步（root 手机自动开）。
+- 闸门 `tools/test_rust_v016.py` 52/52 PASS；单测 66/66；v001~v016 全过。APK/Python 运行代码未改。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

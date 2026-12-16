@@ -104,10 +104,23 @@ pub fn loop_forever() {
         return;
     }
     println!("[rust/watchdog] 守护启动，端口 {}", config::port());
+    let mut last_tether: Option<crate::tether::Decision> = None;
     loop {
         if !health_once(config::port()) {
             eprintln!("[rust/watchdog] /api/ping 不健康，重新拉起 server");
             let _ = spawn("--server");
+        }
+        // r0.16：每轮巡检按 apps.json 的 usb_tether 三态决定是否开 USB 共享
+        // （已 root 手机 auto 也直接开；对齐 Python watchdog 每轮 ensure_usb_tether()）。
+        let out = crate::tether::ensure(false);
+        if last_tether.as_ref() != Some(&out.decision) {
+            if !matches!(
+                out.decision,
+                crate::tether::Decision::SkipCooldown | crate::tether::Decision::SkipNever
+            ) {
+                eprintln!("[rust/watchdog] tether {}", out.summary());
+            }
+            last_tether = Some(out.decision);
         }
         thread::sleep(Duration::from_secs(10));
     }
