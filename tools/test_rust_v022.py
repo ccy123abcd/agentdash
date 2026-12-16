@@ -60,8 +60,9 @@ def main():
     check("wake 模块已声明", "mod wake;" in main_rs)
     check("非闸门启动时记录意图并唤醒", "wake::start();" in main_rs)
     check("摄像头只在意图为真时唤", "intent.cam && push(CAM_SVC" in wake_rs)
-    check("麦克风还要 mic_auto 且已授权",
-          "intent.mic && mic_auto && push(MIC_SVC" in wake_rs
+    # r0.23 修正：mic 唤醒改由 mic_auto 驱动，不再看空意图文件；cam 隐私条件不变。
+    check("麦克风由 mic_auto 驱动且已授权",
+          "mic_auto && push(MIC_SVC" in wake_rs
           and "let pro = pro_allowed();" in wake_rs)
     check("host 从本机网卡探测，不写固定 IP", "netinfo::refresh().usb" in wake_rs)
     check("闸门可覆盖意图路径", "AGENTDASH_RUST_INTENT" in wake_rs)

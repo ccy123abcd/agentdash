@@ -1,5 +1,20 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.23 · 2026-12-16 · mic 唤醒改由 mic_auto 驱动（r0.22 真机终验补刀）
+- r0.22 真机双击后 5 分钟，手机服务仍在待机、str 没连上。回读证据：
+  `/api/ping`=r0.22、意图文件 `{"cam":false,"mic":false}` 每 5s 在刷新、
+  WebView 还是 r0.21 时代加载的旧页面（手机 App 进程没重启，loadConfig 不会再跑）。
+  用 adb `KEYCODE_HOME` → `am start` 强制重载 WebView 后 mic **立刻自动连上**
+  （USB、VB-Cable 写入正常），确认 r0.22 的前端 micStart 修复本身有效。
+- **残留缺口**：电脑端启动时 wake_once 读的是 r0.22 安装目录**新建的空意图文件**，
+  `intent.mic=false` → 不 push → 手机停在待机。前端修复只在 WebView 重载时跑，
+  救不了「手机页面一直开着、用户只双击电脑端」的场景。
+- **修法**：`wake_once()` 的 mic 条件从 `intent.mic && mic_auto` 改成只看 `mic_auto`
+  （设置页的持久开关，用户关麦仍不唤）；摄像头仍是 `intent.cam && pro` 的隐私红线，不动。
+- **闸门**：`tools/test_rust_v023.py` 5/5（含静态检查 mic 不再依赖 intent.mic、
+  cam 隐私条件保留）+ 串行单测 109/109。
+- **回滚**：`git reset --hard rv0.22`。
+
 ## r0.22 · 2026-12-16 · 修麦克风冷启动默认不自动连上
 - 用户反馈（长期存在的 bug）：打开 AgentDash 后手机端还得切到麦克风页、关掉再打开才连上；
   多媒体页看着「已连接」，左下角麦克风图标却是灰的。

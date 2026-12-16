@@ -237,6 +237,13 @@
   让闸门在生产 ZoomCam 运行时也能起隔离实例；Python 版默认行为零变化。
 - 闸门 `tools/test_rust_v022.py` 10/10，单测 109/109。
 
+### r0.23（2026-12-16）：mic 唤醒改由 mic_auto 驱动
+- r0.22 真机终验：双击新版后手机没自动连，因为 wake 读的是安装目录新建的空意图文件
+  （intent.mic=false），前端 micStart 又只在 WebView 重载时跑。
+- mic 唤醒条件改成只看 `mic_auto`（设置页持久开关，关麦仍不唤）；
+  cam 仍严格 `intent.cam && pro`，隐私红线不动。
+- 闸门 `tools/test_rust_v023.py` 5/5，单测 109/109。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

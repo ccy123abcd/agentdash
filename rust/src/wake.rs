@@ -6,9 +6,11 @@
 //! Rust 版 r0.01~r0.21 漏了这一环，表现就是：页面显示已连接、左下角麦克风却是灰的，
 //! 必须手动关开一次。此模块补齐该链路。
 //!
-//! 隐私红线（沿用 wake.py）：
+//! 隐私红线（沿用 wake.py，r0.23 微调 mic 条件）：
 //!   · 摄像头默认关：意图缺失 / cam=false / 读不出来 → 一律不唤起。
-//!   · 麦克风只在意图 mic=true 且 mic_auto 开着时才唤起。
+//!   · 麦克风由用户设置页的 mic_auto 开关驱动（r0.23）：用户明确要求
+//!     「打开 AgentDash 就默认连上」，不能因为新版安装目录的意图文件是空的
+//!     就不唤。关掉 mic_auto 仍然不唤，用户关麦的权利不变。
 //!   · 未授权（pro=false）两边都不唤起。
 //!   · host 只从本机网卡探测拿（USB 共享优先），代码里不写任何固定 IP。
 
@@ -152,7 +154,10 @@ pub fn wake_once(mic_auto: bool) -> (bool, bool) {
     if pro && intent.cam && push(CAM_SVC, "cam.start", &host) {
         woke.0 = true;
     }
-    if pro && intent.mic && mic_auto && push(MIC_SVC, "mic.start", &host) {
+    // r0.23：mic 由 mic_auto 驱动，不再看意图文件。用户明确要求
+    // 「打开 AgentDash 就默认连上」；新版安装目录的意图文件是新建空文件，
+    // 若沿用 intent.mic 会永远不唤，手机只能停在待机。关 mic_auto 仍不唤。
+    if pro && mic_auto && push(MIC_SVC, "mic.start", &host) {
         woke.1 = true;
     }
     woke
