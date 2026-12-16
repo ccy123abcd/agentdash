@@ -459,7 +459,7 @@ fn clean(s: &str) -> String {
     out.join(" ").chars().take(TEXT_MAX).collect()
 }
 
-fn arg_port(args: &[String]) -> Option<u16> {
+pub(crate) fn arg_port(args: &[String]) -> Option<u16> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if a == "--port" {
@@ -490,15 +490,16 @@ fn notify_port(args: &[String]) -> u16 {
     crate::config::DEFAULT_PORT
 }
 
-fn post_event(port: u16, kind: &str, text: &str) -> bool {
+/// r0.15：给其它通知模块（HERMES）复用的原始 POST：调用方自己负责脱敏/截断。
+pub(crate) fn post_event_any(port: u16, source: &str, kind: &str, text: &str) -> bool {
     let token = crate::config::token();
     if token.is_empty() {
         return false;
     }
     let body = JVal::Obj(vec![
-        ("source".into(), JVal::Str(SOURCE.into())),
+        ("source".into(), JVal::Str(source.into())),
         ("kind".into(), JVal::Str(kind.into())),
-        ("text".into(), JVal::Str(clean(text))),
+        ("text".into(), JVal::Str(text.into())),
     ]).to_compact();
     let addr = match format!("127.0.0.1:{}", port).parse() {
         Ok(a) => a,
@@ -528,6 +529,10 @@ fn post_event(port: u16, kind: &str, text: &str) -> bool {
         .and_then(|c| c.parse::<u16>().ok())
         .unwrap_or(0);
     (200..300).contains(&code)
+}
+
+fn post_event(port: u16, kind: &str, text: &str) -> bool {
+    post_event_any(port, SOURCE, kind, &clean(text))
 }
 
 /// `--hook-install` / `--hook-uninstall` / `--hook-status`：给安装脚本 / 诊断用的小命令。

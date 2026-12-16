@@ -1,5 +1,40 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.15 · 2026-12-15 · 补 HERMES 通知钩子全链路（对齐 Python v1.36）
+- 用户定调：按自己节奏把 Python 电脑端功能全部复刻到 Rust，别老问。r0.14 补完 WorkBuddy 钩子后，
+  本轮补 HERMES：Python 版 `hermes_hook.py` + `hermes_notify.py` 是真实现，Rust 侧
+  `/api/hermes/hook` 还是写死的 `{"ready":false}`，没有 install/uninstall，exe 也不能当通知程序。
+- 新增 `src/hermes_hook.rs`（零新增依赖），和 r0.14 同一套路：
+  · `agentdash-rust.exe --hermes-notify [--port N]`：HERMES 以子进程调用（stdin JSON，
+    `pre_approval_request` → approval、`post_llm_call` → done；`extra.coalesced` 不重复弹卡；
+    `tool_input.command` 兜底；空产出 / `platform=cron|subagent|batch` 不报完成；
+    `AGENTDASH_NOTIFY_DONE=0` 只关完成通知；文案对齐中英模板 + FALLBACK + 截 155 字；
+    命令/消息先脱敏（sk- / Bearer / token= / 32+ hex / 40+ base64）；任何异常 exit 0；
+    支持 `--selftest approval|done` 与 `--print-config`）。
+  · GET `/api/hermes/hook` 返回真实状态（hermes_home / hermes_installed / script_installed /
+    script_stale / hook_written / events / allowed / ready），字段与 Python 版一致；
+  · POST `/api/hermes/hook/install|uninstall` 写/删四样东西：`<HERMES>/agent-hooks/agentdash-notify.json`
+    旁挂配置（只写看板目录，不写 token）、`<HERMES>/config.yaml` 末尾带 marker 的 `hooks:` 段、
+    `<HERMES>/shell-hooks-allowlist.json` 两条 (event, command) 登记；改 config.yaml 前先备份、
+    结构自检失败回滚；config.yaml 已有别人的顶层 `hooks:` 时拒绝写入（code 3）；已有旧 Python
+    安装（`agentdash-notify.py` 命令/白名单/脚本）会被认领替换，卸载时一并清理；重复 install 幂等。
+  · 和 Python 的差异（诚实说明）：Rust 没有 Python 运行时，钩子命令直接指向本 exe
+    `"<exe 正斜杠>" --hermes-notify --port <当前端口>`，不再往 HERMES 目录复制 .py；
+    `script_installed` = exe 存在且（旁挂 json 或老 python 脚本）存在；`script_stale` 恒 false。
+  · 复用 r0.14 的 `workbuddy_hook::post_event_any`（只连 127.0.0.1、X-Token 运行时从 apps.json 读）
+    与 `arg_port`；`hermes_notify` 的端口优先级：`--port` > `AGENTDASH_RUST_PORT` > 看板 `.port` > 18865。
+- 新闸门 `tools/test_rust_v015.py` **52/52 PASS**：静态锁接线/占位清除/备份/老脚本认领；
+  隔离端口 + 隔离 HERMES_HOME + 隔离 apps.json 起 Rust；验初始状态、install（config.yaml 保留原配置、
+  两条命令指向本 exe、旁挂 json 无 token、白名单两条带 ISO 时间、备份存在、重复幂等）；
+  真跑 exe --hermes-notify 喂审批/coalesced/tool_input/完成/cron/空产出/静音开关/脱敏/坏 JSON/
+  --selftest approval|done/--print-config；验 uninstall 清干净；验 config.yaml 已有别人 hooks: 时
+  返回 400/code 3 且一字不改；错误 token 403；Python 三端口不变；隐私扫描零命中。
+- 回归：串行 `cargo test -- --test-threads=1` **53/53 PASS**（新增 6 个 hermes 单测）；
+  v001~v014 全过（18/21/18/30/15/22/24/25/24/20/17/29/29/43），v015 52/52。
+- **诚实边界**：本机检测到真实 HERMES 目录（`%LOCALAPPDATA%/hermes`）里仍是 v1.36 Python 钩子，
+  按红线**没有自动改写**，等用户在设置页点「接入」才切换；闸门验证的是隔离 HERMES_HOME 下的
+  完整链路，真机 HERMES 触发后手机出声由用户自用确认。本轮不改 APK/Python/前端。
+
 ## r0.14 · 2026-12-15 · 补 WorkBuddy 语音提示钩子全链路（修「语音没了」）
 - 用户双击 r0.13 后报「语音没了」。两条线都查了：
   ① 手机麦克风链路正常（`/api/mic/status` on:true、frames 持续涨、sink_ok:true、手机绿色启用）；

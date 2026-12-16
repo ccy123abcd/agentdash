@@ -160,6 +160,15 @@
   只认领自己的条目、先备份、原子写、失败回滚、路径运行时推导。`json.rs` 加 `to_pretty()`。
   不改 APK/Python/前端；闸门 `tools/test_rust_v014.py` 43/43 PASS。
   真机 WorkBuddy 触发后手机出声仍待用户自用确认。
+- **r0.15 ✅ 已完成（代码+闸门）**：HERMES 通知钩子全链路（对齐 Python v1.36）。
+  新增 `src/hermes_hook.rs`：exe 增加 `--hermes-notify [--port N]` 通知子命令（stdin 读
+  `pre_approval_request`/`post_llm_call` → approval/done，脱敏、平台/空产出/静音过滤、
+  `--selftest approval|done`、`--print-config`，异常 exit 0）；GET `/api/hermes/hook` 改真实状态，
+  接 `POST /api/hermes/hook/install|uninstall` 读写 `<HERMES>/config.yaml`（marker 段、先备份、
+  自检回滚、已有别人 hooks: 时拒绝 code 3）、`shell-hooks-allowlist.json` 与旁挂 json；
+  老 Python 钩子条目/白名单/脚本认领替换并可在卸载时清理。命令直接指向本 exe（不复制 .py）。
+  不改 APK/Python/前端；闸门 `tools/test_rust_v015.py` 52/52 PASS。
+  本机真实 HERMES 仍是 Python 钩子，按红线未自动改写，等用户点「接入」。
 
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，

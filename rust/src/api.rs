@@ -170,6 +170,24 @@ fn dispatch_post(req: &Request) -> Response {
         };
         return Response::json(if ok { 200 } else { 400 }, &merged);
     }
+    // r0.15：HERMES 通知钩子「接入 / 断开」，对齐 Python hermes_hook。
+    if p == "/api/hermes/hook/install" || p == "/api/hermes/hook/uninstall" {
+        if !authed(req) { return forbidden(); }
+        let res = if p.ends_with("/install") {
+            crate::hermes_hook::install()
+        } else {
+            crate::hermes_hook::uninstall()
+        };
+        let ok = crate::json::parse(&res)
+            .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
+            .unwrap_or(false);
+        let status = crate::hermes_hook::status_json();
+        let merged = match res.strip_suffix('}') {
+            Some(head) => format!("{},\"status\":{}}}", head, status),
+            None => res,
+        };
+        return Response::json(if ok { 200 } else { 400 }, &merged);
+    }
     // r0.13：多媒体页的 上一首/播放/下一首/静音/音量 走这里，对齐 Python do_media()。
     if p == "/api/media" {
         if !authed(req) { return forbidden(); }
@@ -284,7 +302,7 @@ pub fn dispatch(req: &Request) -> Response {
         "/api/usage" => Response::json(200, "{\"events\":[]}"),
         // r0.14：WorkBuddy 语音提示钩子真实状态（对齐 Python workbuddy_hook.status()）。
         "/api/workbuddy/hook" => Response::json(200, &crate::workbuddy_hook::status_json()),
-        "/api/hermes/hook" => Response::json(200, "{\"ready\":false}"),
+        "/api/hermes/hook" => Response::json(200, &crate::hermes_hook::status_json()),
         "/api/update/check" => Response::json(200, "{\"update\":false}"),
         "/api/update/status" => Response::json(200, "{\"state\":\"idle\"}"),
         "/api/diag/preview" => Response::json(200, "{\"enabled\":false}"),

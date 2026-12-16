@@ -13,6 +13,7 @@ mod config_store;
 mod discovery;
 mod events;
 mod hardware;
+mod hermes_hook;
 mod http;
 mod json;
 mod license;
@@ -32,6 +33,10 @@ fn main() {
     // 不启动任何服务/线程，失败也 exit 0（绝不能拖累 WorkBuddy 本体）。
     if args.iter().any(|a| a == "--hook-notify") {
         std::process::exit(workbuddy_hook::run_notify(&args));
+    }
+    // r0.15：HERMES 通知钩子子命令（由 HERMES 以子进程调用，同样最先处理、失败 exit 0）。
+    if args.iter().any(|a| a == "--hermes-notify") {
+        std::process::exit(hermes_hook::run_notify(&args));
     }
     if let Some(code) = workbuddy_hook::run_cli(&args) {
         std::process::exit(code);
