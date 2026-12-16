@@ -191,7 +191,7 @@
 - 后台采集在 `AGENTDASH_RUST_NO_WATCHDOG=1` 时不起（闸门隔离）。APK/Python 运行代码未改。
 - 闸门 `tools/test_rust_v017.py`；单测 77+；v001~v017 全过。
 
-### r0.18（2026-12-17）：设置页功能补齐（启动/文件夹/图标/审批/诊断/更新/兑换码/自检）
+### r0.18（2026-12-16）：设置页功能补齐（启动/文件夹/图标/审批/诊断/更新/兑换码/自检）
 - 用户反馈「打开软件的功能还不能使用，每个功能都要实现并且测试」，另指出播放键三角被切成暂停竖线。
 - 新增 `launcher.rs` / `icon.rs` / `http_client.rs` / `approval.rs` / `diagnostics.rs` /
   `claude_l0.rs` / `updater.rs` / `voucher.rs` / `mic_sample.rs` / `apk.rs`；`hermes_l0.rs` 补自检。

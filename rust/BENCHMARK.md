@@ -254,7 +254,7 @@
 - 这是补齐 Python 既有功能（stats/usage/quota/hw）+ 修链路指示跳动，不产生新的资源节约；
   真机效果等用户双击 r0.17 后确认。
 
-## 三之十七、Rust r0.18 说明（2026-12-17，设置页功能补齐）
+## 三之十七、Rust r0.18 说明（2026-12-16，设置页功能补齐）
 
 - 新增后台线程：claude-l0（默认 3s 只读扫 `~/.claude/projects/**/*.jsonl`，首见从文件尾开始）、
   diagnostics-watcher（60s，仅 opt-in 时读本地日志错误摘要）、voucher-sync（20s 首刷，之后 1h，
