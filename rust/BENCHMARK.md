@@ -248,7 +248,8 @@
   空闲时比 r0.16 多 3 个常驻线程与周期性短命子进程（与 Python 版口径一致）；未重采 RSS/线程/句柄，
   资源口径沿用 r0.08 实测，不把未测数字冒充新结果。
 - 体积实测：exe **1,564,672 B**（约 1.49 MB，比 r0.16 的 1,244,160 B 多 320,512 B：新采集模块 +
-  windows-sys 新增 IpHelper / Ndis / Power / Time feature）；独立 zip 字节数以打包回读为准（约 5.1 MB）。
+  windows-sys 新增 IpHelper / Ndis / Power / Time feature）；独立 zip 实测 **37 条目 / 5,185,558 B**
+  （约 4.95 MB，隐私扫描零命中）。
   包内仍无 Python 运行时、`.py` 源码、生产 token、明文激活码、开发机 IP。
 - 这是补齐 Python 既有功能（stats/usage/quota/hw）+ 修链路指示跳动，不产生新的资源节约；
   真机效果等用户双击 r0.17 后确认。

@@ -41,6 +41,8 @@
   HERMES 库/临时 logs）真查 stats/usage/quota/首页注入，改库验证增量与 HERMES 事件。
 - 旧闸门小修：v002 原断言「GPU 温度占位 / hw notes 含待搬」、v011 原断言 `"top":[]` 字面量，
   已随 r0.17 真采集改为断言真结构与真数组（闸门意图不变）。
+- 独立包 `rust/dist/AgentDash-Rust-r0.17.zip` 实测 **37 条目 / 5,185,558 B**（exe 1,564,672 B），
+  隐私扫描零命中。
 - **诚实边界**：APK 选路偏好（Wi-Fi 先回包时优先 Wi-Fi / candidateIps 只猜 .168/.1）本轮未改
   （会动 Python 发版线版本号），等用户点头再动；真机效果等用户双击 r0.17 后确认。
 
