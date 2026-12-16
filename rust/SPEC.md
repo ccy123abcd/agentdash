@@ -218,6 +218,14 @@
 - 默认前置走共享前端 `camState().cam` + `camFlip()`，不碰 APK 版本线；
   升级清理走 `cleanup_old.bat`（先 watchdog、后 server、再确认端口）。
 
+### r0.21（2026-12-16）：修 r0.20 启动器闪退（bat 解析）
+- r0.20 的 `cleanup_old.bat` 用 LF + 中文注释 + caret 折行，cmd 在 `chcp 65001` 下
+  解析乱，清理没执行，双击窗口一闪就退；r0.19 服务未被打断。
+- 约束写进实现：`cleanup_old.bat` 必须 CRLF + 纯 ASCII 注释；
+  PowerShell 过滤 watchdog 用单行 `Where-Object`，不许用 `^` 折行；
+  `package_rust.py` 用 `write_bat()` 写 `.bat`，不许再用 `write_text()`。
+- 闸门 `tools/test_rust_v021.py` 静态 + 干跑双验证，不碰真实进程。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

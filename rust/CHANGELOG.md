@@ -1,5 +1,21 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.21 · 2026-12-16 · 修 r0.20 启动器闪退（bat 解析）
+- 用户双击 r0.20 launcher 后窗口一闪就退。回读证据：`/api/ping` 仍 r0.19、
+  18865/8868/8869 的占用 PID 与双击前完全一致，前端也没有 r0.20 的 `camFrontTimer`；
+  说明清理脚本和 r0.20 进程都没真正执行，**r0.19 服务全程未被打断**。
+- **根因**：`rust/tools/cleanup_old.bat` 当时是 LF 换行 + 中文注释 + `^` 折行。
+  在 `chcp 65001` 下 cmd 把 `rem` / `taskkill` 行解析成乱码命令；`^` 在引号内被
+  PowerShell 当字面量，整条 PowerShell 命令报错，清理段完全失效。
+- **修法**：`cleanup_old.bat` 改成 **CRLF + 纯 ASCII 注释 + 单行 PowerShell 命令**
+  （`Where-Object` 过滤 watchdog，不再用 `^`）；`package_rust.py` 新增 `write_bat()`
+  专门用 `newline="\r\n"` 写 `.bat`，避免以后再被写回 LF。
+- **闸门**：新增 `tools/test_rust_v021.py` 8/8（CRLF / 纯 ASCII / 无 caret / 单行命令 /
+  打包 write_bat / 干跑识别 watchdog 且执行到 taskkill）；干跑不碰真实进程。
+- **交付**：exe 与 r0.20 完全一致（1,973,248 B），只换 bat 与打包脚本；
+  独立包仍是 38 条目 / 约 5.35 MB，隐私扫描零命中。
+- **回滚**：`git reset --hard rv0.20`；本机 r0.19 仍在跑，无需恢复操作。
+
 ## r0.20 · 2026-12-16 · 虚拟摄像头接 Python zoomcam + 升级清理 + 默认前置
 - 用户 2026-12-16 拍板三件事一起做：①虚拟摄像头这类复杂 DirectShow 喂帧继续复用 Python 版，
   Rust 不重写；②修升级时 taskkill 竞态导致的 10048；③打开摄像头默认前置，点翻转才用后置。

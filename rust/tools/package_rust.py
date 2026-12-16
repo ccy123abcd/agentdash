@@ -54,6 +54,13 @@ def write_text(path, text):
         f.write(text)
 
 
+def write_bat(path, text):
+    """Windows bat 必须 CRLF + 纯 ASCII 注释；LF 会让 cmd 把 rem/taskkill 行解析乱。"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(text)
+
+
 def build_stage(stage, version):
     base = "AgentDash-Rust-" + version
     root = os.path.join(stage, base)
@@ -117,7 +124,7 @@ echo.
 echo Rust service stopped.
 pause
 """
-    write_text(os.path.join(root, "启动Rust验证版.bat"), launch)
+    write_bat(os.path.join(root, "启动Rust验证版.bat"), launch)
     return root
 
 
