@@ -267,6 +267,13 @@
 - 这是补齐 Python 既有功能（启动器/图标/审批/诊断/更新/兑换码/自检/APK/mic 样本），
   不产生新的资源节约；真实手机界面与联网升级仍等用户自用确认。
 
+## 三之十八、Rust r0.19 说明（2026-12-16，修 exe 启动工作目录）
+- 只改 `launcher.rs`：exe 类型 `ShellExecuteW` → `CreateProcessW` + cwd=exe 目录，修 OBS
+  「Failed to find locale/en-US.ini」Error 框。无新增常驻线程、无新依赖，资源口径沿用 r0.18。
+- 体积：exe **1,956,864 B**（比 r0.18 的 1,970,176 B 略小，因 ShellExecute→CreateProcess 代码量变化）；
+  独立 zip 精确字节以最终包为准。包内无 Python 运行时、生产 token、明文激活码、开发机 IP。
+- 新增 `tools/test_rust_v019.py`（5/5）；此改动只修启动正确性，不产生资源节约。
+
 ## 四、结论（诚实口径）
 
 **真正由实现差异带来的节约（可信）**：

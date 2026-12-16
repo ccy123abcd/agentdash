@@ -201,6 +201,13 @@
 - 共享前端 `dashboard/index.html` 播放键恒为三角 +「播放」，不再用本地假 `isPlaying` 切成暂停。
 - APK/Python 运行代码未改；更新安装 worker 的真实联网升级仍未实测，等用户自用确认。
 
+### r0.19（2026-12-16）：修 exe 启动工作目录（OBS"打开了又报错"）
+- 用户真机反馈 YouTube 能开、OBS 打开后又报错；抓 OBS Error 窗口读到 `Failed to find locale/en-US.ini`。
+- `launcher.rs` exe 类型从 `ShellExecuteW` 改为 `CreateProcessW` + `lpCurrentDirectory`=exe 所在目录；
+  url/lnk 保持 ShellExecute。`OBS_DATA_PATH` 环境变量方案实测不必要，仅设 cwd 即够。
+- 新增 `tools/test_rust_v019.py`（5/5，本机无 OBS 时 SKIP）；v018 35/35、串行单测 102/102、
+  v001~v017 全过、隐私零命中。Python 1.67/APK 未动。启动器 taskkill 竞态另案待用户点头。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

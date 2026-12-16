@@ -1,5 +1,26 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.19 · 2026-12-16 · 修 exe 启动的工作目录（OBS"打开了又报错"）
+- 用户 2026-12-16 真机反馈：**YouTube 卡片能打开，OBS 打开了后面又报错**。要求「整个功能要适配好」。
+  本机抓 OBS 的 Error 窗口，逐字读到根因：**`Failed to find locale/en-US.ini`**。
+- **根因**：`launcher.rs` 的 exe 类型用 `ShellExecuteW` 打开，它不设工作目录，子进程继承了 r0.18
+  安装目录当 cwd；OBS 这类程序按相对 exe 目录找 locale/插件，cwd 不对就找不到 `locale/en-US.ini`
+  而弹 Error 框（进程其实还活着，所以手机卡片显示"已启动"绿字，用户看到的就是"打开了又报错"）。
+  这与 AgentDash 的启动接口无关（直接双击 obs64.exe 同样报错），但属于我们"启动器适配好"的范围。
+- **修法**：exe 类型改用 `CreateProcessW` 并把 `lpCurrentDirectory` 设为 exe 所在目录；
+  url/lnk 仍走 ShellExecute（快捷方式由系统解析、自带工作目录）。同名进程切前台逻辑不变。
+- **验证**（命令回读，非凭印象）：
+  · 隔离实验对比——ShellExecute 启动弹 Error；`CreateProcess + cwd=exe 目录` 干净启动（窗口标题
+    `OBS 33.0.3 - 配置文件: 未命名 - 场景: 未命名`，无 Error）。
+  · 新增 `tools/test_rust_v019.py`：真实 apps.json 读 OBS target（测试文件不硬编码本机路径），
+    隔离端口起服务 → `POST /api/launch` → 断言 200/`ok:true`/obs64.exe 进程起来/无 Error 弹窗，
+    **5/5 PASS**（本机无 OBS 时相关项 SKIP，不冒充通过）。
+  · 回归：`v018` 35/35，串行单测 102/102（上一轮两个失败本轮全过），`v001~v017` 全过（510 项），
+    隐私扫描零命中。
+- **边界**：只改 Rust 线；Python `VERSION` 仍 1.67、APK 未动。启动器 taskkill 竞态（升级时 watchdog
+  抢端口）仍未修，属另一个待用户点头的改动。
+- **回滚**：`git reset --hard rv0.18`。
+
 ## r0.18 · 2026-12-16 · 补齐设置页所有「点了没反应」的功能
 - 用户 2026-12-16 反馈「打开软件的功能还不能使用，每个功能都要实现并且测试」，并单独指出
   **「暂停播放，符号反了，三角形应该是点下去是播放」**。本轮只补 Rust 端占位接口与前端播放图标，

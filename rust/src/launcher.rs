@@ -1,11 +1,17 @@
 //! r0.18：应用启动器 / 文件夹扫描（对齐 dashboard/server.py::launch + /api/folder）。
 //! 只按 apps.json 白名单启动，不执行任意路径参数；同名进程优先切到已有窗口。
+//! r0.19：exe 类型改用 CreateProcessW 并设工作目录为 exe 所在目录——OBS 等程序
+//! 依赖相对 exe 的 locale/插件资源，ShellExecute 继承 r0.18 安装目录当 cwd 会报
+//! 「Failed to find locale/en-US.ini」（进程还在但弹 Error 框，用户看到"打开了又报错"）。
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::Threading::{
+    CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -59,6 +65,46 @@ fn open_target(target: &str) -> bool {
                       std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
     };
     rc as isize > 32
+}
+
+/// r0.19：exe 类型专属启动——设工作目录为 exe 所在目录。
+/// OBS 这类程序按相对 exe 的路径找 locale/插件；ShellExecute 不设 cwd，
+/// 子进程继承 r0.18 安装目录当 cwd，就找不到 locale/en-US.ini 而弹 Error。
+/// CreateProcessW + cwd=exe 目录后，OBS 正常启动无错误框（真机+本机双向验证）。
+fn open_exe_with_cwd(target: &str) -> bool {
+    let mut cmd = wide(target); // lpCommandLine 需可写 buffer
+    let mut si: STARTUPINFOW = unsafe { std::mem::zeroed() };
+    si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+    let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+    let cwd = Path::new(target)
+        .parent()
+        .map(|p| wide(&p.to_string_lossy()))
+        .unwrap_or_default();
+    let cwd_ptr = if cwd.is_empty() { std::ptr::null() } else { cwd.as_ptr() };
+    let ok = unsafe {
+        CreateProcessW(
+            std::ptr::null(),   // lpApplicationName: 用 lpCommandLine 解析
+            cmd.as_mut_ptr(),
+            std::ptr::null(),   // lpProcessAttributes
+            std::ptr::null(),   // lpThreadAttributes
+            0,                  // bInheritHandles
+            0,                  // dwCreationFlags
+            std::ptr::null(),   // lpEnvironment: 继承
+            cwd_ptr,            // lpCurrentDirectory
+            &si,
+            &mut pi,
+        )
+    };
+    if ok != 0 {
+        // 句柄用不上，立刻关闭避免泄漏；进程独立继续运行。
+        unsafe {
+            if pi.hThread != 0 { CloseHandle(pi.hThread); }
+            if pi.hProcess != 0 { CloseHandle(pi.hProcess); }
+        }
+        true
+    } else {
+        false
+    }
 }
 
 /// 供「在电脑上开通 Pro」按钮调用：只打开白名单常量 URL，不接任意请求参数。
@@ -175,9 +221,14 @@ pub fn launch_by_id(id: &str) -> (u16, String) {
         Some(a) => a,
         None => return (404, "{\"error\":\"unknown app\"}".into()),
     };
+    // r0.19：exe 走 CreateProcessW+cwd，url/lnk 仍走 ShellExecute（快捷方式自带工作目录）。
+    let typ = app.typ.clone();
+    let dispatch_exec = move |target: &str| -> bool {
+        if typ == "exe" { open_exe_with_cwd(target) } else { open_target(target) }
+    };
     let (ok, msg) = launch_with(
         &app,
-        &open_target,
+        &dispatch_exec,
         &find_pid,
         &activate_pid,
     );
