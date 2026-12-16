@@ -1,5 +1,49 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.17 · 2026-12-16 · 补齐看板面板数据（stats/usage/quota/hw）+ 修链路指示 USB/WiFi 跳动
+- 用户 2026-12-16 双击 r0.16 后反馈：**「什么东西都没显示，然后 Wi-Fi 和 USB 会不断的跳动」**
+  （adb 截图确认：手机电量 未连接、GPU 温度 --、磁盘 -- GB 可用、内存 TOP 暂无数据、
+  今日花费 --；左侧链路图标在 USB / WiFi 之间来回变）。逐个查根因并修复（不碰 Python v1.67 / APK）：
+  1) **面板没数据**：Rust `/api/stats` 仍是 r0.03 占位（`disk:[]`、`gpu` 全 null、`net:[]`、
+     `phone:{}`、`top:[]`、`apps:[]`、`uptime:0`、`hw.notes` 是数组而不是按字段键的对象），
+     `/api/usage` 回 `{"events":[]}`，`/api/quota` 回 `not_implemented`。
+     r0.17 按 Python `server.py` / `hwdata.py` / `hermes_l0.py` / `quota_core.py` 逐项搬齐：
+     - 新增 `src/metrics.rs`：GPU（nvidia-smi：温度/利用率/显存/功耗，1.5s 缓存，无 N 卡给 null）、
+       磁盘用量（GetLogicalDriveStringsW + GetDiskFreeSpaceExW，固定/可移动盘，取前 3）、
+       网卡吞吐（GetIfTable2，过滤 loopback 与 WFP FilterInterface，口径同 psutil pernic，
+       6s 缓存、取前 3）、手机电量（adb `shell dumpsys battery`，5s 后台线程，端口 15037，
+       中英状态文案、温度 /10）、运行时长（GetTickCount64，中英 fmt_uptime）。
+     - `src/hardware.rs` 扩充：sysinfo 补 `freq_max`（CallNtPowerInformation）、`disks`、
+       `gpu{name,driver}`（nvidia-smi）、`os/os_ver/host/screen/arch`、物理核数
+       （GetLogicalProcessorInformationEx）；进程采集改一次快照供三处复用，补磁盘读写速率
+       （GetProcessIoCounters，KB/s）；新增 `top`（同名聚合 RSS + share）、`procs`
+       （白名单 exe 运行状态）、`apps`（apps.json → 启动器 id/name/type/host/exists/running/icon_url）。
+     - 新增 `src/hwdata.rs`（对齐 hwdata.py）：后台 5s + 首刷；gpu_temp（nvidia-smi）、
+       cpu_temp/fan_rpm（系统 CIM 查询，读不到写 notes 原因）、refresh_hz/screen
+       （EnumDisplaySettingsW）、cpu_freq_mhz、battery_pct/plugged（GetSystemPowerStatus）、
+       ping_ms（mic 客户端或 logs/device_intent.json → ping，中英输出解析）；`notes` 为对象。
+     - 新增 `src/hermes_l0.rs`（对齐 hermes_l0.py）：用系统自带 `winsqlite3.dll` 只读打开
+       `%LOCALAPPDATA%/hermes/state.db`（零新增 crate；绝不写 HERMES 库、绝不碰 API KEY）；
+       首次基线按 last_seen 日期归属，之后增量按采集时间入 `logs/usage.jsonl`（>1MB 裁到 2 万行），
+       状态存 `logs/usage.state.json`；会话结束/异常（error/fallback/done）走事件流播报；
+       `/api/usage` 回 today/month/all 聚合（estimated 估算、未计价分组单列、by_provider）。
+     - 新增 `src/quota.rs`（对齐 quota_core.py）：读 apps.json `api_keys.{deepseek,openrouter}`，
+       5 分钟后台刷新；HTTPS 走系统 curl.exe，Bearer 头通过 stdin `-K -` 传入（不进命令行/不写日志），
+       未配置如实返回 configured=false；`/api/quota` 不再 not_implemented。
+  2) **Wi-Fi / USB 图标不断跳动**：`/api/stats.health.mic` 缺 `link` 字段 —— 前端每 3 秒
+     `renderHealth` 用 `health.mic` 覆盖 `railMic` 后 link 丢失、退回 `railUsb`（显示 USB），
+     350ms 后 `/api/mic/status` 又带回真实链路（WiFi）→ 图标反复跳。现在 health.cam / health.mic
+     直接给完整桥状态（带 `link`）；同时 `config::hosts_csv()` 不再写死 `"127.0.0.1"` 占位，
+     改为 `netinfo::info().hosts`（USB 优先、WiFi 兜底），页面注入的 `__AGENT_HOSTS__` 与
+     `/api/net.hosts` 一致，手机 `micStart/camStart` 拿到的是真实 USB 首选候选表。
+  3) 后台采集在 `AGENTDASH_RUST_NO_WATCHDOG=1`（闸门隔离）时不起，避免老闸门写生产 logs/usage.*。
+- 新闸门 `tools/test_rust_v017.py`：静态锁接线 + 隔离端口起 Rust（假 adb/假 ping/临时 sqlite
+  HERMES 库/临时 logs）真查 stats/usage/quota/首页注入，改库验证增量与 HERMES 事件。
+- 旧闸门小修：v002 原断言「GPU 温度占位 / hw notes 含待搬」、v011 原断言 `"top":[]` 字面量，
+  已随 r0.17 真采集改为断言真结构与真数组（闸门意图不变）。
+- **诚实边界**：APK 选路偏好（Wi-Fi 先回包时优先 Wi-Fi / candidateIps 只猜 .168/.1）本轮未改
+  （会动 Python 发版线版本号），等用户点头再动；真机效果等用户双击 r0.17 后确认。
+
 ## r0.16 · 2026-12-16 · 补 USB 网络共享自动开启（对齐 Python watchdog + 已 root 手机默认每次都开）
 - 用户 2026-12-16 要求：手机已 root（越狱）→ 每次自动打开 USB 网络共享（默认走 USB，延迟更好）；
   没 root 的其他用户不自动打开。先查证：**Python 版与 APK 都没有 root 判定**（只有 v1.12 三态

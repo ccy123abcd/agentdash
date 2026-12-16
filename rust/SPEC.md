@@ -180,6 +180,17 @@
   （adb.exe + 两个 DLL + NOTICE）。设置页 auto 提示中英同步（root 手机自动开）。
 - 闸门 `tools/test_rust_v016.py` 52/52 PASS；单测 66/66；v001~v016 全过。APK/Python 运行代码未改。
 
+### r0.17（2026-12-16）：看板面板数据补齐 + 链路指示修复
+- 用户反馈 r0.16 真机「什么都没显示 + Wi-Fi/USB 不断跳动」。新增 `src/metrics.rs`（GPU/磁盘/
+  网卡吞吐/手机电量/uptime）、`src/hwdata.rs`（温度/风扇/刷新率/电池/ping，5s 后台）、
+  `src/hermes_l0.rs`（winsqlite3.dll 只读 HERMES state.db → 用量账本/事件，/api/usage）、
+  `src/quota.rs`（apps.json api_keys → DeepSeek/OpenRouter 余额，curl -K stdin 传头，/api/quota）。
+- `hardware.rs` 补 sysinfo 全字段 / 进程磁盘 IO / 内存 TOP / 应用启动器 apps / 白名单 procs。
+- `api.rs` health.mic 用完整状态（带 link），修 3s tick 覆盖 railMic 导致 USB/WiFi 跳动；
+  `config::hosts_csv()` 改用 `netinfo::info().hosts`（USB 优先），不再注入 127.0.0.1 占位。
+- 后台采集在 `AGENTDASH_RUST_NO_WATCHDOG=1` 时不起（闸门隔离）。APK/Python 运行代码未改。
+- 闸门 `tools/test_rust_v017.py`；单测 77+；v001~v017 全过。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

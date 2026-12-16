@@ -86,18 +86,26 @@ def main():
         chk("主板信息真实", len(si.get("board", "")) > 2, "board=%s" % si.get("board", ""))
         chk("系统内存总量对齐", si.get("mem_total", 0) > 1, "mem_total=%s" % si.get("mem_total"))
 
+        # r0.17：d.procs 对齐 Python collect_procs（白名单 exe 运行状态），
+        # 进程 CPU/内存榜看 d.proc_top5 / d.top。
         procs = d.get("procs", [])
-        chk("进程列表非空", len(procs) >= 3, "count=%d" % len(procs))
-        chk("进程有 CPU 或内存数据",
-            any(p.get("cpu", 0) > 0 or p.get("mem", 0) > 0 for p in procs),
-            "sample=%s" % (procs[0] if procs else None))
+        chk("应用运行状态列表非空", len(procs) >= 1, "count=%d" % len(procs))
+        ptop = d.get("proc_top5", [])
+        chk("进程 CPU 榜非空且有字段",
+            len(ptop) >= 1 and all("cpu" in p and "mem" in p and "disk_r" in p for p in ptop),
+            "count=%d" % len(ptop))
         chk("进程 CPU 已排序（降序）",
-            all(procs[i].get("cpu", 0) >= procs[i+1].get("cpu", 0) for i in range(len(procs)-1)),
-            "top=%s" % [p.get("cpu") for p in procs[:4]])
+            all(ptop[i].get("cpu", 0) >= ptop[i+1].get("cpu", 0) for i in range(len(ptop)-1)),
+            "top=%s" % [p.get("cpu") for p in ptop[:4]])
 
-        # 诚实标注：未搬的字段仍在
-        chk("GPU 温度诚实标注未搬", d.get("gpu", {}).get("temp") is None)
-        chk("hw notes 标注待搬", any("待搬" in n for n in d.get("hw", {}).get("notes", [])))
+        # r0.17：GPU / hw 已搬真采集（读不到如实为 null + notes 原因对象）
+        g = d.get("gpu")
+        chk("GPU 字段对齐 Python（null 或含 temp/util/mem 的对象）",
+            g is None or (isinstance(g, dict) and all(k in g for k in ("temp", "util", "mem_used", "mem_total"))),
+            repr(g))
+        hw = d.get("hw", {})
+        chk("hw 是真快照且 notes 为对象", isinstance(hw, dict) and isinstance(hw.get("notes"), dict),
+            type(hw.get("notes")).__name__)
     finally:
         proc.terminate()
         try:

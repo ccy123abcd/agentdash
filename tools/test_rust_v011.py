@@ -93,7 +93,9 @@ def main():
 
     api = open(os.path.join(RUST, "src", "api.rs"), encoding="utf-8").read()
     front = open(os.path.join(ROOT, "dashboard", "index.html"), encoding="utf-8").read()
-    chk('api_stats 输出 "top":[]', r'\"top\":[]' in api)
+    # r0.17：top 改由 hardware::top_json 真实采集，仍是数组；禁止回退成字面量 {{}} 占位
+    chk('api_stats 的 top 来自 top_json（数组）',
+        'hardware::top_json' in api and r'\"top\":{}' in api)
     chk('没有回退成字面量 "top":{{}}', r'\"top\":{{}}' not in api)
     chk("前端仍按数组消费 d.top", "(d.top || []).slice" in front)
 

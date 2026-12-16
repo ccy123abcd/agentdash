@@ -32,6 +32,11 @@ windows-sys = { version = "0.52", features = [
     "Win32_System_Com",
     "Win32_Media_Audio",
     "Win32_UI_Input_KeyboardAndMouse",
+    # r0.17：/api/stats 采集补齐（网卡吞吐 / 电池 / CPU 频率 / 本地时间）
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_System_Power",
+    "Win32_System_Time",
 ] }
 
 [profile.release]

@@ -336,9 +336,16 @@ impl MicState {
             g.sink_frames, crate::json::escape(&g.error))
     }
 
+    #[allow(dead_code)]
     pub fn health(&self) -> (bool, String, f64, String, bool) {
         let g = self.inner.lock().unwrap();
         (g.on, g.device.clone(), g.level, g.sink.clone(), g.sink_ok)
+    }
+
+    /// r0.17：当前推流手机 IP（hwdata ping 目标用；空串表示没有）。
+    pub fn client_ip(&self) -> String {
+        let g = self.inner.lock().unwrap();
+        g.client.clone()
     }
 }
 

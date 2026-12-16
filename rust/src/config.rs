@@ -193,11 +193,21 @@ pub fn events_path() -> PathBuf {
     if let Ok(p) = env::var("AGENTDASH_RUST_EVENTS_PATH") {
         return PathBuf::from(p);
     }
-    dashboard_dir().parent().unwrap_or(Path::new(".")).join("logs").join("events.jsonl")
+    logs_dir().join("events.jsonl")
 }
 
-/// 候选主机表（一期简化：只回本机局域网 IP + 端口）。
+/// 日志目录（对齐 Python 的 ROOT/logs）。闸门可用 AGENTDASH_RUST_LOGS_DIR 指到临时目录。
+pub fn logs_dir() -> PathBuf {
+    if let Ok(p) = env::var("AGENTDASH_RUST_LOGS_DIR") {
+        if !p.trim().is_empty() {
+            return PathBuf::from(p);
+        }
+    }
+    dashboard_dir().parent().unwrap_or(Path::new(".")).join("logs")
+}
+
+/// 候选主机表（给手机连电脑用）：USB 网络共享排第一，WiFi 兜底，对齐 Python netinfo.hosts_csv()。
+/// r0.17 修复：此前写死 "127.0.0.1" 占位，导致页面注入的 camHosts/micHost 全是假地址。
 pub fn hosts_csv() -> String {
-    // 一期用 127.0.0.1 + 实际网卡 IP 的占位；完整 netinfo 采集后续搬。
-    "127.0.0.1".into()
+    crate::netinfo::info().hosts
 }

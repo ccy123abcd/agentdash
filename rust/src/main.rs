@@ -14,12 +14,16 @@ mod discovery;
 mod events;
 mod hardware;
 mod hermes_hook;
+mod hermes_l0;
+mod hwdata;
 mod http;
 mod json;
 mod license;
 mod media;
+mod metrics;
 mod netinfo;
 mod pair_auth;
+mod quota;
 mod switch;
 mod sysinfo;
 mod tether;
@@ -76,6 +80,17 @@ fn main() {
 
     // 音视频桥（默认关闭；显式 AGENTDASH_RUST_BRIDGE=1 才起，绝不碰 Python 8868/8869）
     bridge_service::maybe_start();
+
+    // r0.17：/api/stats、/api/usage、/api/quota 的后台采集（对齐 Python 的
+    // hwdata / phone_loop / hermes_l0 / quota_core watcher）。
+    // 闸门隔离：AGENTDASH_RUST_NO_WATCHDOG=1 时不起（避免老闸门写生产 logs/usage.*）。
+    let no_watchdog = std::env::var("AGENTDASH_RUST_NO_WATCHDOG").map(|v| v == "1").unwrap_or(false);
+    if !no_watchdog {
+        hwdata::start_watcher();
+        metrics::start_watchers();
+        hermes_l0::start();
+        quota::start_watcher();
+    }
 
     // UDP 发现线程
     let udp = std::thread::Builder::new()

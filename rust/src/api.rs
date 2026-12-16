@@ -298,8 +298,8 @@ pub fn dispatch(req: &Request) -> Response {
             }
         }
         "/api/license/status" => Response::json(200, &crate::license::status_json()),
-        "/api/quota" => not_implemented("quota"),
-        "/api/usage" => Response::json(200, "{\"events\":[]}"),
+        "/api/quota" => Response::json(200, &crate::quota::collect_json()),
+        "/api/usage" => Response::json(200, &crate::hermes_l0::usage_snapshot()),
         // r0.14：WorkBuddy 语音提示钩子真实状态（对齐 Python workbuddy_hook.status()）。
         "/api/workbuddy/hook" => Response::json(200, &crate::workbuddy_hook::status_json()),
         "/api/hermes/hook" => Response::json(200, &crate::hermes_hook::status_json()),
@@ -360,43 +360,57 @@ fn serve_file(path: &Path, ct: &str) -> Response {
 
 fn api_stats() -> Response {
     // r0.02：CPU / 内存 / 系统信息 / 进程列表真实采集；
-    // r0.03：health.cam / health.mic 接入桥状态（默认关桥时为离线）。
-    // GPU 温度 / 网络流量 / 音频仍占位（后续阶段搬），诚实标注。
+    // r0.03：health.cam / health.mic 接入桥状态；
+    // r0.17：补齐 GPU / 磁盘 / 网卡吞吐 / 手机电量 / 内存 TOP / 应用启动器 / hw 硬件详情，
+    // 与 Python loop_collect + hwdata 对齐（读不到的字段如实给 null / 空数组）。
     let (cpu_pct, cores) = crate::sysinfo::cpu_snapshot();
     let (mem_used, mem_total, mem_pct) = crate::sysinfo::memory();
+    let snap = crate::hardware::snapshot_procs();
     let sysinfo = crate::hardware::sysinfo_json();
-    let procs = crate::hardware::procs_json(8);
+    let proc_top5 = crate::hardware::proc_top5_json(&snap, 5);
+    let top = crate::hardware::top_json(&snap, 5);
+    let procs = crate::hardware::procs_json(&snap);
+    let apps = crate::hardware::apps_json(&snap);
+    let disk = crate::hardware::disks_json();
+    let gpu = crate::metrics::gpu_json();
+    let net_flows = crate::metrics::net_json();
+    let phone = crate::metrics::phone_json();
+    let uptime = crate::metrics::uptime_string();
+    let hw = crate::hwdata::collect_json();
     let license = crate::license::public_status_json();
     let net = crate::netinfo::info();
     let audio = crate::media::collect();
-    let (cam_on, cam_client, cam_fps) = crate::bridge_service::cam_state().health();
-    let (mic_on, mic_device, mic_level, mic_sink, mic_sink_ok) =
-        crate::bridge_service::mic_state().health();
+    let (_cpu_freq_max, cpu_freq_cur) = crate::hardware::cpu_freq_mhz();
+    // r0.17：health.mic 直接用完整状态（含 link），修复 3 秒 tick 覆盖 railMic 后
+    // 丢失 link 导致链路图标在 USB / WiFi 之间跳动的问题。
+    let cam_health = crate::bridge_service::cam_status_json();
+    let mic_health = crate::bridge_service::mic_status_json();
 
     let cores_json: Vec<String> = cores.iter().map(|c| c.to_string()).collect();
+    let pct_r1 = round1(cpu_pct);
     let body = format!(
         concat!(
-            "{{\"apps\":[],\"audio\":{},",
-            "\"cpu\":{{\"pct\":{},\"cores\":[{}],\"freq\":0,\"src\":\"rust\"}},",
-            "\"disk\":[],\"gpu\":{{\"temp\":null,\"util\":null,\"mem_used\":null,\"mem_total\":null}},",
-            "\"health\":{{\"cam\":{{\"on\":{},\"link\":{},\"fps\":{},\"client\":{},\"error\":\"\"}},",
-            "\"mic\":{{\"on\":{},\"device\":{},\"level\":{},\"sink\":{},\"sink_ok\":{}}},\"net\":{{\"usb\":{},\"wifi\":{}}}}},",
-            "\"hw\":{{\"notes\":[\"r0.03: GPU温/网络流量/音频待搬，health 已接桥状态\"]}},\"license\":{},",
-            "\"mem\":{{\"used\":{},\"total\":{},\"pct\":{}}},\"net\":[],\"phone\":{{}},",
+            "{{\"apps\":{},\"audio\":{},",
+            "\"cpu\":{{\"pct\":{},\"pct_raw\":{},\"cores\":[{}],\"freq\":{},\"src\":\"rust\"}},",
+            "\"disk\":{},\"gpu\":{},",
+            "\"health\":{{\"cam\":{},\"mic\":{},\"net\":{{\"usb\":{},\"wifi\":{}}}}},",
+            "\"hw\":{},\"license\":{},",
+            "\"mem\":{{\"used\":{},\"total\":{},\"pct\":{}}},\"net\":{},\"phone\":{},",
             "\"proc_top5\":{},\"procs\":{},\"sys\":{},",
-            "\"top\":[],\"ts\":{},\"uptime\":0,\"engine\":\"rust\"}}"
+            "\"top\":{},\"ts\":{},\"uptime\":{},\"engine\":\"rust\"}}"
         ),
+        apps,
         audio.json(),
-        round1(cpu_pct), cores_json.join(","),
-        cam_on, crate::json::escape(crate::netinfo::link_of(&cam_client)),
-        cam_fps, crate::json::escape(&cam_client),
-        mic_on, crate::json::escape(&mic_device), mic_level,
-        crate::json::escape(&mic_sink), mic_sink_ok,
+        pct_r1, pct_r1, cores_json.join(","), cpu_freq_cur,
+        disk, gpu,
+        cam_health, mic_health,
         crate::json::escape(&net.usb), crate::json::escape(&net.wifi),
-        license,
-        mem_used, mem_total, mem_pct,
-        procs, procs, sysinfo,
-        now_secs()
+        hw, license,
+        mem_used, mem_total, round1(mem_pct),
+        net_flows, phone,
+        proc_top5, procs, sysinfo,
+        top,
+        now_secs(), crate::json::escape(&uptime)
     );
     Response::json(200, &body)
 }

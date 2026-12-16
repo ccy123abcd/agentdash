@@ -164,13 +164,13 @@ pub trait Env {
     fn windows_usb_ip(&self) -> String;
 }
 
-struct RunOut {
-    ok: bool,
-    text: String,
+pub(crate) struct RunOut {
+    pub ok: bool,
+    pub text: String,
 }
 
 /// 跑一个短命令：带超时、无窗口、stdout 单独线程读（避免管道满死锁）。
-fn run_program(program: &Path, args: &[&str], timeout_secs: u64) -> Option<RunOut> {
+pub(crate) fn run_program(program: &Path, args: &[&str], timeout_secs: u64) -> Option<RunOut> {
     let ext = program
         .extension()
         .and_then(|e| e.to_str())
@@ -242,7 +242,7 @@ pub fn adb_path() -> Option<PathBuf> {
     cands.into_iter().find(|p| p.is_file())
 }
 
-fn ping_bin() -> String {
+pub(crate) fn ping_bin() -> String {
     env::var("AGENTDASH_RUST_PING").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "ping".into())
 }
 
