@@ -20,7 +20,7 @@
     不启动任何服务/线程；`netinfo.rs` 新增 `refresh()`。
   · `watchdog.rs` 每轮巡检调用 `tether::ensure(false)`（与 Python watchdog 每轮 `ensure_usb_tether()` 对齐）。
 - 打包 `rust/tools/package_rust.py` 起带 `platform-tools/{adb.exe,AdbWinApi.dll,AdbWinUsbApi.dll,NOTICE.txt}`
-  （独立包不再依赖 Python 仓库）；zip 33 条目/751,805 B → **37 条目/5,072,634 B**（adb 8.27 MB 压后约 4.3 MB）。
+  （独立包不再依赖 Python 仓库）；zip 33 条目/751,805 B → **37 条目/约 5.08 MB**（实测字节数见 dist 下 zip；adb 8.27 MB 压后约 4.3 MB）。
 - 设置页「手机网络共享 · 自动」提示中英同步更新（`dashboard/i18n.py` + `rust/assets/ui_zh.json`/`ui_en.json`）：
   已 root 手机默认每次都自动开、未 root 沿用旧规则；`check_parity()` 四项全空。只改提示文案，
   Python 版本线保持 1.67 不动。
