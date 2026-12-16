@@ -226,6 +226,17 @@
   `package_rust.py` 用 `write_bat()` 写 `.bat`，不许再用 `write_text()`。
 - 闸门 `tools/test_rust_v021.py` 静态 + 干跑双验证，不碰真实进程。
 
+### r0.22（2026-12-16）：麦克风冷启动自动连接（对齐 wake.py）
+- 用户长期反馈：打开 AgentDash 后麦克风左下角灰，必须手机端关开一次才连。
+- 共享前端两处修：`loadConfig()` 之后按 `mic_auto` 主动 `micStart()`；
+  `micTick()` 对 standby 且服务端无流的情形独立限频催重连（不再被「待机算 on」吞掉）。
+- Rust 新增 `src/wake.rs`：意图记录（每 5s）+ 开机按意图 adb 唤醒（3s 后一次）。
+  红线：摄像头默认关、只在意图 true 时唤；麦克风要 mic_auto；未授权两边不唤；
+  host 只从本机网卡探测，绝不写开发机 IP。
+- `zoomcam.py` 的锁端口可用 `AGENTDASH_ZC_LOCK_PORT` 覆盖（默认 38999），
+  让闸门在生产 ZoomCam 运行时也能起隔离实例；Python 版默认行为零变化。
+- 闸门 `tools/test_rust_v022.py` 10/10，单测 109/109。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

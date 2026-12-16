@@ -1942,7 +1942,7 @@ setInterval(camFrameTick, 400);
 
 // ---- 手机麦克风：推给电脑，落到虚拟声卡（VB-Cable 的 CABLE Input）----
 function micApi(){ return (window.AgentDash && window.AgentDash.micState) ? window.AgentDash : null; }
-let micOn = false, micWanted = false, micMiss = 0;
+let micOn = false, micWanted = false, micMiss = 0, micStandbyMiss = 0;
 
 function micPaint(on, msg){
   micOn = on;
@@ -1989,10 +1989,17 @@ function micTick(){
         return;
       }
       if (!s.on) {
+        // r0.22：手机服务在待机时 UI 算「已启用」，原来的 micMiss 重连只在
+        // !on 分支跑，永远轮不到；这里单独限频催它重连，不用手动关开。
+        if (st.standby && micWanted && ++micStandbyMiss >= 8) {
+          micStandbyMiss = 0;
+          try { api.micStart(camHosts || location.hostname); } catch(e){}
+        }
         $('micStat').textContent = st.standby ? T('mic_standby') : T('cam_no_pc');
         $('micLv').style.width = '0%';
         return;
       }
+      micStandbyMiss = 0;
       const tag = s.link === 'usb' ? 'USB · ' : (s.link === 'wifi' ? 'WiFi · ' : '');
       // level 是 RMS×4 的线性值，直接乘 100 平时说话也只有个位数，
       // 这里压一条曲线（≈每 10dB 一段），小声也能看出在动
@@ -2478,7 +2485,7 @@ function setMicAuto(on){
     if (window.AgentDash && AgentDash.setMicAutoStart)
       AgentDash.setMicAutoStart(CFG.mic_auto);
   } catch(_) {}
-  micWanted = false; micMiss = 0;
+  micWanted = false; micMiss = 0; micStandbyMiss = 0;
   if (!CFG.mic_auto) {
     micPaint(false, T('mic_closed_settings'));
     return;
@@ -3289,6 +3296,14 @@ async function loadConfig(){
     applyBlocks();
     renderSettings();
     syncMicAutoNative();     // 把「是否自启麦克风」同步给 APK 原生层
+    // r0.22：页面（重新）加载时主动重试一次麦克风。原生 autoStartMic 只在 App
+    // 进程起来后 1.2s 跑一次；电脑晚开机 / WebView 重载时它早跑完了，页面以前
+    // 只同步偏好不 micStart，手机服务会一直待机：页面看着连着、左下角麦克风
+    // 却是灰的，必须手动关开一次。已连着的服务重复 start 只会刷新地址/token。
+    if (prefOn('mic_auto')) {
+      const api = micApi();
+      if (api) { try { api.micStart(camHosts || location.hostname); } catch(e){} }
+    }
     applyKeepScreen();       // v1.46：配置回来后按开关决定是否保持常亮
     // v1.38：首屏偶发量不到 board 宽度（showPage 在布局完成前调用，applyBoard 直接早退），
     // 结果 --k / --cols 一直没写进去，字号回落到 CSS 默认 9.5px。布局稳后再补算一次。

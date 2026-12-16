@@ -75,7 +75,8 @@ BASE = os.environ.get("AGENTDASH_BASE") or "http://127.0.0.1:8865"
 LAPTOP_DEV = "HD Webcam"
 LOG = os.path.join(ROOT, "zoomcam.log")
 PIDFILE = os.path.join(ROOT, "zoomcam.pid")
-LOCK_PORT = 38999
+# r0.22：闸门可在临时端口起隔离实例；默认仍是 38999，生产行为一字不变。
+LOCK_PORT = int(os.environ.get("AGENTDASH_ZC_LOCK_PORT") or 38999)
 
 STARTUP_GRACE = 6.0     # 新源初始化宽限期
 DEAD_AFTER = 5.0        # 已出过帧的源，连续这么久没帧才判定死亡

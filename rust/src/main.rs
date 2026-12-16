@@ -38,6 +38,7 @@ mod tether;
 mod tray;
 mod updater;
 mod voucher;
+mod wake;
 mod watchdog;
 mod winutil;
 mod workbuddy_hook;
@@ -104,6 +105,9 @@ fn main() {
         quota::start_watcher();
         diagnostics::start_watcher();
         voucher::start_watcher();
+        // r0.22：对齐 Python wake.py——每 5s 记录真实推流意图，开机按意图 adb 唤醒
+        // 待机中的手机麦克风/摄像头（隐私：摄像头只在意图=true时唤，麦克风还要 mic_auto）。
+        wake::start();
         // r0.20：拉起 Python zoomcam.py（虚拟摄像头喂帧），仅本机设置了
         // AGENTDASH_PYTHON + AGENTDASH_ZOOMCAM 才生效；闸门隔离时内部跳过。
         zoomcam::ensure_zoomcam();

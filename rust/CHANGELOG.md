@@ -1,5 +1,28 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.22 · 2026-12-16 · 修麦克风冷启动默认不自动连上
+- 用户反馈（长期存在的 bug）：打开 AgentDash 后手机端还得切到麦克风页、关掉再打开才连上；
+  多媒体页看着「已连接」，左下角麦克风图标却是灰的。
+- **根因两条**：①共享前端 `loadConfig()` 只调 `syncMicAutoNative()`，从不重新
+  `micStart()`；原生 `autoStartMic()` 只在 App 进程起来 1.2s 后跑一次，电脑晚开机 /
+  WebView 重载时会错过。②`micTick()` 把待机 `st.standby` 算作 on，而 10 拍重连只在
+  `!on` 分支，于是待机永远不自愈，只能手动关开一次。
+  ③Rust 版还漏了 Python `wake.py` 的「意图记录 + 开机 adb 唤醒」，手机先开、电脑后开时
+  同样卡待机。
+- **修法**：页面配置加载后按 `mic_auto` 主动 `micStart()`（已连着只是刷新地址/token）；
+  `micTick()` 新增独立 `micStandbyMiss` 计数器，standby 且服务端没收到流时限频催重连。
+  Rust 新增 `src/wake.rs`：每 5s 把桥真实 cam/mic 推流状态写进 `logs/device_intent.json`，
+  服务启动 3s 后按昨晚意图用 adb 带 host 拉起手机服务；隐私沿用 Python 红线——
+  摄像头只在意图 true 时唤、麦克风还要 mic_auto、未授权两边都不唤，host 只从本机网卡
+  探测，代码不写任何固定 IP。`zoomcam.py` 另加 `AGENTDASH_ZC_LOCK_PORT` 供闸门隔离
+  实例（默认仍 38999，生产行为不变）。
+- **闸门**：新增 `tools/test_rust_v022.py` 10/10；串行单测 **109/109**；
+  v001~v022 全量回归通过（v020 闸门此前因生产 ZoomCam 占用 38999 误报，改用独立锁端口后 15/15）。
+  i18n parity 四项空，隐私扫描零命中。
+- **交付**：zip **38 条目 / 5,352,954 B**，exe **1,984,000 B**。APK 与 Python 根 VERSION
+  仍 1.67；本轮不碰 APK 版本线。
+- **回滚**：`git reset --hard rv0.21`；本机 r0.21 服务在用户双击新版前保持运行。
+
 ## r0.21 · 2026-12-16 · 修 r0.20 启动器闪退（bat 解析）
 - 用户双击 r0.20 launcher 后窗口一闪就退。回读证据：`/api/ping` 仍 r0.19、
   18865/8868/8869 的占用 PID 与双击前完全一致，前端也没有 r0.20 的 `camFrontTimer`；

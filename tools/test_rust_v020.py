@@ -217,10 +217,15 @@ def runtime_checks():
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
 
+    # r0.22：生产 ZoomCam 可能正占着 38999，闸门用独立锁端口起隔离实例。
+    lock_port = free_port()
+    if lock_port == port:
+        lock_port += 1
     env = os.environ.copy()
     env.update({
         "AGENTDASH_BASE": "http://127.0.0.1:%d" % port,
         "AGENTDASH_APPS_JSON": apps,
+        "AGENTDASH_ZC_LOCK_PORT": str(lock_port),
         "AGENTDASH_ZC_MARK": mark,
         "PYTHONPATH": stubdir + os.pathsep + env.get("PYTHONPATH", ""),
     })
