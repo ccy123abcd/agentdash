@@ -1821,6 +1821,7 @@ let camOn = false;
 let camWanted = false, camMiss = 0, camRetry = 0;
 // 状态栏共享的状态（要在 camLoadHosts 之前声明，避免 TDZ）
 let railCam = null, railMic = null, railUsb = '', railWifi = '';
+let camFrontTimer = null;   // r0.20：点「开」时回正前置的延时翻转句柄
 // 候选主机顺序由电脑端决定：USB 网络共享排第一，WiFi 只当兜底
 // 电脑在返回这个页面时已经把表填进来了（server.py 会做占位符替换），
 // 所以正常情况下不用再发请求；万一没填上，再退回去问 /api/net。
@@ -1855,6 +1856,7 @@ function camPaint(on, msg){
 $('camToggle').addEventListener('click', () => {
   const api = camApi();
   if (!api) { $('camStat').textContent = T('need_apk'); return; }
+  if (camFrontTimer) { clearTimeout(camFrontTimer); camFrontTimer = null; }
   if (camOn) {
     camWanted = false; camMiss = 0; camRetry = 0;
     api.camStop(); camPaint(false, T('cam_closed'));
@@ -1862,7 +1864,19 @@ $('camToggle').addEventListener('click', () => {
   else {
     camWanted = true; camMiss = 0; camRetry = 0;
     $('camStat').textContent = T('launching');
-    const go = h => api.camStart(h || location.hostname);
+    // r0.20：APK 的 which 只是内存态，上次翻到后置会一直留着。这里在
+    // 「从关到开」时读一次状态，必要时翻回前置；运行中点翻转完全不受影响。
+    let needFront = false;
+    try { needFront = JSON.parse(api.camState()).cam === 0; } catch (e) {}
+    const go = h => {
+      api.camStart(h || location.hostname);
+      if (needFront) {
+        camFrontTimer = setTimeout(() => {
+          camFrontTimer = null;
+          if (camWanted) api.camFlip();
+        }, 350);   // 等 ACTION_START 把服务/相机句柄建好再翻
+      }
+    };
     if (camHosts) go(camHosts);
     else camLoadHosts().then(h => go(h));
   }

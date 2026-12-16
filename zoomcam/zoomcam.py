@@ -17,6 +17,13 @@ ZoomCam —— 手机摄像头优先 / 笔记本摄像头兜底，喂给 OBS 虚
 
 依赖：pyvirtualcam, numpy, PIL, ffmpeg
 运行：pythonw zoomcam.py（后台无窗口），日志写 zoomcam.log
+
+r0.20 接通 Rust 版：新增两个可选环境变量，默认值与 Python 版完全一致——
+  · AGENTDASH_BASE       AgentDash 服务地址，默认 http://127.0.0.1:8865（Python 服务端口）
+                         Rust 版启动时设为 http://127.0.0.1:18865，让小工去 Rust 端拿手机帧。
+  · AGENTDASH_APPS_JSON  token 来源 apps.json，默认 <项目>/dashboard/apps.json
+                         Rust 版设为 Rust 安装目录的 dashboard/apps.json（token 不同）。
+  不设这两个变量时行为一字不变，Python v1.67 产品版零影响。
 """
 import os
 import io
@@ -63,7 +70,8 @@ def find_ffmpeg():
 
 
 FFMPEG = find_ffmpeg()
-BASE = "http://127.0.0.1:8865"
+# r0.20：默认仍是 Python 的 8865；Rust 版拉起时通过环境变量指到 18865。
+BASE = os.environ.get("AGENTDASH_BASE") or "http://127.0.0.1:8865"
 LAPTOP_DEV = "HD Webcam"
 LOG = os.path.join(ROOT, "zoomcam.log")
 PIDFILE = os.path.join(ROOT, "zoomcam.pid")
@@ -72,6 +80,8 @@ LOCK_PORT = 38999
 STARTUP_GRACE = 6.0     # 新源初始化宽限期
 DEAD_AFTER = 5.0        # 已出过帧的源，连续这么久没帧才判定死亡
 
+# r0.20：token 来源可被环境变量覆盖（Rust 版用自己的 apps.json），默认与原来一致。
+APPS = os.environ.get("AGENTDASH_APPS_JSON") or APPS
 try:
     with open(APPS, "r", encoding="utf-8") as _f:
         TOKEN = json.load(_f).get("token", "")

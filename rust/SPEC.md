@@ -208,6 +208,16 @@
 - 新增 `tools/test_rust_v019.py`（5/5，本机无 OBS 时 SKIP）；v018 35/35、串行单测 102/102、
   v001~v017 全过、隐私零命中。Python 1.67/APK 未动。启动器 taskkill 竞态另案待用户点头。
 
+### r0.20（2026-12-16）：虚拟摄像头复用 Python + 升级清理 + 默认前置
+- 用户拍板：DirectShow 喂帧不重写 Rust，继续用 Python `zoomcam.py`；Rust 只负责
+  「叫它上班」并把端口 / apps.json 指到 Rust 这边，不复制一份复杂实现。
+- 接线：`main.rs` → `zoomcam.rs::ensure_zoomcam()` → 环境变量
+  `AGENTDASH_PYTHON` / `AGENTDASH_ZOOMCAM` → detached 拉起 Python 脚本；
+  `AGENTDASH_BASE` / `AGENTDASH_APPS_JSON` 由 Rust 传给脚本，38999 单实例锁双保险。
+- 包边界：独立包仍不带 Python runtime / `.py`；没设环境变量就静默跳过，主功能零影响。
+- 默认前置走共享前端 `camState().cam` + `camFlip()`，不碰 APK 版本线；
+  升级清理走 `cleanup_old.bat`（先 watchdog、后 server、再确认端口）。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

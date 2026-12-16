@@ -1,5 +1,32 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.20 · 2026-12-16 · 虚拟摄像头接 Python zoomcam + 升级清理 + 默认前置
+- 用户 2026-12-16 拍板三件事一起做：①虚拟摄像头这类复杂 DirectShow 喂帧继续复用 Python 版，
+  Rust 不重写；②修升级时 taskkill 竞态导致的 10048；③打开摄像头默认前置，点翻转才用后置。
+- **虚拟摄像头**：`zoomcam/zoomcam.py` 新增两个可选环境变量
+  `AGENTDASH_BASE` / `AGENTDASH_APPS_JSON`，默认值仍是 Python 的 8865 与仓库 apps.json，
+  Python v1.67 行为一字不变。Rust 新增 `src/zoomcam.rs`：仅在
+  `AGENTDASH_PYTHON` + `AGENTDASH_ZOOMCAM` 都给出且 38999 空闲时 detached 拉起
+  zoomcam.py，并把 base 指到 Rust 端口、token 指到 Rust apps.json；闸门隔离
+  `AGENTDASH_RUST_NO_WATCHDOG=1` 时不拉，绝不污染生产实例。
+  OBS Virtual Camera 的 DirectShow filter 已在本机注册，`pyvirtualcam.Camera()` 实测
+  能打开，本轮不需要再 UAC regsvr32。
+- **升级清理**：新增 `rust/tools/cleanup_old.bat` 并进打包白名单。启动器先按命令行杀
+  `--watchdog-loop`，再杀 server，循环确认 18865/8866/8868/8869/18868/18869 释放后才启动新版，
+  专治 v0.18 双击时旧 watchdog 每 10s 抢回端口的 10048。
+- **默认前置**：共享前端 `dashboard/index.html` 在「从关到开」时读现有 APK 的
+  `camState().cam`；若为 0（上次翻到了后置）则启动后 350ms 调 `camFlip()` 回前置。
+  运行中点「翻转」照旧切后置，完全不受影响。APK 源码与 v1.67 版本号未动，不需重装/重签。
+- **闸门**：新增 `tools/test_rust_v020.py` 15/15（静态接线 + stub 虚拟摄像头证明两个环境变量
+  真被用上 + i18n parity 四项空）；串行单测 105/105；v001~v019 全过；v018 假更新清单
+  改成按 `rust/VERSION` 动态生成下一版，复跑 35/35。隐私扫描零命中，包内无 `.py` /
+  Python runtime / 生产 token。
+- **交付**：独立包 38 条目 / 约 5.35 MB（exe 1,973,248 B）。独立包不自带 Python runtime /
+  zoomcam.py；本机测试 launcher 用两个环境变量指到 Python 模块才启用虚拟摄像头。
+- **诚实边界**：真机默认前置/翻转、Zoom 里看到手机画面、升级不再 10048，仍需用户双击
+  r0.20 launcher 后确认；更新 worker 的真实联网升级仍未实测。
+- **回滚**：`git reset --hard rv0.19`；本机用 r0.19 launcher 或包内 `switch_to_python.bat`。
+
 ## r0.19 · 2026-12-16 · 修 exe 启动的工作目录（OBS"打开了又报错"）
 - 用户 2026-12-16 真机反馈：**YouTube 卡片能打开，OBS 打开了后面又报错**。要求「整个功能要适配好」。
   本机抓 OBS 的 Error 窗口，逐字读到根因：**`Failed to find locale/en-US.ini`**。

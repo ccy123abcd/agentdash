@@ -275,6 +275,16 @@
   包内无 Python 运行时、生产 token、明文激活码、开发机 IP。
 - 新增 `tools/test_rust_v019.py`（5/5）；此改动只修启动正确性，不产生资源节约。
 
+## 三之十九、Rust r0.20 说明（2026-12-16，虚拟摄像头接线 + 启动清理）
+- `zoomcam.rs` 只在启动期做一次条件 spawn；未设 `AGENTDASH_PYTHON` /
+  `AGENTDASH_ZOOMCAM` 时不产生新进程/线程。真正的 DirectShow 喂帧仍由 Python
+  `zoomcam.py` 承担，资源口径沿用 Python 版，不冒充 Rust 的节约。
+- `cleanup_old.bat` 只在双击启动器时跑，服务稳态无额外开销。
+- 前端多一次 `JSON.parse` + 条件 `setTimeout`，可忽略。
+- 体积：exe **1,973,248 B**；独立 zip **38 条目 / 约 5.35 MB**（比 r0.19 多
+  `cleanup_old.bat` 与 r0.20 文档），隐私扫描零命中，包内无 `.py` / Python runtime /
+  生产 token。
+
 ## 四、结论（诚实口径）
 
 **真正由实现差异带来的节约（可信）**：

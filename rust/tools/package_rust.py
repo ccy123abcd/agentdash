@@ -84,7 +84,8 @@ def build_stage(stage, version):
     for name in ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "NOTICE.txt"):
         copy_one(root, "platform-tools/" + name, "platform-tools/" + name)
 
-    for name in ("fix_port_reserve_rust.bat", "switch_to_rust.bat", "switch_to_python.bat"):
+    for name in ("fix_port_reserve_rust.bat", "switch_to_rust.bat", "switch_to_python.bat",
+                 "cleanup_old.bat"):
         copy_one(root, "rust/tools/" + name, "rust/tools/" + name)
 
     launch = """@echo off
@@ -100,6 +101,10 @@ echo   Python production 8865 is NOT touched.
 echo ============================================
 echo.
 set AGENTDASH_RUST_TRAY=1
+echo Cleaning up any old AgentDash Rust process (ports 18865/8866/8868/8869)...
+if exist "%~dp0rust\\tools\\cleanup_old.bat" call "%~dp0rust\\tools\\cleanup_old.bat"
+rem Optional virtual camera: point these two vars at a Python runtime + zoomcam.py
+rem to reuse the existing Python virtual-camera feeder (package carries neither).
 echo First run generates a fresh token in dashboard\\apps.json.
 echo Pair from phone: tray -^> allow pairing (2 min) -^> confirm on PC.
 echo Close this window to stop the Rust validation server.

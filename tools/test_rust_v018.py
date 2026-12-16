@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -25,6 +26,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUST = os.path.join(ROOT, "rust")
 EXE = os.path.join(RUST, "target", "release", "agentdash-rust.exe")
 TOKEN = "gate-token-not-real"
+
+def next_rust_version():
+    """假更新清单必须永远比当前 rust/VERSION 高一位，闸门才不会随发版失效。"""
+    with open(os.path.join(RUST, "VERSION"), encoding="utf-8") as f:
+        m = re.match(r"r(\d+)\.(\d+)", f.read().strip())
+    if not m:
+        raise SystemExit("bad rust/VERSION")
+    return "r%s.%02d" % (m.group(1), int(m.group(2)) + 1)
+
+FAKE_VERSION = next_rust_version()
 OK = 0
 FAIL = 0
 
@@ -90,9 +101,9 @@ class FakeWorker(BaseHTTPRequestHandler):
             return self._json(200, {"updated_at": int(time.time()), "revoked": []})
         if path == "/latest.json":
             manifest = {
-                "version": "r0.19", "download_url": self.server.claim_url + "/pkg.zip",
+                "version": FAKE_VERSION, "download_url": self.server.claim_url + "/pkg.zip",
                 "sha256": self.server.sha, "size": self.server.zip_size,
-                "filename": "AgentDash-Rust-r0.19.zip", "note": "闸门假清单",
+                "filename": "AgentDash-Rust-%s.zip" % FAKE_VERSION, "note": "闸门假清单",
             }
             return self._json(200, manifest)
         return self._json(404, {"error": "not found"})
@@ -322,7 +333,7 @@ def main():
 
             code, j = get_json(base, "/api/update/check", token=False)
             check("更新检查识别 Rust 版本线", code == 200 and j.get("has_update") is True
-                  and j.get("latest") == "r0.19", j)
+                  and j.get("latest") == FAKE_VERSION, j)
             code, j = get_json(base, "/api/update/status")
             check("更新状态初始 available", j.get("status") == "available", j)
             code, j = get_json(base, "/api/update/install", method="POST", body={})

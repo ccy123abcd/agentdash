@@ -41,6 +41,7 @@ mod voucher;
 mod watchdog;
 mod winutil;
 mod workbuddy_hook;
+mod zoomcam;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -103,6 +104,9 @@ fn main() {
         quota::start_watcher();
         diagnostics::start_watcher();
         voucher::start_watcher();
+        // r0.20：拉起 Python zoomcam.py（虚拟摄像头喂帧），仅本机设置了
+        // AGENTDASH_PYTHON + AGENTDASH_ZOOMCAM 才生效；闸门隔离时内部跳过。
+        zoomcam::ensure_zoomcam();
     }
 
     // UDP 发现线程
