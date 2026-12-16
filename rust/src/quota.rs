@@ -223,6 +223,12 @@ pub fn start_watcher() {
     let _ = std::thread::Builder::new().name("quota".into()).spawn(refresh_loop);
 }
 
+/// r0.18：改完 api_keys 后后台立刻重查一次（对齐 Python _refresh_quota_async），不阻塞保存响应。
+pub fn refresh_async() {
+    let _ = std::thread::Builder::new().name("quota-refresh".into())
+        .spawn(|| { refresh(); });
+}
+
 /// 给 /api/quota 用的缓存快照。
 pub fn collect_json() -> String {
     if let Ok(g) = CACHE.lock() {

@@ -1798,16 +1798,14 @@ async function volPush(v){
   volBusy = false;
 }
 
-let isPlaying = false;
-
+// r0.18：播放键是「点下去就播放」的三角按钮。媒体键 0xB3 本身是播放/暂停切换，
+// 前端无法可靠读到外部播放器真实状态，不再拿本地 isPlaying 假状态去切换成暂停图标
+// （用户暂停后按钮还显示两条竖线，符号反了）。保持三角 +「播放」，每次点击发播放键。
 document.querySelectorAll('.mbtn').forEach(el => {
   if (el.dataset.act === 'play') {
     el.addEventListener('click', () => {
-      isPlaying = !isPlaying;
-      $('playIco').innerHTML = isPlaying
-        ? '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>'
-        : '<path d="M8 5v14l11-7z"/>';
-      $('playTxt').textContent = isPlaying ? T('media_pause') : T('media_play');
+      $('playIco').innerHTML = '<path d="M8 5v14l11-7z"/>';
+      $('playTxt').textContent = T('media_play');
       media('play');
     });
   } else {

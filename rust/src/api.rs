@@ -199,6 +199,75 @@ fn dispatch_post(req: &Request) -> Response {
             .unwrap_or(0.0) as i32;
         return Response::json(200, &crate::media::media_json(&action, value));
     }
+    // r0.18：应用启动器（只按 apps.json 白名单，id 来自前端按钮）。
+    if p == "/api/launch" {
+        if !authed(req) { return forbidden(); }
+        let id = crate::json::parse(&req.body)
+            .and_then(|v| v.get("id").and_then(|a| a.as_str()).map(|s| s.to_string()))
+            .unwrap_or_default();
+        let (code, body) = crate::launcher::launch_by_id(&id);
+        return Response::json(code, &body);
+    }
+    // r0.18：审批代理（同源绕 CORS），动态 /api/approval/<id>/decision 对齐 Python。
+    let approval_decision = p.starts_with("/api/approval/") && p.ends_with("/decision");
+    if p == "/api/approval/decide" || p == "/api/approval/test" || approval_decision {
+        if !authed(req) { return forbidden(); }
+        let body = crate::json::parse(&req.body).unwrap_or(crate::json::JVal::Obj(Vec::new()));
+        let (ok, out) = if p == "/api/approval/test" {
+            crate::approval::create_test_json(&body)
+        } else {
+            let id = if p == "/api/approval/decide" {
+                body.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string()
+            } else {
+                p.trim_start_matches("/api/approval/").trim_end_matches("/decision").to_string()
+            };
+            let decision = body.get("decision").and_then(|v| v.as_str()).unwrap_or("");
+            crate::approval::decide_json(&id, decision)
+        };
+        return Response::json(if ok { 200 } else { 400 }, &out);
+    }
+    // r0.18：匿名诊断，用户主动点才写本地日志/按需外发。
+    if p == "/api/diag/send" {
+        if !authed(req) { return forbidden(); }
+        let reason = crate::json::parse(&req.body)
+            .and_then(|v| v.get("reason").and_then(|a| a.as_str()).map(|s| s.to_string()))
+            .unwrap_or_else(|| "manual".into());
+        return Response::json(200, &crate::diagnostics::send(&reason));
+    }
+    // r0.18：HERMES / Claude 自检，派生真实事件后写入同一事件流。
+    if p == "/api/hermes/selftest" || p == "/api/claude/selftest" {
+        if !authed(req) { return forbidden(); }
+        let (source, ev, origin) = if p == "/api/hermes/selftest" {
+            ("HERMES", crate::hermes_l0::selftest_event(), "HERMES state.db")
+        } else {
+            ("CLAUDE", crate::claude_l0::selftest_event(), "CLAUDE sessions")
+        };
+        let Some(ev) = ev else {
+            return Response::json(404, "{\"ok\":false,\"error\":\"no session\"}");
+        };
+        let res = match crate::events::append(&ev) {
+            Ok(e) => format!("{{\"ok\":true,\"source\":\"{}\",\"from\":\"{}\",\"event\":{}}}",
+                source, origin, e),
+            Err(e) => return Response::json(500, &format!("{{\"ok\":false,\"error\":{}}}",
+                crate::json::escape(&e))),
+        };
+        return Response::json(200, &res);
+    }
+    // r0.18：更新只在用户确认后下载/安装；安装 worker 独立于当前进程。
+    if p == "/api/update/download" || p == "/api/update/install" {
+        if !authed(req) { return forbidden(); }
+        let (ok, out) = if p == "/api/update/download" {
+            crate::updater::start_download()
+        } else {
+            crate::updater::install_json()
+        };
+        return Response::json(if ok { 200 } else { 400 }, &out);
+    }
+    // r0.18：兑换码后台同步（只上报 hash / 拉吊销，不影响离线激活）。
+    if p == "/api/voucher/sync" {
+        if !authed(req) { return forbidden(); }
+        return Response::json(200, &crate::voucher::sync_json());
+    }
     Response::json(404, "{\"error\":\"not found\"}")
 }
 
@@ -236,6 +305,20 @@ pub fn dispatch(req: &Request) -> Response {
         let default_loc = config::locale();
         let loc = req.query_param("lang").unwrap_or(&default_loc);
         return Response::json(200, &config::ui_strings(loc));
+    }
+    // r0.18：APK 分发免 token（只从随包固定路径读，不接受路径参数）。
+    if p == "/api/apk/latest" {
+        return Response::json(200, &crate::apk::latest_json(req.header("Host").unwrap_or("")));
+    }
+    if p == "/api/apk/download" {
+        return match crate::apk::read_apk() {
+            Some(b) => Response::bytes(200, "application/vnd.android.package-archive", b),
+            None => Response::json(404, "{\"error\":\"no apk\"}"),
+        };
+    }
+    // r0.18：更新清单检查免 token；失败静默，绝不弹错误吓用户。
+    if p == "/api/update/check" {
+        return Response::json(200, &crate::updater::check_json());
     }
 
     // r0.04：配对窗口与配对请求（本机-only 的开窗/状态，局域网设备走 /api/pair）
@@ -303,13 +386,31 @@ pub fn dispatch(req: &Request) -> Response {
         // r0.14：WorkBuddy 语音提示钩子真实状态（对齐 Python workbuddy_hook.status()）。
         "/api/workbuddy/hook" => Response::json(200, &crate::workbuddy_hook::status_json()),
         "/api/hermes/hook" => Response::json(200, &crate::hermes_hook::status_json()),
-        "/api/update/check" => Response::json(200, "{\"update\":false}"),
-        "/api/update/status" => Response::json(200, "{\"state\":\"idle\"}"),
-        "/api/diag/preview" => Response::json(200, "{\"enabled\":false}"),
-        "/api/folder" => Response::json(200, "{\"folder\":\"\"}"),
+        "/api/update/status" => Response::json(200, &crate::updater::state_json()),
+        "/api/diag/preview" => Response::json(200, &crate::diagnostics::preview()),
+        "/api/folder" => {
+            let (code, body) = crate::launcher::folder_json(req.query_param("path"));
+            Response::json(code, &body)
+        }
+        "/api/approval/poll" => Response::json(200, &crate::approval::poll_json(
+            req.query_param("since").unwrap_or("0"))),
+        "/api/voucher/status" => Response::json(200, &crate::voucher::status_json()),
+        "/api/mic/sample.wav" => match crate::mic_sample::sample_wav() {
+            Ok(wav) => Response::bytes(200, "audio/wav", wav),
+            Err(e) => Response::json(404, &format!("{{\"error\":{}}}", crate::json::escape(&e))),
+        },
         // r0.13：/api/media 由 dispatch_post 处理（真实读写系统音量/媒体键），GET 不再有占位。
         "/api/config" => Response::json(200, &crate::config_store::get_summary()),
-        "/api/icon" => not_implemented("icon"),
+        "/api/icon" => {
+            let Some(p) = req.query_param("p") else {
+                return Response::json(404, "{\"error\":\"not found\"}");
+            };
+            let _ = p;
+            match crate::icon::icon_png(p) {
+                Some(png) => Response::bytes(200, "image/png", png),
+                None => Response::json(404, "{\"error\":\"no icon\"}"),
+            }
+        }
         // 写入类 API 一期一律明确拒绝
         _ if req.method == "POST" => Response::json(403,
             "{\"error\":\"write_not_supported\",\"note\":\"Rust 一期只读\"}"),

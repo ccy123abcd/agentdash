@@ -817,6 +817,19 @@ pub fn usage_snapshot() -> String {
     )
 }
 
+/// POST /api/hermes/selftest：从真实 state.db 取最近一条已结束会话，
+/// 走同一套 event_for 适配器派生；只读，不碰 key，不重放历史正文。
+pub fn selftest_event() -> Option<String> {
+    let rows = query(&db_path(), SESSION_SQL).ok()?;
+    let row = rows.iter().rev().find(|r| match r.get("ended_at") {
+        Some(SqlVal::Text(s)) => !s.trim().is_empty(),
+        Some(SqlVal::Int(n)) => *n > 0,
+        Some(SqlVal::Float(n)) => *n > 0.0,
+        _ => false,
+    })?;
+    Some(event_for(row))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

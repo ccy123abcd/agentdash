@@ -14,6 +14,7 @@ use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
 };
 
+use crate::json::JVal;
 use crate::{config, json, winutil};
 
 const SIG_DOMAIN: &[u8] = b"AgentDash-Voucher-v1\n";
@@ -257,6 +258,50 @@ pub fn status_json() -> String {
         json::escape(&fp), json::escape(&bound), json_bool(valid), activated_at,
         if valid { "\"VOUCHER\"" } else { "\"\"" }, if valid { activated_at } else { 0 },
         trial_start, left, format!("{:.1}", left as f64 / 3600.0), TRIAL_SECONDS, BUY_URL)
+}
+
+/// r0.18：兑换码同步用的只读状态文本 / 清单计数，不暴露私钥或明文码。
+pub fn state_text() -> String { read_state() }
+
+pub fn signed_hash_count() -> usize {
+    signed_hashes().map(|v| v.len()).unwrap_or(0)
+}
+
+/// r0.18：把同步结果写回 voucher 段；保留 trial/license 其它字段，吊销当前码时清 license。
+pub fn apply_voucher_sync(reported: &[String], revoked: &[String], deactivate: bool, revoked_since: u64) {
+    let raw = read_state();
+    let mut state = match json::parse(&raw) {
+        Some(JVal::Obj(o)) => JVal::Obj(o),
+        _ => JVal::Obj(Vec::new()),
+    };
+    if state.get("trial_start").is_none() { state.set("trial_start", JVal::Num(now() as f64)); }
+    let mut v = match state.get("voucher").cloned() {
+        Some(JVal::Obj(o)) => JVal::Obj(o),
+        _ => JVal::Obj(Vec::new()),
+    };
+    let mut merged_reported: Vec<String> = match v.get("reported").cloned() {
+        Some(JVal::Arr(xs)) => xs.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect(),
+        _ => Vec::new(),
+    };
+    for h in reported {
+        if !merged_reported.contains(h) { merged_reported.push(h.clone()); }
+    }
+    let mut merged_revoked: Vec<String> = match v.get("revoked").cloned() {
+        Some(JVal::Arr(xs)) => xs.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect(),
+        _ => Vec::new(),
+    };
+    for h in revoked {
+        if !merged_revoked.contains(h) { merged_revoked.push(h.clone()); }
+    }
+    v.set("reported", JVal::Arr(merged_reported.into_iter().map(JVal::Str).collect()));
+    v.set("revoked", JVal::Arr(merged_revoked.iter().cloned().map(JVal::Str).collect()));
+    if revoked_since > 0 { v.set("revoked_since", JVal::Num(revoked_since as f64)); }
+    state.set("voucher", v);
+    if deactivate { state.set("license", JVal::Obj(Vec::new())); }
+    let p = state_path();
+    if let Some(parent) = p.parent() { let _ = fs::create_dir_all(parent); }
+    let tmp = p.with_extension("rust.tmp");
+    if fs::write(&tmp, state.to_compact().as_bytes()).is_ok() { let _ = fs::rename(&tmp, &p); }
 }
 
 pub fn public_status_json() -> String {

@@ -336,6 +336,12 @@ impl MicState {
             g.sink_frames, crate::json::escape(&g.error))
     }
 
+    /// r0.18：最近 10 秒 PCM 的只读快照，供 /api/mic/sample.wav 导出。
+    pub fn recent_pcm(&self) -> (Vec<u8>, u32, u16, u16) {
+        let g = self.inner.lock().unwrap();
+        (g.last_pcm.clone(), g.rate.max(1), g.ch.max(1) as u16, if g.bits == 0 { 16 } else { g.bits })
+    }
+
     #[allow(dead_code)]
     pub fn health(&self) -> (bool, String, f64, String, bool) {
         let g = self.inner.lock().unwrap();

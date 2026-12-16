@@ -1,5 +1,39 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.18 · 2026-12-17 · 补齐设置页所有「点了没反应」的功能
+- 用户 2026-12-17 反馈「打开软件的功能还不能使用，每个功能都要实现并且测试」，并单独指出
+  **「暂停播放，符号反了，三角形应该是点下去是播放」**。本轮只补 Rust 端占位接口与前端播放图标，
+  **不改 Python `VERSION`（仍 1.67）/ APK / 版本号发版线**，新增 Rust 独立 tag `rv0.18`。
+- **播放键**：`dashboard/index.html` 去掉本地假 `isPlaying` 翻转，媒体键 0xB3 本身是播放/暂停切换，
+  前端读不到外部播放器真实状态，不再把三角切成两条竖线；按钮恒为三角 +「播放」文案，点击只发播放键。
+  没有新增文案，中英 parity 四项全空。此文件属共享前端，随 Rust 包一起交付。
+- **配置读写**：`config_store.rs` 对齐 Python `apply_config`，补齐 `all_blocks`/`block_sizes`/
+  `default_folder`/`api_keys_configured`/`diag_endpoint`/`font_scale`/`auto_update`/`diag_enabled`
+  等全字段；apps 项做类型/文件/名称/id 规范化，非法档位（如 CPU 6×2）拒收，合法档位补全；
+  api_keys 变更后后台刷新额度。`quota.rs` 新增 `refresh_async()`。
+- **启动器 / 文件夹 / 图标**：新增 `launcher.rs`（`ShellExecuteW` 打开 url/lnk/exe，exe 同名进程
+  优先 `EnumWindows` 切前台；`/api/folder` 只允许配置目录下的 .lnk/.exe/.url，图标 URL 用 `?k=`），
+  新增 `icon.rs`（Win32 提图标 + 纯 Rust PNG stored 编码 + `icons/cache` 按 mtime 缓存，零新依赖）。
+- **审批 / 诊断 / 自检**：新增 `http_client.rs`（curl `-K -`，请求体走临时文件，头/密钥不进命令行）、
+  `approval.rs`（poll/decide/test + 动态 `/api/approval/<id>/decision`，三种决定校验，同源绕 CORS）、
+  `diagnostics.rs`（默认关、脱敏、只写本地日志，用户点发送且 opt-in 才外发）、
+  `claude_l0.rs`（只读 `~/.claude/projects/**/*.jsonl` 增量，首见从文件尾开始，只派生项目名/完成或错误）；
+  `hermes_l0.rs` 补 `selftest_event()`，POST `/api/hermes/selftest` 与 `/api/claude/selftest`
+  都写进同一事件流。
+- **更新 / 兑换码 / 录音 / APK**：新增 `updater.rs`（白名单 HTTPS 清单、sha256+size 双验才允许安装、
+  未确认不下载、独立 worker 切目录；Rust 线只认 `r0.xx` 清单，绝不把 Python `v1.xx` 包装成 Rust 更新）、
+  `voucher.rs` + `license.rs` 同步助手（只上报已兑 hash / 拉吊销 hash，不影响离线激活）、
+  `mic_sample.rs`（桥内存最近 10 秒 PCM 导 WAV，无帧明确 404）、`apk.rs`（本机 APK 元数据与下载）。
+  `http_client::download()` 修掉「下载完把目标文件删了」的 bug（r0.18 闸门抓到）。
+- 独立包实测 **37 条目 / 5,341,440 B**（exe 1,970,176 B），隐私扫描零命中；体积对比见 BENCHMARK.md。
+- **闸门**：新增 `tools/test_rust_v018.py`，临时 apps/events/logs/license/update state + 本地假 Worker，
+  逐项实测 35/35 PASS（配置全字段与非法值、folder 越界、图标 PNG、启动器、审批 poll/decide/test/
+  动态路由、诊断默认不外发、兑换码同步、mic 404、APK 元数据、HERMES/Claude 自检、更新检查/
+  下载校验、播放键静态断言）；历史 v001~v017 全回归通过（合计 512 项）；中英 parity 四项全空。
+- **诚实边界**：更新安装 worker 在闸门里只测「未下载前拒绝」，真实切目录未做联网升级实测；
+  手机真机界面与英文界面仍等用户双击 r0.18 launcher 后确认。APK 选路偏好仍未改（属 Python 发版线）。
+- **回滚**：`git reset --hard rv0.17`；本机回退用 r0.17 目录 launcher 或包内 `switch_to_python.bat`。
+
 ## r0.17 · 2026-12-16 · 补齐看板面板数据（stats/usage/quota/hw）+ 修链路指示 USB/WiFi 跳动
 - 用户 2026-12-16 双击 r0.16 后反馈：**「什么东西都没显示，然后 Wi-Fi 和 USB 会不断的跳动」**
   （adb 截图确认：手机电量 未连接、GPU 温度 --、磁盘 -- GB 可用、内存 TOP 暂无数据、

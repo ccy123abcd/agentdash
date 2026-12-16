@@ -191,6 +191,16 @@
 - 后台采集在 `AGENTDASH_RUST_NO_WATCHDOG=1` 时不起（闸门隔离）。APK/Python 运行代码未改。
 - 闸门 `tools/test_rust_v017.py`；单测 77+；v001~v017 全过。
 
+### r0.18（2026-12-17）：设置页功能补齐（启动/文件夹/图标/审批/诊断/更新/兑换码/自检）
+- 用户反馈「打开软件的功能还不能使用，每个功能都要实现并且测试」，另指出播放键三角被切成暂停竖线。
+- 新增 `launcher.rs` / `icon.rs` / `http_client.rs` / `approval.rs` / `diagnostics.rs` /
+  `claude_l0.rs` / `updater.rs` / `voucher.rs` / `mic_sample.rs` / `apk.rs`；`hermes_l0.rs` 补自检。
+- 对齐前端所有调用点：配置全字段与 apps 校验、启动器、文件夹扫描、图标、审批代理、诊断预览/发送、
+  HERMES/Claude 自检、更新检查/下载/安装、兑换码状态/同步、mic WAV、APK 元数据/下载。
+- 新增 `tools/test_rust_v018.py`（35/35），v001~v017 全回归；中英 parity 四项全空。
+- 共享前端 `dashboard/index.html` 播放键恒为三角 +「播放」，不再用本地假 `isPlaying` 切成暂停。
+- APK/Python 运行代码未改；更新安装 worker 的真实联网升级仍未实测，等用户自用确认。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

@@ -4,23 +4,31 @@
 //! 和 Python 版并行跑在不同端口，互不干扰。详见 SPEC.md。
 
 mod api;
+mod approval;
+mod apk;
 mod audio_sink;
 #[allow(dead_code)]
 mod bridge;
 mod bridge_service;
+mod claude_l0;
 mod config;
 mod config_store;
+mod diagnostics;
 mod discovery;
 mod events;
 mod hardware;
 mod hermes_hook;
 mod hermes_l0;
-mod hwdata;
 mod http;
+mod http_client;
+mod hwdata;
+mod icon;
 mod json;
+mod launcher;
 mod license;
 mod media;
 mod metrics;
+mod mic_sample;
 mod netinfo;
 mod pair_auth;
 mod quota;
@@ -28,6 +36,8 @@ mod switch;
 mod sysinfo;
 mod tether;
 mod tray;
+mod updater;
+mod voucher;
 mod watchdog;
 mod winutil;
 mod workbuddy_hook;
@@ -89,7 +99,10 @@ fn main() {
         hwdata::start_watcher();
         metrics::start_watchers();
         hermes_l0::start();
+        claude_l0::start();
         quota::start_watcher();
+        diagnostics::start_watcher();
+        voucher::start_watcher();
     }
 
     // UDP 发现线程
