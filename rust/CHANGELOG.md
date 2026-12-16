@@ -25,7 +25,7 @@
   `voucher.rs` + `license.rs` 同步助手（只上报已兑 hash / 拉吊销 hash，不影响离线激活）、
   `mic_sample.rs`（桥内存最近 10 秒 PCM 导 WAV，无帧明确 404）、`apk.rs`（本机 APK 元数据与下载）。
   `http_client::download()` 修掉「下载完把目标文件删了」的 bug（r0.18 闸门抓到）。
-- 独立包实测 **37 条目 / 5,341,440 B**（exe 1,970,176 B），隐私扫描零命中；体积对比见 BENCHMARK.md。
+- 独立包实测 **37 条目 / 约 5.34 MB**（exe 1,970,176 B，精确体积以最终 zip 为准），隐私扫描零命中；体积对比见 BENCHMARK.md。
 - **闸门**：新增 `tools/test_rust_v018.py`，临时 apps/events/logs/license/update state + 本地假 Worker，
   逐项实测 35/35 PASS（配置全字段与非法值、folder 越界、图标 PNG、启动器、审批 poll/decide/test/
   动态路由、诊断默认不外发、兑换码同步、mic 404、APK 元数据、HERMES/Claude 自检、更新检查/
