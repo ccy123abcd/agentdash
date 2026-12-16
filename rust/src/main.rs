@@ -24,9 +24,18 @@ mod sysinfo;
 mod tray;
 mod watchdog;
 mod winutil;
+mod workbuddy_hook;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // r0.14：WorkBuddy 语音钩子子命令。由 WorkBuddy 以子进程调用，必须最先处理、
+    // 不启动任何服务/线程，失败也 exit 0（绝不能拖累 WorkBuddy 本体）。
+    if args.iter().any(|a| a == "--hook-notify") {
+        std::process::exit(workbuddy_hook::run_notify(&args));
+    }
+    if let Some(code) = workbuddy_hook::run_cli(&args) {
+        std::process::exit(code);
+    }
     if args.iter().any(|a| a == "--watchdog-loop") {
         watchdog::loop_forever();
         return;

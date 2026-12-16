@@ -195,6 +195,48 @@ impl JVal {
         write_compact(self, &mut out);
         out
     }
+    /// r0.14：缩进 2 空格的易读格式（写用户 settings.json 用，别把人家文件压成一行）。
+    pub fn to_pretty(&self) -> String {
+        let mut out = String::new();
+        write_pretty(self, &mut out, 0);
+        out
+    }
+}
+
+fn push_indent(out: &mut String, n: usize) {
+    for _ in 0..n { out.push(' '); }
+}
+
+fn write_pretty(v: &JVal, out: &mut String, indent: usize) {
+    match v {
+        JVal::Arr(xs) => {
+            if xs.is_empty() { out.push_str("[]"); return; }
+            out.push_str("[\n");
+            for (i, x) in xs.iter().enumerate() {
+                if i > 0 { out.push_str(",\n"); }
+                push_indent(out, indent + 2);
+                write_pretty(x, out, indent + 2);
+            }
+            out.push('\n');
+            push_indent(out, indent);
+            out.push(']');
+        }
+        JVal::Obj(items) => {
+            if items.is_empty() { out.push_str("{}"); return; }
+            out.push_str("{\n");
+            for (i, (k, x)) in items.iter().enumerate() {
+                if i > 0 { out.push_str(",\n"); }
+                push_indent(out, indent + 2);
+                out.push_str(&escape(k));
+                out.push_str(": ");
+                write_pretty(x, out, indent + 2);
+            }
+            out.push('\n');
+            push_indent(out, indent);
+            out.push('}');
+        }
+        _ => write_compact(v, out),
+    }
 }
 
 fn write_compact(v: &JVal, out: &mut String) {
@@ -353,5 +395,15 @@ mod tests {
         let v = parse(r#"{"a":"中文","b":[true,null,2]}"#).unwrap();
         let s = v.to_compact();
         assert_eq!(parse(&s).unwrap(), v);
+    }
+
+    #[test]
+    fn pretty_roundtrip_and_shape() {
+        let v = parse(r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","timeout":10}]}]}}"#).unwrap();
+        let s = v.to_pretty();
+        assert!(s.contains("\n  \"hooks\": {\n"));
+        assert!(s.contains("\"timeout\": 10"));
+        assert_eq!(parse(&s).unwrap(), v);
+        assert_eq!(parse("{}").unwrap().to_pretty(), "{}");
     }
 }

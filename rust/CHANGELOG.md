@@ -1,5 +1,40 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.14 · 2026-12-15 · 补 WorkBuddy 语音提示钩子全链路（修「语音没了」）
+- 用户双击 r0.13 后报「语音没了」。两条线都查了：
+  ① 手机麦克风链路正常（`/api/mic/status` on:true、frames 持续涨、sink_ok:true、手机绿色启用）；
+  ② 手机 TTS 播报本身也正常（直接 POST `/api/events` 的 done 事件，手机日志
+     `tts gate on → speak adtts1 rc=0 → finish failed=false → tts gate off`）。
+  真正断的是「AI 干完活 → 事件」这一端：Rust 没有事件源，`/api/workbuddy/hook` 是写死的
+  `{workbuddy_installed:false,ready:false}`，没有 install/uninstall；WorkBuddy 的
+  `settings.json` 仍指向 Python 的 `runtime/python/pythonw.exe dashboard/workbuddy_notify.py`，
+  它读 `dashboard/.port` 读不到就回落 8865，而 Python 已停、Rust 在 18865 → 事件全丢。
+- 本版把 Python `workbuddy_hook.py` + `workbuddy_notify.py` 平移到 Rust 同一个 exe：
+  新增 `src/workbuddy_hook.rs`（零新增依赖）。
+  · `agentdash-rust.exe --hook-notify --port N`：stdin 读钩子 JSON，按 hook_event_name
+    派生 done/approval（Stop / PermissionRequest / PermissionDenied / Notification 仅
+    permission 类），脱敏后 POST `127.0.0.1:N/api/events`（token 运行时读 apps.json）；
+    任何异常都 exit 0，不拖累 WorkBuddy；`AGENTDASH_WB_NOTIFY=0` 可静音；支持 `--selftest`。
+  · GET `/api/workbuddy/hook` 返回真实状态；POST `/api/workbuddy/hook/install|uninstall`
+    读写 `~/.workbuddy-ai/settings.json`：只认自己的条目（MARKER + 旧版 workbuddy_notify.py
+    一并认领替换），别人的钩子（SessionStart 等）一字不动；改前备份、临时文件 + rename
+    原子替换、写后自检失败回滚；command 指向当前 exe + `--hook-notify --port <当前端口>`，
+    路径运行时推导、正斜杠加引号（Git Bash 兼容）。
+  · 另加 `--hook-status` / `--hook-install` / `--hook-uninstall` 三个小命令便于安装与诊断。
+  · `json.rs` 新增 `to_pretty()`（2 空格缩进），写用户 settings.json 不压成一行。
+- 新闸门 `tools/test_rust_v014.py` **43/43 PASS**：静态锁接线/占位清除/原子写/备份/只连回环；
+  隔离端口 + 隔离 WORKBUDDY_HOME + 预置 SessionStart 与旧 Python 钩子，验 install 只替换自己的、
+  保留别人的、备份存在、幂等；真跑 exe --hook-notify 喂 Stop / stop_hook_active /
+  PermissionRequest / Notification permission_prompt / idle_prompt / 坏 JSON / selftest /
+  静音开关，验事件流出现 WORKBUDDY done/approval 且 speak_text 正确；uninstall 清干净并保留
+  SessionStart；错误 token 403；Python 三端口不变；隐私扫描零命中。
+- 回归：串行 `cargo test -- --test-threads=1` **47/47 PASS**（新增 5 个单测：json pretty +
+  workbuddy_hook 4 个）；v001~v013 全过（18/21/18/30/15/22/24/25/24/20/17/29/29），v014 43/43。
+- **诚实边界**：闸门验证的是「Rust 钩子写入 settings.json + exe 通知子命令 → 事件流」；
+  真机上 WorkBuddy 触发钩子后手机实际出声仍由用户自用确认（本轮不改 APK/Python/前端）。
+  本机 WorkBuddy `settings.json` 在安装 r0.14 后执行 `agentdash-rust.exe --hook-install`
+  完成切换（旧 Python 钩子被认领替换）；不冒充已由用户实际听感验收。
+
 ## r0.13 · 2026-12-15 · 补多媒体页「媒体键 + 音量 + 静音」真实系统控制
 - 用户点名：录音现在可用不要动，但多媒体按钮、音量调节要全部重测。r0.12 真机自测发现
   「上一首/播放/下一首」只改前端图标、`/api/media` 返回 404；音量条和喇叭按钮无反应，

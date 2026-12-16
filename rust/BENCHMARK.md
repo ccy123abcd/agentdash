@@ -187,7 +187,6 @@
   也不能据此宣称摄像头或 OBS 已验收。
 
 ## 三之十二、Rust r0.12 之外 / r0.13 说明（2026-12-15，媒体键 + 音量/静音）
-
 - 新增 `src/media.rs` 手写 WASAPI `IAudioEndpointVolume` COM vtable（windows-sys 加
   `Win32_System_Com`/`Win32_Media_Audio`/`Win32_UI_Input_KeyboardAndMouse` 三个 feature，
   **仍是 windows-sys 零新增 crate 依赖**）：只在处理 `/api/media` 与统计音频字段时
@@ -200,6 +199,19 @@
 - 体积随新增 media 模块与文档行微变；最终 exe/zip 字节数以打包回读为准，
   包内仍无 Python 运行时、`.py` 源码、生产 token、明文激活码、开发机 IP。
 - 这是补齐 Python 既有功能，不产生新的资源节约，也不能据此宣称真机音量听感已验收。
+
+## 三之十三、Rust r0.14 说明（2026-12-15，WorkBuddy 语音钩子）
+
+- 新增 `src/workbuddy_hook.rs`：**没有新增常驻线程、监听端口或自启项**；`--hook-notify`
+  只在 WorkBuddy 触发钩子时作为短命子进程运行（读 stdin → 一次回环 POST → 退出）。
+  install/uninstall 仅在用户点设置页「接入/断开」或执行 `--hook-install` 时写一次
+  `~/.workbuddy-ai/settings.json`（先备份、原子替换）。
+- 本轮未重采 RSS/线程/句柄，资源口径沿用 r0.08 实测（7.96 MB / 3 线程 / 125 句柄），
+  不把未测数字冒充新结果；也不拿「语音钩子能用了」当资源节约邀功。
+- 体积实测：exe **1,093,632 B**（约 1.04 MB，比 r0.13 的 1,020,416 B 多 73,216 B）；
+  独立 zip 字节数以打包回读为准（见 CHANGELOG / 安装记录）。包内仍无 Python 运行时、
+  `.py` 源码、生产 token、明文激活码、开发机 IP。
+- 这是补齐 Python 既有功能，不产生新的资源节约；真机 WorkBuddy 触发后的听感仍待用户自用确认。
 
 ## 四、结论（诚实口径）
 

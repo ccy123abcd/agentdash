@@ -151,6 +151,25 @@ fn dispatch_post(req: &Request) -> Response {
         if !authed(req) { return forbidden(); }
         return Response::json(200, &crate::license::open_buy_json());
     }
+    // r0.14：WorkBuddy 语音钩子「接入 / 断开」，对齐 Python workbuddy_hook。
+    if p == "/api/workbuddy/hook/install" || p == "/api/workbuddy/hook/uninstall" {
+        if !authed(req) { return forbidden(); }
+        let res = if p.ends_with("/install") {
+            crate::workbuddy_hook::install()
+        } else {
+            crate::workbuddy_hook::uninstall()
+        };
+        let ok = crate::json::parse(&res)
+            .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
+            .unwrap_or(false);
+        // 和 Python 一样把最新 status 合并进回包：res 去掉末尾 } 再补 "status":{...}}
+        let status = crate::workbuddy_hook::status_json();
+        let merged = match res.strip_suffix('}') {
+            Some(head) => format!("{},\"status\":{}}}", head, status),
+            None => res,
+        };
+        return Response::json(if ok { 200 } else { 400 }, &merged);
+    }
     // r0.13：多媒体页的 上一首/播放/下一首/静音/音量 走这里，对齐 Python do_media()。
     if p == "/api/media" {
         if !authed(req) { return forbidden(); }
@@ -263,8 +282,8 @@ pub fn dispatch(req: &Request) -> Response {
         "/api/license/status" => Response::json(200, &crate::license::status_json()),
         "/api/quota" => not_implemented("quota"),
         "/api/usage" => Response::json(200, "{\"events\":[]}"),
-        "/api/workbuddy/hook" => Response::json(200,
-            "{\"workbuddy_installed\":false,\"ready\":false}"),
+        // r0.14：WorkBuddy 语音提示钩子真实状态（对齐 Python workbuddy_hook.status()）。
+        "/api/workbuddy/hook" => Response::json(200, &crate::workbuddy_hook::status_json()),
         "/api/hermes/hook" => Response::json(200, "{\"ready\":false}"),
         "/api/update/check" => Response::json(200, "{\"update\":false}"),
         "/api/update/status" => Response::json(200, "{\"state\":\"idle\"}"),

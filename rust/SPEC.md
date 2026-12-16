@@ -153,6 +153,13 @@
   `/api/stats.audio` 改真值。不改录音 sink/推流/前端/Python/APK；
   闸门 `tools/test_rust_v013.py` 29/29 PASS（幂等写回当前音量、不切静音不发媒体键），
   真机按钮听感/OBS 仍待用户验收。
+- **r0.14 ✅ 已完成（代码+闸门）**：WorkBuddy 语音提示钩子全链路（修 r0.13 双击后「语音没了」）。
+  新增 `src/workbuddy_hook.rs`：exe 增加 `--hook-notify [--port N]` 通知子命令（stdin 读钩子事件、
+  派生 done/approval、POST 本机 `/api/events`，异常 exit 0）与 `--hook-status/install/uninstall`；
+  `/api/workbuddy/hook` 改真实状态，接 `POST /api/workbuddy/hook/install|uninstall`，
+  只认领自己的条目、先备份、原子写、失败回滚、路径运行时推导。`json.rs` 加 `to_pretty()`。
+  不改 APK/Python/前端；闸门 `tools/test_rust_v014.py` 43/43 PASS。
+  真机 WorkBuddy 触发后手机出声仍待用户自用确认。
 
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
