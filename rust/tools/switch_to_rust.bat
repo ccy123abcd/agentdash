@@ -4,7 +4,7 @@ title Switch autostart to AgentDash Rust
 cd /d "%~dp0..\.."
 
 echo ============================================================
-echo  Switch autostart: Python v1.67 --^> Rust validation build
+echo  Switch autostart: Python v1.67 --^> AgentDash Rust
 echo ============================================================
 echo.
 echo This only changes HKCU Run entries for the NEXT LOGIN.

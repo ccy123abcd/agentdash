@@ -1,4 +1,4 @@
-# AgentDash Rust 版 · 架构规格（自用验证阶段）
+# AgentDash Rust 版 · 架构规格（正式版）
 
 > 建立日期：2026-12-14。用户拍板：电脑端用 Rust 重写，**只做"好搬 + 中等"**，
 > 难搞的系统绑定层（托盘 / 麦克风 / 摄像头 / 看门狗 / 注册表 / UAC）**暂不做**。
@@ -272,6 +272,15 @@
   只补缺不覆盖；支持 `AGENTDASH_SHORTCUT_DIR` 供闸门重定向到临时目录。
 - 包内新增 ASCII 启动器副本 `start-rust-test.bat`（与 `启动AgentDash.bat` 同内容）。
 - 闸门 `tools/test_rust_v025.py` 18/18。
+
+### r0.26（2026-12-17）：托盘菜单对齐 Python v1.67 + 正式版口径
+- `tray.rs` 重写为与 Python `tray_v2.py` 同构：状态/手机/更新三行 + 分隔线 + 18 个动作，
+  标签统一从随包 `assets/ui_zh.json` / `ui_en.json` 读取；双击托盘打开 `/desktop`。
+- 所有动作接真实实现（复制手机地址、USB 共享、重装 APK、麦克风重设、防火墙放行、
+  修复端口占用、重启/退出、自启、切换语言、检查更新、购买链接带设备码）。
+- 正式版口径：升级安装启动器改名 `启动AgentDash.bat`；清除源码/脚本/规格标题中残留的
+  「验证版 / validation build」措辞。
+- 闸门 `tools/test_rust_v026.py` 12/12；串行单测 112/112。
 
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，

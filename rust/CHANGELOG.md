@@ -1,5 +1,22 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.26 · 2026-12-17 · 托盘菜单对齐 Python v1.67 + 正式版口径清理
+- **托盘完整对齐**：重写 `rust/src/tray.rs`，菜单结构对齐 Python `tray_v2.py`：
+  状态行 / 手机连接行 / 更新行 + 分隔线 + 18 个动作（打开主界面、打开看板、安装引导、
+  购买 Pro、授权与激活、复制手机地址、开启 USB 网络共享、配对手机、重启服务、重试安装 APK、
+  打开日志、重设麦克风（VB-CABLE）、放行防火墙、修复端口占用、开机自启、切换语言、退出、检查更新）。
+- **文案走随包 i18n**：托盘标签从包内 `assets/ui_zh.json` / `ui_en.json` 读取，
+  切换语言同时写回 `apps.json`；双击托盘打开 `/desktop` 说明页。
+- **真实动作**：复制手机地址、USB 共享与重装 APK（adb 端口 15037）、
+  麦克风重设（随包 Python `tools/audio_route.py set CABLE`）、防火墙放行
+  （18865/8868/8869 TCP + 8866 UDP）、重启服务（退出由看门狗重拉）、退出（结束全部
+  `agentdash-rust.exe`）；购买链接带 `client_reference_id` 设备码（`license::buy_url`）。
+- **正式版口径清理**：升级安装后的启动器改名为 `启动AgentDash.bat`；去掉 watchdog 注释、
+  `fix_port_reserve_rust.bat`、`switch_to_rust.bat`、`SPEC.md` 标题里残留的「验证版」措辞。
+- 闸门 `tools/test_rust_v026.py` 12/12；Rust 串行单测 112/112；v021~v025 回归全过。
+- exe **2,052,096 B**；正式 zip **2,934 条目 / 239,225,541 B**，隐私扫描零命中。
+- **回滚**：`git reset --hard rv0.25`。
+
 ## r0.25 · 2026-12-17 · 桌面应用图标 + 安装后自动创建电脑端快捷方式
 - 用户反馈：安装完电脑端也要有桌面快捷方式；图标也要设计。
 - **新应用图标**：`tools/make_app_icon.py` 生成 `dashboard/agent.ico` 多尺寸（16/20/24/32/48/64/128/256），

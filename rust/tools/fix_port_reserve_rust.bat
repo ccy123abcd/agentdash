@@ -2,7 +2,7 @@
 chcp 65001 >nul
 setlocal EnableExtensions
 
-REM AgentDash Rust validation build - port reservation fix.
+REM AgentDash Rust - port reservation fix.
 REM Applies to independent Rust ports 18865 / 18868 / 18869.
 REM Python production ports 8865 / 8868 / 8869 are NOT touched by this script.
 REM Launch from the Rust tray menu (runas); UAC prompt is expected.
@@ -41,7 +41,7 @@ echo.
 echo [4/4] Reserved ranges after:
 netsh int ipv4 show excludedportrange protocol=tcp
 echo.
-echo Done. Restart the Rust validation build and check ports 18865/18868/18869.
+echo Done. Restart AgentDash Rust and check ports 18865/18868/18869.
 echo If still reserved, reboot once (reservations are recomputed at boot).
 echo.
 pause

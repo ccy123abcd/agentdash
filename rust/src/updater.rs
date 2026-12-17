@@ -325,7 +325,7 @@ pub fn install_json() -> (bool, String) {
     let root = config::repo_root();
     let parent = root.parent().unwrap_or(&root);
     let dest = parent.join(format!("AgentDash-Rust-{}", version));
-    let launcher = dest.join("启动Rust验证版.bat");
+    let launcher = dest.join("启动AgentDash.bat");
     let bat = parent.join(format!("agentdash-rust-install-{}.bat", now()));
     let script = format!(
         "@echo off\r\nchcp 65001 >nul\r\ntimeout /t 2 >nul\r\n\

@@ -1,4 +1,4 @@
-//! r0.07：Rust 验证版 watchdog。独立进程模式，不与 Python watchdog 抢服务。
+//! r0.07：Rust 版 watchdog。独立进程模式，不与 Python watchdog 抢服务。
 //!
 //! 用法：
 //!   --watchdog-loop   常驻守护：每 10s 探 /api/ping，坏了就 detached 拉起 --server

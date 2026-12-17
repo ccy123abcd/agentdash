@@ -1,19 +1,28 @@
-//! r0.07：Windows 系统托盘（纯 Win32，零新增托盘依赖）。
+//! Windows 系统托盘（纯 Win32，零新增托盘依赖）。
 //!
-//! 对齐 Python tray_win.py 踩过的坑：
-//!  1. 用**顶层窗口**（不用 HWND_MESSAGE），否则 Explorer 重启后收不到 TaskbarCreated；
-//!  2. 消息循环独占一条线程，业务代码不许阻塞它；
+//! 对齐 Python tray_v2.py 的菜单项与坑：
+//!  1. 用顶层窗口（不用 HWND_MESSAGE），Explorer 重启后能收到 TaskbarCreated；
+//!  2. 消息循环独占一条线程，业务代码不许阻塞它（耗时动作一律开子线程）；
 //!  3. 弹菜单前 SetForegroundWindow，之后 PostMessage(WM_NULL) + NIM_SETFOCUS；
 //!  4. 图标路径绝对化，提权运行时放行 TaskbarCreated；
 //!  5. 退出必须 NIM_DELETE，避免幽灵图标。
+//! r0.26：菜单对齐 Python v1.67（状态/更新/说明页/购买/授权/复制地址/USB 共享/
+//! 配对/重启/重试装 APK/日志/重设麦克风/防火墙/修端口/自启/语言/退出）。
 //! 闸门里用 AGENTDASH_RUST_TRAY=off 关掉，绝不弹 MessageBox / UAC。
 use std::env;
+use std::fs;
+use std::io::Write;
 use std::mem;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, AtomicIsize, Ordering};
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -31,21 +40,35 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, MSG, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
     RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu, TranslateMessage, WNDCLASSEXW,
     IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, MB_ICONQUESTION, MB_YESNO,
-    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PM_REMOVE, SW_SHOWNORMAL,
-    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_CLOSE, WM_DESTROY, WM_LBUTTONDBLCLK,
-    WM_NULL, WM_QUIT, WM_RBUTTONUP,
+    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PM_REMOVE, SW_HIDE,
+    SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_CLOSE, WM_DESTROY,
+    WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP,
 };
 
 use crate::{config, pair_auth, winutil};
 
 const TRAY_ICON_ID: u32 = 1;
 const TRAY_CALLBACK: u32 = 0x8001; // WM_APP + 1
+const NO_WINDOW: u32 = 0x08000000;
 
-const ID_OPEN: i32 = 1;
-const ID_PAIR: i32 = 2;
-const ID_PORT_FIX: i32 = 3;
-const ID_AUTOSTART: i32 = 4;
-const ID_EXIT: i32 = 5;
+const ID_OPEN_DESKTOP: i32 = 1;
+const ID_OPEN_DASH: i32 = 2;
+const ID_OPEN_SETUP: i32 = 3;
+const ID_BUY: i32 = 4;
+const ID_LICENSE: i32 = 5;
+const ID_COPY_URL: i32 = 6;
+const ID_USB_TETHER: i32 = 7;
+const ID_PAIR: i32 = 8;
+const ID_RESTART: i32 = 9;
+const ID_RETRY_INSTALL: i32 = 10;
+const ID_OPEN_LOGS: i32 = 11;
+const ID_AUDIO_FIX: i32 = 12;
+const ID_FIREWALL_FIX: i32 = 13;
+const ID_PORT_FIX: i32 = 14;
+const ID_AUTOSTART: i32 = 15;
+const ID_LANG: i32 = 16;
+const ID_QUIT: i32 = 17;
+const ID_UPDATE: i32 = 18;
 const IDYES: i32 = 6;
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -72,6 +95,21 @@ pub fn notify(text: &str) {
     if let Some(tx) = CONTROL.get().and_then(|g| g.lock().unwrap().as_ref().cloned()) {
         let _ = tx.send(TrayCmd::Notify { text: text.to_string() });
     }
+}
+
+/// 菜单文案走随包 ui_zh/ui_en.json（与前端同一份 key）。
+fn t(key: &str) -> String {
+    let ui = config::ui_strings(&config::locale());
+    crate::json::get_string_field(&ui, key).unwrap_or_else(|| key.to_string())
+}
+
+fn python_exe() -> Option<PathBuf> {
+    if let Ok(p) = env::var("AGENTDASH_PYTHON") {
+        let pb = PathBuf::from(&p);
+        if pb.is_file() { return Some(pb); }
+    }
+    let p = config::repo_root().join("runtime").join("python").join("python.exe");
+    if p.is_file() { Some(p) } else { None }
 }
 
 /// 开机自启项的值。用独立名字 AgentDashRust，绝不动 Python 的 AgentDash。
@@ -141,6 +179,7 @@ fn autostart_toggle() {
 fn icon_path() -> Option<std::path::PathBuf> {
     let root = config::repo_root();
     let candidates = [
+        root.join("dashboard").join("agent.ico"),
         root.join("server").join("assets").join("tray.ico"),
         config::assets_dir().join("tray.ico"),
     ];
@@ -165,7 +204,7 @@ unsafe fn fill_nid(hwnd: HWND, nid: &mut NOTIFYICONDATAW) {
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = TRAY_CALLBACK;
     nid.hIcon = load_icon();
-    winutil::fill(&mut nid.szTip, "AgentDash Rust · 验证版");
+    winutil::fill(&mut nid.szTip, &format!("AgentDash {}", config::version()));
 }
 
 unsafe fn add_icon(hwnd: HWND) {
@@ -190,7 +229,7 @@ unsafe fn show_balloon(hwnd: HWND, text: &str) {
     fill_nid(hwnd, &mut nid);
     nid.uFlags = NIF_INFO;
     winutil::fill(&mut nid.szInfo, text);
-    winutil::fill(&mut nid.szInfoTitle, "AgentDash Rust");
+    winutil::fill(&mut nid.szInfoTitle, "AgentDash");
     nid.dwInfoFlags = NIIF_INFO;
     Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
@@ -202,13 +241,187 @@ unsafe fn shell_open(verb: &str, target: &str) {
         std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
 }
 
-fn open_dashboard() {
-    unsafe { shell_open("open", &format!("http://127.0.0.1:{}/", config::port())); }
+fn local_base() -> String {
+    format!("http://127.0.0.1:{}", config::port())
+}
+
+fn local_url(path: &str) -> String {
+    let token = config::token();
+    if token.is_empty() {
+        format!("{}{}", local_base(), path)
+    } else if path.contains('?') {
+        format!("{}{}&k={}", local_base(), path, token)
+    } else {
+        format!("{}{}?k={}", local_base(), path, token)
+    }
+}
+
+fn phone_url() -> String {
+    let host = crate::netinfo::info().hosts
+        .split(',')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let host = if host.is_empty() { "127.0.0.1".to_string() } else { host };
+    let token = config::token();
+    if token.is_empty() {
+        format!("http://{}:{}/", host, config::port())
+    } else {
+        format!("http://{}:{}/?k={}", host, config::port(), token)
+    }
+}
+
+fn open_desktop() { unsafe { shell_open("open", &local_url("/desktop")); } }
+fn open_dashboard() { unsafe { shell_open("open", &local_url("/")); } }
+fn open_setup() { unsafe { shell_open("open", &local_url("/setup")); } }
+fn open_license() {
+    let url = format!("{}#settings", local_url("/"));
+    unsafe { shell_open("open", &url); }
+}
+fn open_buy() {
+    let url = crate::license::buy_url();
+    unsafe { shell_open("open", &url); }
 }
 
 fn open_pair_window() {
     pair_auth::open_window_default();
-    notify("配对窗口已打开 2 分钟 / Pair window open for 2 min");
+    notify("配对窗口已开启 2 分钟 / Pair window open for 2 min");
+}
+
+fn copy_phone_url() {
+    let text = phone_url();
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/c", "clip"]);
+    cmd.stdin(Stdio::piped());
+    cmd.stdout(Stdio::null());
+    cmd.stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(NO_WINDOW);
+    let ok = match cmd.spawn() {
+        Ok(mut child) => {
+            if let Some(mut stdin) = child.stdin.take() {
+                let data: Vec<u8> = text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+                let _ = stdin.write_all(&data);
+            }
+            child.wait().is_ok()
+        }
+        Err(_) => false,
+    };
+    notify(if ok { "已复制手机地址 / Phone URL copied" } else { "复制失败 / Copy failed" });
+}
+
+fn usb_tether() {
+    thread::spawn(|| {
+        let adb = match crate::tether::adb_path() {
+            Some(p) => p,
+            None => { notify("找不到 adb / adb not found"); return; }
+        };
+        let mut cmd = Command::new(adb);
+        cmd.args(["shell", "am", "start", "-a", "android.settings.TETHER_SETTINGS"]);
+        cmd.env("ANDROID_ADB_SERVER_PORT", "15037");
+        cmd.stdout(Stdio::piped());
+        cmd.stderr(Stdio::piped());
+        #[cfg(windows)]
+        cmd.creation_flags(NO_WINDOW);
+        match cmd.output() {
+            Ok(o) => {
+                let out = format!("{}{}", String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr));
+                if !o.status.success() || out.to_lowercase().contains("error") {
+                    notify("手机上没打开，请确认数据线已插且允许 USB 调试 / adb failed");
+                }
+            }
+            Err(_) => notify("打开 USB 共享设置失败 / adb failed"),
+        }
+    });
+}
+
+fn retry_install_apk() {
+    thread::spawn(|| {
+        let adb = match crate::tether::adb_path() {
+            Some(p) => p,
+            None => { notify("找不到 adb / adb not found"); return; }
+        };
+        let apk = config::repo_root().join("apk").join("dist").join("agent-dash.apk");
+        if !apk.is_file() {
+            notify("找不到手机端 APK / APK missing");
+            return;
+        }
+        let mut cmd = Command::new(adb);
+        cmd.arg("install").arg("-r").arg(&apk);
+        cmd.env("ANDROID_ADB_SERVER_PORT", "15037");
+        cmd.stdout(Stdio::piped());
+        cmd.stderr(Stdio::piped());
+        #[cfg(windows)]
+        cmd.creation_flags(NO_WINDOW);
+        match cmd.output() {
+            Ok(o) => {
+                let out = format!("{}{}", String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr));
+                if out.contains("Success") {
+                    notify("手机端 APK 安装成功 / Phone APK installed");
+                } else {
+                    let last = out.lines().last().unwrap_or("unknown error");
+                    let short: String = last.chars().take(120).collect();
+                    notify(&format!("安装失败 / Install failed: {}", short));
+                }
+            }
+            Err(e) => notify(&format!("安装失败 / Install failed: {}", e)),
+        }
+    });
+}
+
+fn open_logs() {
+    let dir = config::logs_dir();
+    let _ = fs::create_dir_all(&dir);
+    unsafe { shell_open("open", &dir.to_string_lossy()); }
+}
+
+fn audio_fix() {
+    thread::spawn(|| {
+        let py = match python_exe() {
+            Some(p) => p,
+            None => { notify("找不到 Python 运行时 / Python runtime missing"); return; }
+        };
+        let script = config::repo_root().join("tools").join("audio_route.py");
+        if !script.is_file() {
+            notify("找不到 audio_route.py / audio_route missing");
+            return;
+        }
+        let mut cmd = Command::new(py);
+        cmd.arg(&script).args(["set", "CABLE"]);
+        cmd.stdout(Stdio::piped());
+        cmd.stderr(Stdio::piped());
+        #[cfg(windows)]
+        cmd.creation_flags(NO_WINDOW);
+        match cmd.output() {
+            Ok(o) if o.status.success() => notify("默认录音设备已重设为 CABLE Output / Default mic reset"),
+            Ok(_) => notify("重设麦克风失败 / Reset mic failed"),
+            Err(_) => notify("重设麦克风失败 / Reset mic failed"),
+        }
+    });
+}
+
+fn firewall_fix() {
+    let cmd = concat!(
+        "/c netsh advfirewall firewall delete rule name=\"AGENT-DASH-RUST-TCP\" >nul 2>&1 & ",
+        "netsh advfirewall firewall add rule name=\"AGENT-DASH-RUST-TCP\" dir=in action=allow ",
+        "protocol=TCP localport=18865,8868,8869 profile=any & ",
+        "netsh advfirewall firewall delete rule name=\"AGENT-DASH-RUST-UDP\" >nul 2>&1 & ",
+        "netsh advfirewall firewall add rule name=\"AGENT-DASH-RUST-UDP\" dir=in action=allow ",
+        "protocol=UDP localport=8866 profile=any"
+    );
+    unsafe {
+        let op = winutil::wide("runas");
+        let file = winutil::wide("cmd.exe");
+        let params = winutil::wide(cmd);
+        let rc = ShellExecuteW(HWND::default(), op.as_ptr(), file.as_ptr(), params.as_ptr(),
+            std::ptr::null(), SW_HIDE);
+        if (rc as isize) <= 32 {
+            notify("需要管理员权限，操作被取消了 / Admin permission required");
+        }
+    }
 }
 
 fn port_fix() {
@@ -220,6 +433,76 @@ fn port_fix() {
     unsafe { shell_open("runas", &bat.to_string_lossy()); }
 }
 
+fn restart_service() {
+    notify("服务重启中… / Restarting service");
+    let hwnd = HWND.load(Ordering::Relaxed) as HWND;
+    unsafe { delete_icon(hwnd); }
+    thread::spawn(|| {
+        thread::sleep(Duration::from_millis(300));
+        // 退出当前 server 进程，独立 watchdog 会在下一次探活时把它拉起来。
+        std::process::exit(0);
+    });
+}
+
+fn quit_app() {
+    let hwnd = HWND.load(Ordering::Relaxed) as HWND;
+    unsafe { delete_icon(hwnd); }
+    let mut cmd = Command::new("taskkill");
+    cmd.args(["/IM", "agentdash-rust.exe", "/F"]);
+    cmd.stdout(Stdio::null());
+    cmd.stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(NO_WINDOW);
+    let _ = cmd.status();
+    std::process::exit(0);
+}
+
+fn toggle_language() {
+    let path = config::apps_path();
+    let raw = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
+    let next = if config::locale().starts_with("en") { "zh" } else { "en" };
+    let patched = crate::json::set_string_field(&raw, "lang", next);
+    let _ = fs::write(&path, patched);
+    notify(if next == "en" { "Language: English" } else { "语言：中文" });
+}
+
+fn update_line() -> String {
+    let cur = config::version();
+    let st = crate::updater::state_json();
+    let parsed = crate::json::parse(&st);
+    let status = parsed.as_ref()
+        .and_then(|v| v.get("status").and_then(|x| x.as_str()))
+        .unwrap_or("");
+    let latest = parsed.as_ref()
+        .and_then(|v| v.get("latest").and_then(|x| x.as_str()))
+        .unwrap_or("");
+    match status {
+        "available" => format!("{} · {} {}", cur, t("upd_msg_available").replace("{v}", latest), "").trim().to_string(),
+        "downloaded" => format!("{} · {}", cur, t("upd_msg_downloaded").replace("{v}", latest)),
+        "downloading" | "installing" => format!("{} · {}", cur, t("upd_msg_downloading").replace("{p}", "...")),
+        _ => format!("{} · 检查更新 / Check updates", cur),
+    }
+}
+
+fn update_click() {
+    thread::spawn(|| {
+        let out = crate::updater::check_json();
+        if out.contains("\"has_update\":true") {
+            notify("发现新版本，请到看板设置页更新 / Update available");
+        } else {
+            notify("已是最新版本或网络不可用 / Up to date or offline");
+        }
+    });
+}
+
+fn phone_line() -> String {
+    if crate::apk::read_apk().is_some() {
+        "手机端：包内 APK 已就绪 / Phone APK bundled".to_string()
+    } else {
+        "手机端：未找到 APK / Phone APK missing".to_string()
+    }
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg == TASKBAR_CREATED.load(Ordering::Relaxed) && msg != 0 {
         add_icon(hwnd); // Explorer 重启后图标必须重建
@@ -227,40 +510,56 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     }
     match msg {
         WM_RBUTTONUP => { show_menu(hwnd); 0 }
-        WM_LBUTTONDBLCLK => { open_dashboard(); 0 }
+        WM_LBUTTONDBLCLK => { open_desktop(); 0 }
         WM_CLOSE => { delete_icon(hwnd); DestroyWindow(hwnd); 0 }
         WM_DESTROY => { delete_icon(hwnd); PostQuitMessage(0); 0 }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
 
+unsafe fn add_item(menu: isize, id: i32, label: &str, flags: u32) {
+    let text = winutil::wide(label);
+    AppendMenuW(menu, flags, id as usize, text.as_ptr());
+}
+
+unsafe fn add_sep(menu: isize) {
+    let sep: [u16; 1] = [0];
+    AppendMenuW(menu, MF_SEPARATOR, 0, sep.as_ptr());
+}
+
 unsafe fn show_menu(hwnd: HWND) {
     let menu = CreatePopupMenu();
     if menu == 0 { return; }
 
-    let state = format!("Rust {} · :{} / 桥 :{}/{}",
+    let state = format!("AgentDash {} · HTTP :{} · 桥 :{}/{}",
         config::version(), config::port(), config::cam_port(), config::mic_port());
-    let state = winutil::wide(&state);
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, state.as_ptr());
+    add_item(menu, 0, &state, MF_STRING | MF_GRAYED);
+    add_item(menu, 0, &phone_line(), MF_STRING | MF_GRAYED);
+    add_item(menu, ID_UPDATE, &update_line(), MF_STRING);
+    add_sep(menu);
 
-    let items: [(i32, &str); 5] = [
-        (ID_OPEN, "打开看板 / Open dashboard"),
-        (ID_PAIR, "允许新设备配对（2分钟）/ Allow pairing"),
-        (ID_PORT_FIX, "修复端口被系统占用（UAC）/ Fix reserved ports"),
-        (ID_AUTOSTART, "开机自启 / Autostart"),
-        (ID_EXIT, "退出 / Exit"),
-    ];
-    for (id, label) in items {
-        let text = winutil::wide(label);
-        let flags = if id == ID_AUTOSTART && autostart_read().is_some() {
-            MF_STRING | MF_CHECKED
-        } else {
-            MF_STRING
-        };
-        AppendMenuW(menu, flags, id as usize, text.as_ptr());
-    }
-    let sep: [u16; 1] = [0];
-    AppendMenuW(menu, MF_SEPARATOR, 0, sep.as_ptr());
+    add_item(menu, ID_OPEN_DESKTOP, &t("tray_home"), MF_STRING);
+    add_item(menu, ID_OPEN_DASH, &t("desk_m1"), MF_STRING);
+    add_item(menu, ID_OPEN_SETUP, &t("desk_m2"), MF_STRING);
+    add_item(menu, ID_BUY, &t("lic_buy"), MF_STRING);
+    add_item(menu, ID_LICENSE, &t("desk_m3"), MF_STRING);
+    add_item(menu, ID_COPY_URL, &t("desk_m4"), MF_STRING);
+    add_item(menu, ID_USB_TETHER, &t("desk_m5"), MF_STRING);
+    add_item(menu, ID_PAIR, &t("desk_pair"), MF_STRING);
+    add_sep(menu);
+
+    add_item(menu, ID_RESTART, &t("desk_m6"), MF_STRING);
+    add_item(menu, ID_RETRY_INSTALL, &t("desk_m7"), MF_STRING);
+    add_item(menu, ID_OPEN_LOGS, &t("desk_m8"), MF_STRING);
+    add_item(menu, ID_AUDIO_FIX, &t("desk_m9"), MF_STRING);
+    add_item(menu, ID_FIREWALL_FIX, &t("desk_m10"), MF_STRING);
+    add_item(menu, ID_PORT_FIX, &t("desk_m13"), MF_STRING);
+    let auto_flags = if autostart_read().is_some() { MF_STRING | MF_CHECKED } else { MF_STRING };
+    add_item(menu, ID_AUTOSTART, &t("desk_m11"), auto_flags);
+    let lang_label = if config::locale().starts_with("en") { t("tray_lang_en") } else { t("tray_lang_zh") };
+    add_item(menu, ID_LANG, &lang_label, MF_STRING);
+    add_sep(menu);
+    add_item(menu, ID_QUIT, &t("desk_m12"), MF_STRING);
 
     let mut pt = mem::zeroed();
     GetCursorPos(&mut pt);
@@ -272,11 +571,24 @@ unsafe fn show_menu(hwnd: HWND) {
     Shell_NotifyIconW(NIM_SETFOCUS, &mem::zeroed());
 
     match cmd {
-        x if x == ID_OPEN as i32 => open_dashboard(),
+        x if x == ID_OPEN_DESKTOP as i32 => open_desktop(),
+        x if x == ID_OPEN_DASH as i32 => open_dashboard(),
+        x if x == ID_OPEN_SETUP as i32 => open_setup(),
+        x if x == ID_BUY as i32 => open_buy(),
+        x if x == ID_LICENSE as i32 => open_license(),
+        x if x == ID_COPY_URL as i32 => copy_phone_url(),
+        x if x == ID_USB_TETHER as i32 => usb_tether(),
         x if x == ID_PAIR as i32 => open_pair_window(),
+        x if x == ID_RESTART as i32 => restart_service(),
+        x if x == ID_RETRY_INSTALL as i32 => retry_install_apk(),
+        x if x == ID_OPEN_LOGS as i32 => open_logs(),
+        x if x == ID_AUDIO_FIX as i32 => audio_fix(),
+        x if x == ID_FIREWALL_FIX as i32 => firewall_fix(),
         x if x == ID_PORT_FIX as i32 => port_fix(),
         x if x == ID_AUTOSTART as i32 => autostart_toggle(),
-        x if x == ID_EXIT as i32 => { PostMessageW(hwnd, WM_CLOSE, 0, 0); }
+        x if x == ID_LANG as i32 => toggle_language(),
+        x if x == ID_UPDATE as i32 => update_click(),
+        x if x == ID_QUIT as i32 => quit_app(),
         _ => {}
     }
 }
@@ -287,7 +599,7 @@ unsafe fn handle_cmd(hwnd: HWND, cmd: TrayCmd) {
             let body = format!(
                 "AgentDash 配对请求 / Pair request\n来自 / From: {}\n\n允许这台设备连接？\nAllow this device?", ip);
             let text = winutil::wide(&body);
-            let cap = winutil::wide("AgentDash Rust");
+            let cap = winutil::wide("AgentDash");
             let ret = MessageBoxW(hwnd, text.as_ptr(), cap.as_ptr(), MB_YESNO | MB_ICONQUESTION);
             pair_auth::confirm(&nonce, ret == IDYES);
         }
@@ -298,7 +610,7 @@ unsafe fn handle_cmd(hwnd: HWND, cmd: TrayCmd) {
 unsafe fn tray_thread(rx: mpsc::Receiver<TrayCmd>) {
     let instance = GetModuleHandleW(std::ptr::null());
     let class_name = winutil::wide(&format!("AgentDashRustTray_{}", std::process::id()));
-    let title = winutil::wide("AgentDash Rust Tray");
+    let title = winutil::wide("AgentDash Tray");
     let mut wc: WNDCLASSEXW = mem::zeroed();
     wc.cbSize = mem::size_of::<WNDCLASSEXW>() as u32;
     wc.style = 0;
@@ -322,7 +634,7 @@ unsafe fn tray_thread(rx: mpsc::Receiver<TrayCmd>) {
         ChangeWindowMessageFilterEx(hwnd, taskbar, MSGFLT_ALLOW, std::ptr::null_mut());
     }
     add_icon(hwnd);
-    notify("Rust 验证版已启动 / Rust validation build started");
+    notify(&format!("AgentDash {} 已启动", config::version()));
 
     let mut msg: MSG = mem::zeroed();
     loop {
@@ -373,5 +685,21 @@ mod tests {
     fn gate_can_disable_tray() {
         // 静态闸门会检查这个开关，保证测试机不会弹 MessageBox / UAC。
         assert!(include_str!("tray.rs").contains("AGENTDASH_RUST_TRAY"));
+    }
+
+    #[test]
+    fn menu_has_all_python_parity_items() {
+        let src = include_str!("tray.rs");
+        for key in ["tray_home", "desk_m1", "desk_m2", "lic_buy", "desk_m3", "desk_m4",
+                    "desk_m5", "desk_pair", "desk_m6", "desk_m7", "desk_m8", "desk_m9",
+                    "desk_m10", "desk_m11", "desk_m12", "desk_m13", "tray_lang_zh"] {
+            assert!(src.contains(&format!("\"{}\"", key)), "missing {}", key);
+        }
+    }
+
+    #[test]
+    fn labels_resolve_from_bundled_ui_strings() {
+        assert_ne!(t("desk_m1"), "desk_m1");
+        assert_ne!(t("desk_m12"), "desk_m12");
     }
 }

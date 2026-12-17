@@ -362,6 +362,15 @@ pub fn activate(body: &str) -> String {
     format!("{{\"ok\":true,\"kind\":\"voucher\",\"status\":{}}}", status_json())
 }
 
+pub fn buy_url() -> String {
+    let fp = fingerprint();
+    if fp.is_empty() {
+        BUY_URL.to_string()
+    } else {
+        format!("{}?client_reference_id={}", BUY_URL, fp)
+    }
+}
+
 pub fn open_buy_json() -> String {
     format!("{{\"ok\":true,\"url\":{}}}", json::escape(BUY_URL))
 }
