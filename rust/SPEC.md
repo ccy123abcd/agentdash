@@ -264,6 +264,15 @@
   `runtime/python/` 白名单会误报）。
 - 闸门 `tools/test_rust_v024.py` 17/17；v021 闸门同步新清理脚本 10/10。
 
+### r0.25（2026-12-17）：应用图标 + 电脑端快捷方式
+- `dashboard/agent.ico` 改为 `tools/make_app_icon.py` 生成的多尺寸图标（16~256），
+  深色圆角底 + 蓝绿资源条，对齐 APK/PWA 品牌；≤24px 用 3 根粗条，≥32px 4 根条 + 基线。
+- `rust/tools/make_shortcuts.bat`：首次启动由打包启动器调用，在桌面与开始菜单创建
+  `AgentDash 灵枢.lnk`（目标 `start-rust-test.bat`，图标 `dashboard\agent.ico`，工作目录安装根）；
+  只补缺不覆盖；支持 `AGENTDASH_SHORTCUT_DIR` 供闸门重定向到临时目录。
+- 包内新增 ASCII 启动器副本 `start-rust-test.bat`（与 `启动AgentDash.bat` 同内容）。
+- 闸门 `tools/test_rust_v025.py` 18/18。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

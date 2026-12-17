@@ -1,5 +1,18 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.25 · 2026-12-17 · 桌面应用图标 + 安装后自动创建电脑端快捷方式
+- 用户反馈：安装完电脑端也要有桌面快捷方式；图标也要设计。
+- **新应用图标**：`tools/make_app_icon.py` 生成 `dashboard/agent.ico` 多尺寸（16/20/24/32/48/64/128/256），
+  口径对齐手机 APK 图标与看板：深色圆角底板 + 蓝绿资源条；小尺寸（≤24）用 3 根粗条，
+  大尺寸 4 根条 + 基线，超采样 BOX 缩小，替换原来 64px 单尺寸绿点。
+- **快捷方式**：新增 `rust/tools/make_shortcuts.bat`（CRLF + 纯 ASCII + 单行 PowerShell），
+  用 `WScript.Shell` 在桌面和开始菜单创建 `AgentDash 灵枢.lnk`，目标为包内启动器、
+  图标为 `dashboard\agent.ico`、工作目录为安装根；只补缺不覆盖已有快捷方式。
+  打包启动器首启自动调用；包内同时写 `start-rust-test.bat`（ASCII 副本）供快捷方式/自启指向。
+- 本机已把桌面 `.bat` 启动器换成带图标的 `AgentDash 灵枢.lnk`。
+- 闸门 `tools/test_rust_v025.py` 18/18（含临时目录干跑生成 .lnk 并回读目标/图标/工作目录）。
+- **回滚**：`git reset --hard rv0.24`。
+
 ## r0.24 · 2026-12-17 · 修「手机连旧 Python 服务导致麦克风图标停用」+ 干净环境依赖随包
 - 用户反馈：手机看板左下角麦克风图标灰色「停用」、媒体卡写「手机在推，电脑没收到」，
   但 Rust `/api/mic/status` 是 on:true / usb / frames 在涨。

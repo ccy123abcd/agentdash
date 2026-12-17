@@ -229,7 +229,7 @@ def build_stage(stage, version):
               INSTALL_DEPS_BAT)
 
     for name in ("fix_port_reserve_rust.bat", "switch_to_rust.bat", "switch_to_python.bat",
-                 "cleanup_old.bat"):
+                 "cleanup_old.bat", "make_shortcuts.bat"):
         copy_one(root, "rust/tools/" + name, "rust/tools/" + name)
 
     launch = """@echo off
@@ -251,6 +251,7 @@ set AGENTDASH_RUST_MIC_PORT=8869
 echo Cleaning up any old AgentDash process (Rust + legacy Python, ports 18865/8866/8868/8869)...
 if exist "%~dp0rust\\tools\\cleanup_old.bat" call "%~dp0rust\\tools\\cleanup_old.bat"
 if exist "%~dp0rust\\tools\\install_deps.bat" call "%~dp0rust\\tools\\install_deps.bat"
+if exist "%~dp0rust\\tools\\make_shortcuts.bat" call "%~dp0rust\\tools\\make_shortcuts.bat"
 set AGENTDASH_PYTHON=%~dp0runtime\\python\\python.exe
 set AGENTDASH_ZOOMCAM=%~dp0zoomcam\\zoomcam.py
 echo First run generates a fresh token in dashboard\\apps.json.
@@ -266,6 +267,8 @@ echo Rust service stopped.
 pause
 """
     write_bat(os.path.join(root, "启动AgentDash.bat"), launch)
+    # ASCII-named copy for shortcuts / HKCU Run / tests (same content, %~dp0 resolves here).
+    write_bat(os.path.join(root, "start-rust-test.bat"), launch)
     return root
 
 
