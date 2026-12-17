@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Rust 验证版独立包：只打 Rust 需要的文件，绝不带 Python token/运行时。
+"""AgentDash 电脑端 Rust 正式版独立包。
+
+r0.24 起包内自带 runtime/python + zoomcam.py + AgentDash.apk + 官方 OBS/VB-CABLE
+依赖（首启按需静默安装），新机器不再依赖开发机上的 Python 残留；仍然绝不带
+任何 token / 本机配置（apps.json 模板为空对象，隐私扫描命中就不出包）。
 
 用法：
   runtime/python/python.exe rust/tools/package_rust.py
   runtime/python/python.exe rust/tools/package_rust.py --allow-untagged --output <临时zip>
 """
 import argparse
+import fnmatch
+import hashlib
 import os
 import shutil
 import subprocess
@@ -17,6 +23,84 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RUST = os.path.join(ROOT, "rust")
 EXE = os.path.join(RUST, "target", "release", "agentdash-rust.exe")
+
+# r0.24：干净环境依赖。复制时和 Python 正式包同一套排除口径，
+# 绝把 __pycache__ / .pyc（嵌着开发机绝对路径）/ 运行态配置带进交付件。
+IGNORE_PATTERNS = (
+    "__pycache__", "*.pyc", "*.pyo", "*.log", "*.npy", "*.pid",
+    "apps.json", "apps.json*", "ui-preview.html", "test_launch.py",
+    "selftest.py", "make_readme.py", "license_state.json*",
+    "device_id.json*", "*.tmp", "*.key", "*.pem", "*.bak",
+    "voucher_payload.json", "voucher_codes.txt", ".port",
+)
+
+# 与 installer/fetch_deps.py 的固定哈希一致；不对就拒绝出包。
+EXPECTED_DEPS = {
+    "OBS-Studio-33.0.3-Windows-x64-Installer.exe":
+        ("700be33c01468c2a1e43820bbcc49ba914f570f0f82250022bb680fba43b2a67", 193809816),
+    "VBCABLE_Driver_Pack46.zip":
+        ("bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90", 1324680),
+}
+
+# r0.24：首启依赖安装。CRLF + 纯 ASCII + 单行 PowerShell，不用 ^ 折行。
+# 用 [char]34 拼引号，避免在 cmd 的双引号参数里再嵌双引号。
+INSTALL_DEPS_BAT = r"""@echo off
+chcp 65001 >nul
+setlocal
+set ROOT=%~dp0
+echo Checking AgentDash dependencies (UAC may appear on first run)...
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$has = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'OBS Studio*' }; if (-not $has) { $exe=Join-Path $env:ROOT 'deps\OBS-Studio-33.0.3-Windows-x64-Installer.exe'; if (Test-Path $exe) { Write-Host 'Installing OBS Studio...'; Start-Process -FilePath $exe -ArgumentList '/S' -Verb RunAs -Wait } }"
+if errorlevel 1 echo OBS install failed; continuing.
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$has = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DriverDesc } | Where-Object { $_ -match 'CABLE|VB-Audio' }; if (-not $has) { $py=Join-Path $env:ROOT 'runtime\python\python.exe'; $zc=Join-Path $env:ROOT 'dashboard\install_vbcable.py'; $zip=Join-Path $env:ROOT 'deps\VBCABLE_Driver_Pack46.zip'; if ((Test-Path $py) -and (Test-Path $zc) -and (Test-Path $zip)) { $q=[char]34; $arg=$q+$zc+$q+' '+$q+$zip+$q; Write-Host 'Installing VB-CABLE...'; Start-Process -FilePath $py -ArgumentList $arg -Verb RunAs -Wait } }"
+if errorlevel 1 echo VB-CABLE install failed; continuing.
+
+echo Dependency check done.
+endlocal
+"""
+
+# r0.24：Rust 页面渲染桥。token 走 stdin，绝不进命令行 / 日志。
+RENDER_PAGE_PY = '''# -*- coding: utf-8 -*-
+"""Render AgentDash setup/desktop/homescreen pages from the bundled Python templates."""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+req = json.loads(sys.stdin.read())
+page = req.get("page") or "desktop"
+lang = req.get("lang") or "zh"
+token = req.get("token") or ""
+port = int(req.get("port") or 18865)
+host = req.get("host") or ""
+ips = req.get("ips") or []
+
+if page == "setup":
+    import setup_page
+    pairs = []
+    for i, ip in enumerate(ips):
+        pairs.append(["USB" if i == 0 else "WiFi", ip])
+    html = setup_page.render(lang, ips=pairs, token=token, port=port)
+elif page == "desktop":
+    import desktop_page
+    addr = ""
+    if ips:
+        addr = "http://%s:%d/" % (ips[0], port)
+        if token:
+            addr += "?k=" + token
+    html = desktop_page.render(lang, token, host, addr)
+elif page == "homescreen":
+    import homescreen_page
+    html = homescreen_page.render(lang, bool(token))
+else:
+    html = ""
+
+sys.stdout.write(html)
+'''
 
 
 def read_version():
@@ -61,6 +145,38 @@ def write_bat(path, text):
         f.write(text)
 
 
+def copy_tree(stage, src_rel, dst_rel):
+    """复制运行目录，但按 IGNORE_PATTERNS 排除缓存/日志/本机配置。"""
+    src = os.path.join(ROOT, src_rel)
+    if not os.path.isdir(src):
+        raise SystemExit("missing source dir: " + src_rel)
+    dst = os.path.join(stage, dst_rel)
+    os.makedirs(dst, exist_ok=True)
+    for dirpath, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in IGNORE_PATTERNS]
+        rel = os.path.relpath(dirpath, src)
+        out_dir = dst if rel == "." else os.path.join(dst, rel)
+        os.makedirs(out_dir, exist_ok=True)
+        for name in files:
+            if any(fnmatch.fnmatch(name, pat) for pat in IGNORE_PATTERNS):
+                continue
+            shutil.copy2(os.path.join(dirpath, name), os.path.join(out_dir, name))
+
+
+def verify_dep(name):
+    sha, size = EXPECTED_DEPS[name]
+    path = os.path.join(ROOT, "installer", "deps", name)
+    if not os.path.isfile(path) or os.path.getsize(path) != size:
+        raise SystemExit("dependency missing or size mismatch: " + name)
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    if h.hexdigest() != sha:
+        raise SystemExit("dependency sha256 mismatch: " + name)
+    return path
+
+
 def build_stage(stage, version):
     base = "AgentDash-Rust-" + version
     root = os.path.join(stage, base)
@@ -84,12 +200,33 @@ def build_stage(stage, version):
     # r0.10：兑换码清单只有 hash + 签名 + 公钥，没有明文码；可随包分发。
     for name in ("voucher_manifest.json", "voucher_pubkey.json"):
         copy_one(root, "dashboard/" + name, "dashboard/" + name)
+    # r0.24：三个说明页继续复用 Python 模板，Rust 只负责传参。
+    for name in ("setup_page.py", "desktop_page.py", "homescreen_page.py",
+                 "i18n.py", "update_check.py"):
+        copy_one(root, "dashboard/" + name, "dashboard/" + name)
+    copy_tree(root, "dashboard/_vendor", "dashboard/_vendor")
+    write_text(os.path.join(root, "dashboard", "render_page.py"), RENDER_PAGE_PY)
     copy_one(root, "server/assets/tray.ico", "server/assets/tray.ico")
 
     # r0.16：USB 网络共享自动开启需要 adb（独立包不再依赖 Python 仓库的 platform-tools）。
     # 只带 adb 必需的 3 个二进制 + 官方 NOTICE，不带 fastboot 等无关工具。
     for name in ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "NOTICE.txt"):
         copy_one(root, "platform-tools/" + name, "platform-tools/" + name)
+
+    # r0.24：干净环境依赖。Python 只用来喂虚拟摄像头/装虚拟声卡，
+    # Rust 本体不依赖 Python；这些文件让新机器不再需要开发机残留。
+    copy_tree(root, "runtime/python", "runtime/python")
+    copy_one(root, "zoomcam/zoomcam.py", "zoomcam/zoomcam.py")
+    copy_one(root, "dashboard/install_vbcable.py", "dashboard/install_vbcable.py")
+    copy_one(root, "tools/audio_route.py", "tools/audio_route.py")
+    copy_one(root, "apk/AndroidManifest.xml", "apk/AndroidManifest.xml")
+    copy_one(root, "apk/dist/agent-dash.apk", "apk/dist/agent-dash.apk")
+    for name in EXPECTED_DEPS:
+        verify_dep(name)
+        copy_one(root, "installer/deps/" + name, "deps/" + name)
+
+    write_bat(os.path.join(root, "rust", "tools", "install_deps.bat"),
+              INSTALL_DEPS_BAT)
 
     for name in ("fix_port_reserve_rust.bat", "switch_to_rust.bat", "switch_to_python.bat",
                  "cleanup_old.bat"):
@@ -102,19 +239,23 @@ for /f "usebackq delims=" %%v in ("%~dp0VERSION") do set VER=%%v
 title AgentDash Rust %VER%
 
 echo ============================================
-echo   AgentDash Rust %VER% (standalone package)
-echo   HTTP 18865 / cam 18868 / mic 18869
-echo   Python production 8865 is NOT touched.
+echo   AgentDash %VER%
+echo   HTTP 18865 / cam 8868 / mic 8869
 echo ============================================
 echo.
 set AGENTDASH_RUST_TRAY=1
-echo Cleaning up any old AgentDash Rust process (ports 18865/8866/8868/8869)...
+set AGENTDASH_RUST_PORT=18865
+set AGENTDASH_RUST_BRIDGE=1
+set AGENTDASH_RUST_CAM_PORT=8868
+set AGENTDASH_RUST_MIC_PORT=8869
+echo Cleaning up any old AgentDash process (Rust + legacy Python, ports 18865/8866/8868/8869)...
 if exist "%~dp0rust\\tools\\cleanup_old.bat" call "%~dp0rust\\tools\\cleanup_old.bat"
-rem Optional virtual camera: point these two vars at a Python runtime + zoomcam.py
-rem to reuse the existing Python virtual-camera feeder (package carries neither).
+if exist "%~dp0rust\\tools\\install_deps.bat" call "%~dp0rust\\tools\\install_deps.bat"
+set AGENTDASH_PYTHON=%~dp0runtime\\python\\python.exe
+set AGENTDASH_ZOOMCAM=%~dp0zoomcam\\zoomcam.py
 echo First run generates a fresh token in dashboard\\apps.json.
 echo Pair from phone: tray -^> allow pairing (2 min) -^> confirm on PC.
-echo Close this window to stop the Rust validation server.
+echo Close this window to stop the AgentDash service.
 echo.
 
 start "" "http://127.0.0.1:18865"
@@ -124,20 +265,25 @@ echo.
 echo Rust service stopped.
 pause
 """
-    write_bat(os.path.join(root, "启动Rust验证版.bat"), launch)
+    write_bat(os.path.join(root, "启动AgentDash.bat"), launch)
     return root
 
 
-def privacy_scan(root):
-    files = []
-    for dirpath, _, names in os.walk(root):
-        for n in names:
-            files.append(os.path.join(dirpath, n))
-    cmd = [sys.executable, os.path.join(ROOT, "tools", "scan_private.py")] + files
+def privacy_scan(out):
+    # r0.24：改扫最终 zip。scan_private 对散文件只拿 basename，认不出
+    # runtime/python/ 这类目录白名单，会把官方 Python 二进制里的构建机路径误报；
+    # 扫 zip 时条目名带完整相对路径，口径和 Python 正式包一致。
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "scan_private.py"), out]
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-    sys.stdout.write(r.stdout)
-    sys.stderr.write(r.stderr)
+    if r.stdout.strip():
+        sys.stdout.write(r.stdout)
+    if r.stderr.strip():
+        sys.stderr.write(r.stderr)
     if r.returncode != 0:
+        try:
+            os.remove(out)
+        except OSError:
+            pass
         raise SystemExit("privacy scan failed; package not written")
 
 
@@ -163,12 +309,12 @@ def main():
         apps = os.path.join(root, "dashboard", "apps.json")
         if open(apps, encoding="utf-8").read().strip() != "{}":
             raise SystemExit("apps.json template must be empty (no token in package)")
-        privacy_scan(root)
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for dirpath, _, names in os.walk(root):
                 for n in sorted(names):
                     p = os.path.join(dirpath, n)
                     z.write(p, os.path.relpath(p, stage).replace("\\", "/"))
+    privacy_scan(out)
     print("PACKAGE=%s" % out)
     print("VERSION=%s" % version)
     print("ENTRIES=%d" % len(zipfile.ZipFile(out).namelist()))

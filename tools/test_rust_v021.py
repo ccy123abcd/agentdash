@@ -53,12 +53,18 @@ def main():
 
     pkg = open(PACKAGE, encoding="utf-8").read()
     check("打包模板用 write_bat 写 .bat",
-          "def write_bat(" in pkg and 'write_bat(os.path.join(root, "启动Rust验证版.bat"), launch)' in pkg)
+          "def write_bat(" in pkg
+          and 'write_bat(os.path.join(root, "启动AgentDash.bat"), launch)' in pkg)
 
     dry = text.replace("Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue",
-                       "Write-Output ('WOULD_KILL_WATCHDOG=' + $p.ProcessId)")
+                       "Write-Output ('WOULD_KILL=' + $p.ProcessId)")
     dry = dry.replace("taskkill /IM agentdash-rust.exe /F >nul 2>&1", "echo WOULD_TASKKILL")
+    dry = dry.replace("Remove-ItemProperty -Path $k -Name $x.Name -ErrorAction SilentlyContinue",
+                      "Write-Output ('WOULD_DEL_RUN=' + $x.Name)")
+    dry = dry.replace("& reg.exe export 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' $bk /y | Out-Null;",
+                      "Write-Output 'WOULD_BACKUP_RUN';")
     dry = dry.replace(' } }" >nul 2>&1', ' } }"')
+    dry = dry.replace(' } } }" >nul 2>&1', ' } } }"')
     tmp = os.path.join(tempfile.gettempdir(), "v021_cleanup_gate.bat")
     with open(tmp, "wb") as f:
         f.write(dry.encode("utf-8"))
@@ -70,10 +76,16 @@ def main():
     check("干跑无 cmd/PowerShell 解析错误", "not recognized" not in err and "CommandNotFound" not in err,
           err[-500:])
     check("干跑执行到 taskkill", "WOULD_TASKKILL" in out, out[-300:])
-    if "WOULD_KILL_WATCHDOG=" in out:
-        check("干跑识别到 watchdog", True, out.strip().splitlines()[0])
+    if "WOULD_KILL=" in out:
+        check("干跑识别到进程", True, out.strip().splitlines()[0][:120])
     else:
-        skip("干跑识别到 watchdog", "本机当前无 agentdash-rust watchdog 进程")
+        skip("干跑识别到进程", "本机当前无 agentdash-rust watchdog 进程")
+    if "WOULD_DEL_RUN=" in out:
+        check("干跑识别到旧 Python 自启值", True,
+              [l for l in out.splitlines() if "WOULD_DEL_RUN=" in l][0][:120])
+    else:
+        skip("干跑识别到旧 Python 自启值", "本机 Run 中已无旧 Python 项")
+    check("干跑不误删 AgentDashRust 自启值", "WOULD_DEL_RUN=AgentDashRust" not in out, out[-300:])
 
     print("RESULT pass=%d fail=%d skip=%d" % (OK, FAIL, SKIP))
     sys.exit(1 if FAIL else 0)

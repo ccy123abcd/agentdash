@@ -1,4 +1,4 @@
-//! AgentDash 电脑端 Rust 验证版（r0.xx 独立版本线）
+//! AgentDash 电脑端 Rust 正式版（r0.xx 独立版本线）
 //!
 //! 一期：HTTP 看板骨架 + 静态前端 + UDP 发现 + 只读 API + token 鉴权。
 //! 和 Python 版并行跑在不同端口，互不干扰。详见 SPEC.md。
@@ -31,6 +31,7 @@ mod metrics;
 mod mic_sample;
 mod netinfo;
 mod pair_auth;
+mod pages;
 mod quota;
 mod switch;
 mod sysinfo;
@@ -85,7 +86,7 @@ fn main() {
     // 默认（双击）：起服务 + 顺手拉独立 watchdog；--server 只起服务（watchdog 拉起时用）。
     let spawn_watchdog = !args.iter().any(|a| a == "--server");
     let port = config::port();
-    println!("=== AgentDash Rust 验证版 {} ===", config::version());
+    println!("=== AgentDash Rust {} ===", config::version());
     println!("前端: {}", config::dashboard_dir().display());
     // r0.08 独立包首启生成 token；并行验证时读现有 token，不覆盖 Python 生产配置。
     let _ = config::ensure_token();

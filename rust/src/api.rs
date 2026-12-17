@@ -297,6 +297,20 @@ pub fn dispatch(req: &Request) -> Response {
     }
 
     // ---- 只读 API ----
+    // r0.24：三个说明页沿用 Python 的页面模块渲染；token 只给本机或已配对来源。
+    if matches!(p, "/setup" | "/desktop" | "/homescreen") {
+        let cfg_token = config::token();
+        let carried = req.query_param("k").unwrap_or("");
+        let paired = !cfg_token.is_empty() && carried == cfg_token;
+        let token = if is_local(&req.peer) {
+            if paired { carried.to_string() } else { cfg_token }
+        } else if paired {
+            carried.to_string()
+        } else {
+            String::new()
+        };
+        return crate::pages::response(p.trim_start_matches('/'), req, &token);
+    }
     if p == "/api/ping" {
         return Response::json(200, &format!(
             "{{\"ok\":true,\"version\":\"{}\",\"engine\":\"rust\"}}", config::version()));

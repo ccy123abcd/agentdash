@@ -1,5 +1,28 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.24 · 2026-12-17 · 修「手机连旧 Python 服务导致麦克风图标停用」+ 干净环境依赖随包
+- 用户反馈：手机看板左下角麦克风图标灰色「停用」、媒体卡写「手机在推，电脑没收到」，
+  但 Rust `/api/mic/status` 是 on:true / usb / frames 在涨。
+- **根因（三条独立证据）**：①旧 Python 的 `AgentDashDisabledByRust` / `AgentDashWatchdog` /
+  `ZoomCam` 仍留在 HKCU Run（改名不等于停用），登录后又拉起 tray/watchdog/server，
+  占了 TCP 8865 + UDP 8866；②Rust 的 UDP 发现线程启动时 bind 失败只打印一行就退出，不重试；
+  ③手机广播只收到 Python 回的 `:8865`，WebView 打开的是旧 Python 看板，旧看板问的是旧
+  Python 的 `/api/mic/status`（false，桥在 Rust 手里）→ 图标显示停用。Rust 的 8869 一直在收流。
+- **修法**：
+  - `discovery.rs`：8866 被占用时每 2 秒重试绑定，端口释放后立刻接管回自己的端口；
+  - `cleanup_old.bat`：启动前先停旧 Python AgentDash 进程（watchdog 优先），再把旧 Python
+    自启值移出 HKCU Run（先导出 `legacy-run-backup.reg` 备份，保留 `AgentDashRust`）；
+  - 打包启动器补 `AGENTDASH_RUST_BRIDGE=1` / `CAM_PORT=8868` / `MIC_PORT=8869`
+    （手机端端口写死，之前只有测试 launcher 设了，正式包会没有音视频桥）；
+  - 包内纳入 `runtime/python`、`zoomcam.py`、`AgentDash.apk`、OBS 33.0.3 官方安装包、
+    VB-CABLE 官方驱动包；首启 `install_deps.bat` 先查注册表/驱动，缺了才 UAC 静默安装；
+    启动器把 `AGENTDASH_PYTHON` / `AGENTDASH_ZOOMCAM` 指向包内文件；
+  - `/setup` `/desktop` `/homescreen` 接上 Python 页面模板（`pages.rs` + `render_page.py`，
+    token 走 stdin）；隐私扫描改为扫最终 zip（散文件模式认不出 runtime/python 白名单）。
+- **闸门**：`tools/test_rust_v024.py` 17/17（含隔离实例实测：先占住发现端口 → 释放 →
+  Rust 自动接管并回自己的端口）；v021 闸门同步新清理脚本（干跑不删注册表）10/10。
+- **回滚**：`git reset --hard rv0.23`。
+
 ## r0.23 · 2026-12-16 · mic 唤醒改由 mic_auto 驱动（r0.22 真机终验补刀）
 - r0.22 真机双击后 5 分钟，手机服务仍在待机、str 没连上。回读证据：
   `/api/ping`=r0.22、意图文件 `{"cam":false,"mic":false}` 每 5s 在刷新、

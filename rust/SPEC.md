@@ -244,6 +244,26 @@
   cam 仍严格 `intent.cam && pro`，隐私红线不动。
 - 闸门 `tools/test_rust_v023.py` 5/5，单测 109/109。
 
+### r0.24（2026-12-17）：旧 Python 共存接管 + 干净环境依赖
+- **发现端口接管**：`discovery::serve()` 在 8866 被占用时不再退出，每 2 秒重试 bind；
+  端口释放后自动接管回包，手机零改动重新发现到 Rust 端口。
+- **旧版接管**：`cleanup_old.bat` 除清旧 Rust 外，按命令行停掉旧 Python AgentDash
+  （watchdog 优先，再 tray/server/mic_worker/zoomcam），并把 HKCU Run 里旧的
+  AgentDash/ZoomCam 值移出（先导出 `legacy-run-backup.reg` 备份；`AgentDashRust` 保留）。
+- **包内依赖（r0.24 起正式包口径）**：`runtime/python`、`zoomcam/zoomcam.py`、
+  `apk/dist/agent-dash.apk`、`deps/OBS-Studio-33.0.3-Windows-x64-Installer.exe`、
+  `deps/VBCABLE_Driver_Pack46.zip`；`install_deps.bat` 每次启动先查 OBS 卸载项与
+  VB-CABLE 音频类驱动，缺失才 `RunAs` 静默安装。打包脚本内置两份依赖的固定 sha256/大小校验，
+  复制 `runtime/python` 时按 Python 正式包口径排除 `__pycache__`/`.pyc`/本机配置。
+- **启动器**：`启动AgentDash.bat` 显式设 `AGENTDASH_RUST_BRIDGE=1`、`CAM_PORT=8868`、
+  `MIC_PORT=8869`、`AGENTDASH_PYTHON`、`AGENTDASH_ZOOMCAM`（手机端端口写死 8868/8869）。
+- **说明页**：`/setup`、`/desktop`、`/homescreen` 由 `pages.rs` 通过 `render_page.py`
+  （stdin 传参，token 不进命令行/日志）调用随包 Python 页面模板渲染；非本机且未带正确
+  `?k=` 时只显示说明不给凭证。
+- **隐私扫描**：改扫最终 zip（`scan_private.py` 对散文件只取 basename，认不出
+  `runtime/python/` 白名单会误报）。
+- 闸门 `tools/test_rust_v024.py` 17/17；v021 闸门同步新清理脚本 10/10。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，
