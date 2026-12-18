@@ -1,5 +1,18 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.29 · 2026-12-17 · 修电脑端浏览器直接打开页面空白（回环 token 注入）
+- **用户反馈：电脑端页面打开后内容全是空的**。定位：页面必须带 `?k=<token>` 才能把 token
+  写进 localStorage；用户直接打开 `http://127.0.0.1:18865/` 时没有 token → `/api/config` 403 →
+  前端 `CFG.blocks` 为空 → 所有 `[data-blk]` 卡片被隐藏 → 主区域一片黑。
+- `api.rs` `serve_index()`：对「来源是回环 IP **且** Host 头也是本机名」的请求，在 `</head>` 前注入
+  `<script>try{localStorage.setItem('agent_dash_token',"<token>");}catch(e){}</script>`；
+  新增 `host_is_loopback()` 只认 `127.0.0.1` / `localhost` / `[::1]` / `::1`（带端口会剥离），
+  外站域名 Host 不注入（防 DNS rebinding）；局域网/手机请求口径不变，`?k=` 旧路径照常工作。
+- 闸门 `tools/test_rust_v029.py` 9/9（源码条件 + 隔离实例 127.0.0.1/localhost/evil.example/?k=/config）；
+  串行单测 114/114；v027、v028 回归全过。
+- exe **2,071,552 B**；正式 zip **2,934 条目 / 239,271,759 B**，隐私扫描零命中。
+- **回滚**：`git reset --hard rv0.28`。
+
 ## r0.28 · 2026-12-17 · 修「录音尾音被吃」+ 托盘右键回调 + 自动更新端到端 + Setup 安装器
 - **录音尾音被吃（用户反馈多个软件点发送时最后几个字听不到）**：定位到 Rust `audio_sink.rs`
   旧实现只有 100ms 预缓冲 + 2 秒上限，没有水位控制与漂移补偿；手机时钟比电脑声卡快约 0.5%，

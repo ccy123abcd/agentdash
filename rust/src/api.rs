@@ -432,6 +432,22 @@ pub fn dispatch(req: &Request) -> Response {
     }
 }
 
+/// r0.29：Host 头是否是本机回环地址（防 DNS rebinding：外站域名解析到 127.0.0.1
+/// 时 Host 仍是外站域名，不能把 token 注入给这种请求）。
+fn host_is_loopback(req: &Request) -> bool {
+    let h = req.header("Host").unwrap_or("").trim().to_ascii_lowercase();
+    let name = if h.starts_with('[') {
+        // [::1]:18865 -> [::1]
+        match h.find(']') {
+            Some(i) => h[..=i].to_string(),
+            None => h.clone(),
+        }
+    } else {
+        h.split(':').next().unwrap_or("").to_string()
+    };
+    name == "127.0.0.1" || name == "localhost" || name == "[::1]" || name == "::1"
+}
+
 fn serve_index(req: &Request) -> Response {
     let raw = match fs::read(config::dashboard_dir().join("index.html")) {
         Ok(b) => b,
@@ -453,6 +469,24 @@ fn serve_index(req: &Request) -> Response {
     html = html.replace("__AGENT_DESKTOP__", if desktop { "true" } else { "false" });
     html = html.replace("__AGENT_PLAY__", if play { "true" } else { "false" });
     html = html.replace("__I18N__", &strings);
+
+    // r0.29：电脑浏览器直接打开 http://127.0.0.1:<端口>/ 时 URL 没有 ?k=token，
+    // 前端拿不到 token → /api/config 403 → CFG.blocks 为空 → 布局把所有卡片隐藏，
+    // 主区域一片黑（用户反馈）。这里只对「来源是回环 IP 且 Host 也是本机名」的
+    // 请求把当前 token 写进 localStorage；局域网/手机请求不注入，口径不变。
+    if is_local(&req.peer) && host_is_loopback(req) {
+        let tok = config::token();
+        if !tok.is_empty() {
+            let js = format!(
+                "<script>try{{localStorage.setItem('agent_dash_token',{});}}catch(e){{}}</script>",
+                crate::json::escape(&tok));
+            if let Some(pos) = html.find("</head>") {
+                html.insert_str(pos, &js);
+            } else {
+                html.push_str(&js);
+            }
+        }
+    }
 
     Response::bytes(200, "text/html; charset=utf-8", html.into_bytes())
 }

@@ -300,6 +300,12 @@
   `cmd /c start start-rust-test.bat` 保留启动器环境变量。
 - 闸门 `tools/test_rust_v028.py` 17/17；串行单测 114/114。
 
+### r0.29（2026-12-17）：电脑端浏览器直接打开页面空白修复
+- `api.rs` `serve_index()`：回环来源且 Host 为本机名（`127.0.0.1`/`localhost`/`[::1]`/`::1`）时，
+  在 `</head>` 前注入 `localStorage.setItem('agent_dash_token', "<token>")`；外站 Host 不注入
+  （防 DNS rebinding），局域网/手机请求与 `?k=` 路径不变。
+- 闸门 `tools/test_rust_v029.py` 9/9；串行单测 114/114。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，
