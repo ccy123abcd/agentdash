@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 """生成桌面 / 安装器用的 AgentDash 应用图标（dashboard/agent.ico）。
 
-品牌口径对齐手机 APK 图标与看板 PWA 图标：深色圆角底板 + 蓝绿资源条。
-小尺寸单独取舍（16/20/24 用 3 根粗条，32 以上用 4 根条），超采样后 BOX 缩小，
-避免小图标糊成一团或出现描边振铃。
+优先使用仓库里的设计源图 dashboard/agent-icon.png（512x512 RGBA），
+按 16/20/24/32/48/64/128/256 多尺寸 LANCZOS 缩放生成 ico；
+源图不存在时退回旧的程序化绘制（深色圆角底板 + 蓝绿资源条）。
 
 产出：dashboard/agent.ico（16/20/24/32/48/64/128/256 多尺寸）。
 用法：runtime/python/python.exe tools/make_app_icon.py
@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "dashboard", "agent.ico")
+SRC = os.path.join(ROOT, "dashboard", "agent-icon.png")
 
 BG = (13, 17, 23, 255)       # #0d1117 看板底色
 EDGE = (48, 54, 61, 255)     # #30363d 边框
@@ -70,12 +71,24 @@ def draw_icon(size: int) -> Image.Image:
     return img.resize((size, size), Image.BOX)
 
 
+def frames_from_source():
+    """从设计源图生成多尺寸帧；源图缺失时返回 None 走旧绘制。"""
+    if not os.path.isfile(SRC):
+        return None
+    im = Image.open(SRC).convert("RGBA")
+    return [im.resize((n, n), Image.LANCZOS) for n in SIZES]
+
+
 def main():
-    frames = [draw_icon(n) for n in SIZES]
+    frames = frames_from_source()
+    src_note = "source"
+    if frames is None:
+        frames = [draw_icon(n) for n in SIZES]
+        src_note = "procedural"
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     frames[-1].save(OUT, format="ICO", sizes=[(n, n) for n in SIZES],
                     append_images=frames[:-1])
-    print("wrote", OUT, os.path.getsize(OUT), "bytes")
+    print("wrote", OUT, os.path.getsize(OUT), "bytes", "(" + src_note + ")")
 
 
 if __name__ == "__main__":

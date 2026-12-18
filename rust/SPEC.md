@@ -282,6 +282,12 @@
   「验证版 / validation build」措辞。
 - 闸门 `tools/test_rust_v026.py` 12/12；串行单测 112/112。
 
+### r0.27（2026-12-17）：托盘/快捷方式换用设计稿图标
+- 设计源图 `dashboard/agent-icon.png`（512×512 RGBA）；`tools/make_app_icon.py` 优先从源图
+  生成多尺寸 `dashboard/agent.ico`（16~256，LANCZOS），源图缺失才退回旧程序化绘制。
+- Rust 托盘与桌面/开始菜单快捷方式统一使用 `dashboard/agent.ico`。
+- 闸门 `tools/test_rust_v027.py` 9/9。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，
