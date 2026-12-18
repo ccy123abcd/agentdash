@@ -1,4 +1,5 @@
 //! r0.30：默认播放设备守护——VB-CABLE 只给录音用，不许占用系统默认播放设备。
+//! r0.31：修正 IMMDevice.GetId 的 vtable 槽位（索引 5），恢复默认播放设备识别。
 //!
 //! 背景（用户反馈）：虚拟声卡主要是拿来录音的（手机麦克风 → CABLE Input → 转录软件选
 //! CABLE Output），但 VB-CABLE 安装/驱动刷新后 Windows 会把 "CABLE Input"（VB-Audio
@@ -74,6 +75,9 @@ struct DeviceVtbl {
     _addref: usize,
     _release: usize,
     _activate: usize,
+    // IMMDevice 的 GetId 在 vtable 索引 5：IUnknown 3 个 + Activate + 一个填充槽。
+    // r0.31 之前少了这个填充槽，误把索引 4 当 GetId，导致端点 ID 全为空。
+    _pad: usize,
     // HRESULT GetId(LPWSTR *ppstrId)
     get_id: unsafe extern "system" fn(*mut c_void, *mut *mut u16) -> HRESULT,
     _get_state: usize,
@@ -614,5 +618,19 @@ mod tests {
         assert_eq!(IID_IPOLICYCONFIG_WIN10.data1, 0x568b9108);
         // SetDefaultEndpoint 在 vtable 索引 13（13 个占位槽位之后）。
         assert_eq!(std::mem::size_of::<PolicyConfigVtbl>(), 14 * std::mem::size_of::<usize>());
+    }
+
+    #[test]
+    fn device_get_id_vtable_slot() {
+        // r0.31 回归：IMMDevice.GetId 在索引 5，不是索引 4。
+        // 少一个填充槽会让默认播放端点 ID 变空，守护误判「没有占用」。
+        assert_eq!(
+            std::mem::offset_of!(DeviceVtbl, get_id),
+            5 * std::mem::size_of::<usize>()
+        );
+        assert_eq!(
+            std::mem::size_of::<DeviceVtbl>(),
+            7 * std::mem::size_of::<usize>()
+        );
     }
 }

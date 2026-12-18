@@ -1,5 +1,20 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.31 · 2026-12-18 · 修 r0.30 默认播放设备识别（GetId vtable 槽位）
+- **r0.30 实机自检发现**：`--render-guard-once` 返回 `default:""`，而 `tools/audio_route.py render`
+  同时回读默认播放为 SONY 蓝牙音箱（高）。根因：`audio_guard.rs` 的 `DeviceVtbl` 少了一个填充槽，
+  把 `IMMDevice.GetId` 当成 vtable 索引 4；实机索引 4 返回 `0x80070057`，索引 5 才返回端点 ID。
+  端点 ID 全空 → `friendly_name()` 读不到注册表 → 守护误判「默认不是虚拟线」。
+- **修法**：`DeviceVtbl` 在 `_activate` 后补 `_pad: usize`，`get_id` 落在索引 5；新增
+  `device_get_id_vtable_slot` 单测用 `offset_of!` 锁住槽位；移除排查用的 `[dbg]` 输出。
+- **回读证据**：修复后 `--render-guard-once` →
+  `{"ok":true,"restored":false,"default":"SONY 蓝牙音箱（高）","target":"","error":""}`，
+  与 Python 工具同名；`--restore-audio` 不再有调试输出，未误改用户默认播放。
+- 闸门 `tools/test_rust_v031.py`（源码 + 单测 + CLI 与 Python 交叉核对）与 v025~v030 回归全过；
+  串行单测 **120/120**（r0.30 的 119 + 1 条槽位回归）。
+- 产物数值：构建完成后在本节回填。
+- **回滚**：`git reset --hard rv0.30`。
+
 ## r0.30 · 2026-12-18 · 修 VB-CABLE 占用默认播放 + 无窗口启动 + Rust 更新清单识别
 - **用户反馈：微信 PC 语音消息听不见（视频声音正常、手机听同一条语音正常）**；LABOR 单
   `t_a6a927394360`。根因：VB-CABLE 安装/驱动刷新后 Windows 会把它的播放端点

@@ -314,6 +314,14 @@
 - 更新检查优先读 `latest-rust.json`；线上 Python `v*` 清单报 unavailable + 说明，不再误报最新。
 - 闸门 `tools/test_rust_v030.py` 19/19；串行单测 119/119。
 
+### r0.31（2026-12-18）：修默认播放设备识别（GetId vtable 槽位）
+- r0.30 的 `audio_guard.rs` 把 `IMMDevice.GetId` 当成 vtable 索引 4，实机返回 `0x80070057`；
+  正确索引是 5。`DeviceVtbl` 补一个 `_pad: usize` 后，端点 ID 与友好名恢复正常，
+  VB-CABLE 占用检测才真正生效。
+- 新增 `device_get_id_vtable_slot` 单测（`offset_of!` 锁住索引 5），移除临时 `[dbg]` 输出。
+- 闸门 `tools/test_rust_v031.py` 用「源码 + 单测 + CLI 与 Python 工具交叉回读」三条证据验收；
+  串行单测 120/120。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，
