@@ -12,7 +12,9 @@
   与 Python 工具同名；`--restore-audio` 不再有调试输出，未误改用户默认播放。
 - 闸门 `tools/test_rust_v031.py`（源码 + 单测 + CLI 与 Python 交叉核对）与 v025~v030 回归全过；
   串行单测 **120/120**（r0.30 的 119 + 1 条槽位回归）。
-- 产物数值：构建完成后在本节回填。
+- exe **2,099,712 B**；正式 zip **2,936 条目 / 239,289,091 B**（sha256
+  `6ead2fb235db8ebc5ec7a0284d595d99ad6ec76b6c3965bbc484b5a70b0402ce`），隐私扫描零命中；
+  Setup `installer/output/AgentDash-Rust-Setup-r0.31.exe` **225,244,388 B**。
 - **回滚**：`git reset --hard rv0.30`。
 
 ## r0.30 · 2026-12-18 · 修 VB-CABLE 占用默认播放 + 无窗口启动 + Rust 更新清单识别
