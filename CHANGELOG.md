@@ -1888,3 +1888,7 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 - 闸门 `tools/test_v162_heal.py` 仍过（离线页保留重试桥 `AgentDash.offline()` 与中英文案字面量）。
 - 本版同步升号重出五件：PC zip / Setup exe / 普通 APK / Play APK / AAB（均 1.68 / 168）。
 - **回滚**：`git reset --hard v1.67`；二进制回退用 `dist/` 的 v1.67 四件。
+
+## rv0.31 → v1.69 · 2026-12-17
+
+- fix(rail): 摄像头关闭显示黄色关闭态而非异常

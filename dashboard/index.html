@@ -3390,8 +3390,10 @@ function paintRail(){
   const c = railCam || {}, m = railMic || {};
 
   // 摄像头：正常 / 无信号 / 关闭 / 异常
+  // v1.69 / r0.32：后端在正常关闭后会留 error=peer_closed，它不是异常。
+  // 只有 on=true 时仍带 error 才算故障；关闭一律走黄色 st_closed。
   const fps = Number(c.fps || 0);
-  if (c.error)                    rset('riCam', 'bad',  T('st_error'));
+  if (c.on && c.error)            rset('riCam', 'bad',  T('st_error'));
   else if (c.on && fps > 0.5)     rset('riCam', 'ok',   T('st_normal'));
   else if (c.on)                  rset('riCam', 'warn', T('st_nosignal'));
   else                            rset('riCam', 'warn', T('st_closed'));
