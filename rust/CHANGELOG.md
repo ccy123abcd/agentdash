@@ -1,5 +1,13 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.32 · 2026-12-18 · 修摄像头关闭后左下角误报异常
+- 用户反馈：多媒体页把摄像头关掉后，左下角状态栏显示红色「异常」；应当是黄色「关闭」。异常与关闭是两件事。
+- 根因：后端正常断开会把 `error` 留成 `peer_closed`，前端 `paintRail()` 先判 `if (c.error)` 再判 `on/fps`，于是「用户主动关闭」被算成异常。
+- `dashboard/index.html` 改为只在 `c.on && c.error` 时才判异常；`on=false` 一律 `warn + st_closed`（黄色）。没有新增文案，`st_closed` / `st_error` 中英键都在，i18n parity 四项全空。
+- 这是共享看板，所以 Python 线同步发 **v1.69**（`tools/test_cam_rail_closed_v169.py` 11/11）；Rust 线本版只重打包看板，不改 Rust 源码。
+- 产物数值：构建完成后在本节回填。
+- **回滚**：`git reset --hard rv0.31`。
+
 ## r0.31 · 2026-12-18 · 修 r0.30 默认播放设备识别（GetId vtable 槽位）
 - **r0.30 实机自检发现**：`--render-guard-once` 返回 `default:""`，而 `tools/audio_route.py render`
   同时回读默认播放为 SONY 蓝牙音箱（高）。根因：`audio_guard.rs` 的 `DeviceVtbl` 少了一个填充槽，

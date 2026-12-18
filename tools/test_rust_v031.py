@@ -66,8 +66,9 @@ def main():
           "offset_of!(DeviceVtbl, get_id)" in g
           and "device_get_id_vtable_slot" in g)
 
-    check("rust/VERSION 已升到 r0.31",
-          text(os.path.join(RUST, "VERSION")).strip() == "r0.31")
+    rv = text(os.path.join(RUST, "VERSION")).strip()
+    check("rust/VERSION 至少 r0.31",
+          rv.startswith("r0.") and int(rv[3:]) >= 31, rv)
     check("rust/CHANGELOG.md 已记 r0.31", "## r0.31" in text(CHANGELOG))
 
     p = subprocess.run(

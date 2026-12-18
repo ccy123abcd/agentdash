@@ -322,6 +322,12 @@
 - 闸门 `tools/test_rust_v031.py` 用「源码 + 单测 + CLI 与 Python 工具交叉回读」三条证据验收；
   串行单测 120/120。
 
+### r0.32（2026-12-18）：摄像头关闭态与异常态分离
+- `dashboard/index.html` `paintRail()`：后端正常关闭摄像头的 `error=peer_closed` 不再算异常；
+  只有 `on=true` 且带 error 才显示红色 `st_error`，`on=false` 一律黄色 `st_closed`。
+- 共享看板同改 Python 线 v1.69，闸门 `tools/test_cam_rail_closed_v169.py` 11/11；
+  Rust 本版只重打包看板，不改 Rust 源码。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，
