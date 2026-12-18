@@ -29,7 +29,7 @@
     指向的新 URL 告诉我，我改客户端常量即可。
 - 闸门 `tools/test_rust_v030.py` 19/19（源码+CLI 实跑+无窗口启动器实跑+Python v* 清单不误报）；
   串行单测 **119/119**；v025~v029 回归全过。
-- exe **2,079,232 B**；正式 zip **2,936 条目 / 239,287,993 B**（sha256 `ef4a3f881a42bc4b74cadbdab9a745810ce94e6f5f29cec0e5777c8a226e19aa`）；Setup `installer/output/AgentDash-Rust-Setup-r0.30.exe` **225,243,083 B**；隐私扫描零命中。
+- exe **2,099,712 B**；正式 zip **2,936 条目 / 239,287,993 B**（sha256 `ef4a3f881a42bc4b74cadbdab9a745810ce94e6f5f29cec0e5777c8a226e19aa`）；Setup `installer/output/AgentDash-Rust-Setup-r0.30.exe` **225,243,083 B**；隐私扫描零命中。
 - **回滚**：`git reset --hard rv0.29`。
 
 ## r0.29 · 2026-12-17 · 修电脑端浏览器直接打开页面空白（回环 token 注入）
