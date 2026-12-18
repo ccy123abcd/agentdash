@@ -5,7 +5,9 @@
 - 根因：后端正常断开会把 `error` 留成 `peer_closed`，前端 `paintRail()` 先判 `if (c.error)` 再判 `on/fps`，于是「用户主动关闭」被算成异常。
 - `dashboard/index.html` 改为只在 `c.on && c.error` 时才判异常；`on=false` 一律 `warn + st_closed`（黄色）。没有新增文案，`st_closed` / `st_error` 中英键都在，i18n parity 四项全空。
 - 这是共享看板，所以 Python 线同步发 **v1.69**（`tools/test_cam_rail_closed_v169.py` 11/11）；Rust 线本版只重打包看板，不改 Rust 源码。
-- 产物数值：构建完成后在本节回填。
+- exe 仍为 **2,099,712 B**（Rust 源码未改）；正式 zip **2,936 条目 / 239,290,002 B**
+  （sha256 `3fd32326c1bc28630db4287c702a5708e76fe2d1957c8f89f419eb0bdf6ea631`），隐私扫描零命中；
+  Setup `installer/output/AgentDash-Rust-Setup-r0.32.exe` **225,245,392 B**。
 - **回滚**：`git reset --hard rv0.31`。
 
 ## r0.31 · 2026-12-18 · 修 r0.30 默认播放设备识别（GetId vtable 槽位）
