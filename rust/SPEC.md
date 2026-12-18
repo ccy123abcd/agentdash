@@ -288,6 +288,18 @@
 - Rust 托盘与桌面/开始菜单快捷方式统一使用 `dashboard/agent.ico`。
 - 闸门 `tools/test_rust_v027.py` 9/9。
 
+### r0.28（2026-12-17）：录音尾音修复 + 托盘右键回调 + 更新器端到端 + Setup
+- `audio_sink.rs` 对齐 Python `mic_bridge`：8 帧预缓冲（160ms）/18 帧上限（360ms）/超限整帧丢最旧
+  回落到 8 帧/水位闭环线性插值重采样（0.97~1.03）/新连接重置队列与漂移状态；
+  `/api/mic/status` 增加 `qms`、`under`、`drop`、`drift` 诊断。
+- `tray.rs` 回调按 `TRAY_CALLBACK`（0x8001）+ `lParam & 0xFFFF` 分发右键/双击，`NIM_SETFOCUS`
+  补齐结构体字段；右键菜单恢复。
+- `updater.rs` 测试模式可重定向安装根与清单 URL；安装 .ps1 写 UTF-8 BOM；正式分支保留用户配置、
+  更新 Run/快捷方式/钩子；本地 mock 清单端到端闸门覆盖。
+- `rust/tools/build_setup.py` 生成 Inno Setup 安装器；开机自启 Run 走
+  `cmd /c start start-rust-test.bat` 保留启动器环境变量。
+- 闸门 `tools/test_rust_v028.py` 17/17；串行单测 114/114。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

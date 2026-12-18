@@ -1,5 +1,34 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.28 · 2026-12-17 · 修「录音尾音被吃」+ 托盘右键回调 + 自动更新端到端 + Setup 安装器
+- **录音尾音被吃（用户反馈多个软件点发送时最后几个字听不到）**：定位到 Rust `audio_sink.rs`
+  旧实现只有 100ms 预缓冲 + 2 秒上限，没有水位控制与漂移补偿；手机时钟比电脑声卡快约 0.5%，
+  队列一路涨到 2 秒上限长期停住 → 停止录音时最近约 2 秒语音还在队列里没渲染出来。
+  - 对齐 Python `mic_bridge`：预缓冲 8 帧（160ms）、上限 18 帧（360ms）、超过按整帧丢最旧回落到
+    8 帧、水位闭环线性插值重采样（0.97~1.03）抵消时钟漂移、新连接清空队列重置预缓冲与漂移状态。
+  - `/api/mic/status` 新增 `qms` / `under` / `drop` / `drift` 诊断字段；单测模拟手机时钟快 0.56%
+    跑 60 秒，峰值延迟 ≤360ms、零丢帧、漂移补偿生效；隔离实例实测真实 VB-CABLE 突发 150 帧
+    `drop=90`、`qms=108ms`、`sink_ok=true`。
+- **托盘右键菜单没实现（用户反馈）**：`tray.rs` 的 `wndproc` 之前 `match msg { WM_RBUTTONUP => ... }`，
+  但 Shell_NotifyIcon 回调消息是 `TRAY_CALLBACK`（0x8001），鼠标事件在 `lParam` 低 16 位，
+  右键/双击永远进不来。改为 `TRAY_CALLBACK` + `lParam & 0xFFFF` 分发；`NIM_SETFOCUS`
+  补齐 cbSize/hWnd/uID。隔离实例实测右键弹出菜单窗口 `#32768`。
+- **自动更新本地端到端**：测试模式（`AGENTDASH_RUST_UPDATE_TEST=1` + `AGENTDASH_RUST_UPDATE_MANIFEST`
+  / `AGENTDASH_RUST_UPDATE_TEST_ROOT`）跑通 check → download → size/sha256 校验 → downloaded →
+  install 解压到 `AgentDash-Rust-<ver>`、保留 `apps.json` / `license_state.json`、拉起启动器。
+  - 修：生成的 .ps1 补 UTF-8 BOM（PowerShell 5.1 默认按 ANSI 读无 BOM 脚本，中文路径会乱码）；
+    正式分支更新 HKCU Run / 桌面与开始菜单快捷方式 / WorkBuddy 钩子，测试分支不 taskkill。
+  - 线上仍缺 r* 清单：`latest.json` 目前是 Python v1.67，Rust 只认同线 r* 版本，
+    需托管方另发 Rust 清单后才能真联网升级（本地 mock 全链路已验证）。
+- **Setup 安装器**：新增 `rust/tools/build_setup.py`（Inno Setup 6）生成
+  `installer/output/AgentDash-Rust-Setup-r0.28.exe`：装到 `%LOCALAPPDATA%\AgentDashRust\AgentDash-Rust`，
+  无需管理员，创建桌面/开始菜单快捷方式（`dashboard/agent.ico`），可选开机自启（Run 走
+  `cmd /c start start-rust-test.bat`，保留启动器环境变量），升级前只停安装目录内 Rust 进程。
+  静默安装/运行/卸载自测通过。
+- 闸门 `tools/test_rust_v028.py` 17/17；串行单测 114/114；v024~v027 回归全过。
+- exe **2,070,016 B**；正式 zip **2,934 条目 / __ZIP_BYTES__ B**，隐私扫描零命中。
+- **回滚**：`git reset --hard rv0.27`。
+
 ## r0.27 · 2026-12-17 · 托盘/快捷方式换用设计稿新图标
 - 用户提供设计稿图标（深色圆角底 + 白色显示器 + 蓝绿摄像头 + 绿色手机，512×512 RGBA），
   要求托盘图标改用这张。

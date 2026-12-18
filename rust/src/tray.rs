@@ -41,8 +41,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu, TranslateMessage, WNDCLASSEXW,
     IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, MB_ICONQUESTION, MB_YESNO,
     MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PM_REMOVE, SW_HIDE,
-    SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_CLOSE, WM_DESTROY,
-    WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP,
+    SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_CLOSE, WM_CONTEXTMENU,
+    WM_DESTROY, WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP,
 };
 
 use crate::{config, pair_auth, winutil};
@@ -508,12 +508,21 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         add_icon(hwnd); // Explorer 重启后图标必须重建
         return 0;
     }
-    match msg {
-        WM_RBUTTONUP => { show_menu(hwnd); 0 }
-        WM_LBUTTONDBLCLK => { open_desktop(); 0 }
-        WM_CLOSE => { delete_icon(hwnd); DestroyWindow(hwnd); 0 }
-        WM_DESTROY => { delete_icon(hwnd); PostQuitMessage(0); 0 }
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    // 托盘回调：Shell_NotifyIcon 发的是 uCallbackMessage（TRAY_CALLBACK），
+    // 鼠标事件在 lParam 低 16 位（WM_RBUTTONUP / WM_LBUTTONDBLCLK 等），
+    // 不是 msg 本身。r0.28 修：之前直接 match msg == WM_RBUTTONUP 永远收不到。
+    if msg == TRAY_CALLBACK {
+        match (lparam as u32) & 0xFFFF {
+            WM_RBUTTONUP | WM_CONTEXTMENU => { show_menu(hwnd); 0 }
+            WM_LBUTTONDBLCLK => { open_desktop(); 0 }
+            _ => 0,
+        }
+    } else {
+        match msg {
+            WM_CLOSE => { delete_icon(hwnd); DestroyWindow(hwnd); 0 }
+            WM_DESTROY => { delete_icon(hwnd); PostQuitMessage(0); 0 }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
     }
 }
 
@@ -568,7 +577,11 @@ unsafe fn show_menu(hwnd: HWND) {
         pt.x, pt.y, 0, hwnd, std::ptr::null());
     PostMessageW(hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
-    Shell_NotifyIconW(NIM_SETFOCUS, &mem::zeroed());
+    let mut focus: NOTIFYICONDATAW = mem::zeroed();
+    focus.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32;
+    focus.hWnd = hwnd;
+    focus.uID = TRAY_ICON_ID;
+    Shell_NotifyIconW(NIM_SETFOCUS, &focus);
 
     match cmd {
         x if x == ID_OPEN_DESKTOP as i32 => open_desktop(),

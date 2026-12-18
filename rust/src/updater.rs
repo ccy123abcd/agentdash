@@ -322,18 +322,78 @@ pub fn install_json() -> (bool, String) {
     if vtuple(&version).is_none() {
         return (false, "{\"ok\":false,\"error\":\"no_version\"}".into());
     }
-    let root = config::repo_root();
-    let parent = root.parent().unwrap_or(&root);
+    let old_root = config::repo_root();
+    let parent = old_root.parent().unwrap_or(&old_root).to_path_buf();
+    // 测试模式可用 AGENTDASH_RUST_UPDATE_TEST_ROOT 把安装目录重定向到临时目录，
+    // 并跳过 taskkill / 注册表 / 快捷方式 / 钩子（避免闸门动到正在运行的正式环境）。
+    let parent = if test_mode() {
+        match std::env::var("AGENTDASH_RUST_UPDATE_TEST_ROOT") {
+            Ok(p) if !p.trim().is_empty() => {
+                let pb = PathBuf::from(p.trim());
+                let _ = fs::create_dir_all(&pb);
+                pb
+            }
+            _ => parent,
+        }
+    } else {
+        parent
+    };
     let dest = parent.join(format!("AgentDash-Rust-{}", version));
     let launcher = dest.join("启动AgentDash.bat");
-    let bat = parent.join(format!("agentdash-rust-install-{}.bat", now()));
-    let script = format!(
-        "@echo off\r\nchcp 65001 >nul\r\ntimeout /t 2 >nul\r\n\
-taskkill /IM agentdash-rust.exe /F >nul 2>&1\r\n\
-powershell -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force\"\r\n\
-start \"\" \"{}\"\r\n",
-        zip.to_string_lossy(), dest.to_string_lossy(), launcher.to_string_lossy());
-    if fs::write(&bat, script.as_bytes()).is_err() || !shell_open(&bat.to_string_lossy()) {
+    let stamp = now();
+    let ps1 = parent.join(format!("agentdash-rust-install-{}.ps1", stamp));
+    let bat = parent.join(format!("agentdash-rust-install-{}.bat", stamp));
+    // PowerShell 单引号字符串里单引号要写两遍，防止路径带 ' 时语法坏掉。
+    let q = |s: &str| s.replace('\'', "''");
+    let script_ps = r#"$ErrorActionPreference = 'Stop'
+$zip = '__ZIP__'
+$parent = '__PARENT__'
+$newRoot = '__DEST__'
+$launcher = '__LAUNCHER__'
+$oldRoot = '__OLD__'
+$test = $env:AGENTDASH_RUST_UPDATE_TEST -eq '1'
+Expand-Archive -LiteralPath $zip -DestinationPath $parent -Force
+if (-not (Test-Path -LiteralPath $launcher)) { throw ('launcher missing: ' + $launcher) }
+foreach ($n in @('apps.json', 'license_state.json')) {
+    $src = Join-Path $oldRoot ('dashboard\' + $n)
+    $dst = Join-Path $newRoot ('dashboard\' + $n)
+    if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $dst -Force }
+}
+if (-not $test) {
+    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $startBat = Join-Path $newRoot 'start-rust-test.bat'
+    if (-not (Test-Path -LiteralPath $startBat)) { $startBat = $launcher }
+    $cmd = '"C:\WINDOWS\System32\cmd.exe" /c start "" "' + $startBat + '"'
+    Set-ItemProperty -Path $run -Name 'AgentDashRust' -Value $cmd
+    $ws = New-Object -ComObject WScript.Shell
+    foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
+        $p = Join-Path $dir ('AgentDash ' + [char]0x7075 + [char]0x67A2 + '.lnk')
+        $s = $ws.CreateShortcut($p)
+        $s.TargetPath = $startBat
+        $s.WorkingDirectory = $newRoot
+        $s.IconLocation = (Join-Path $newRoot 'dashboard\agent.ico') + ',0'
+        $s.Description = 'AgentDash'
+        $s.WindowStyle = 1
+        $s.Save()
+    }
+    & (Join-Path $newRoot 'agentdash-rust.exe') --hook-install --port 18865
+}
+Start-Process -FilePath $launcher -WorkingDirectory $newRoot
+"#
+    .replace("__ZIP__", &q(&zip.to_string_lossy()))
+    .replace("__PARENT__", &q(&parent.to_string_lossy()))
+    .replace("__DEST__", &q(&dest.to_string_lossy()))
+    .replace("__LAUNCHER__", &q(&launcher.to_string_lossy()))
+    .replace("__OLD__", &q(&old_root.to_string_lossy()));
+    let script_bat = format!(
+        "@echo off\r\ntimeout /t 2 >nul\r\nif not \"%AGENTDASH_RUST_UPDATE_TEST%\"==\"1\" taskkill /IM agentdash-rust.exe /F >nul 2>&1\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"{}\"\r\n",
+        ps1.to_string_lossy());
+    // PowerShell 5.1 默认按 ANSI 读无 BOM 的 .ps1；脚本里有中文路径，必须写 UTF-8 BOM。
+    let mut ps_bytes = vec![0xEF, 0xBB, 0xBF];
+    ps_bytes.extend_from_slice(script_ps.as_bytes());
+    if fs::write(&ps1, &ps_bytes).is_err()
+        || fs::write(&bat, script_bat.as_bytes()).is_err()
+        || !shell_open(&bat.to_string_lossy()) {
         return (false, "{\"ok\":false,\"error\":\"shell_execute_failed\"}".into());
     }
     patch_state(vec![("status", JVal::Str("installing".into())), ("error", JVal::Str("".into()))]);

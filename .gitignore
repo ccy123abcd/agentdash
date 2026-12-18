@@ -61,3 +61,8 @@ dashboard/.port
 
 # r0.01：Rust 版编译产物（可重建，不进仓库；源码/资源/文档照常入库）
 /rust/target/
+
+# r0.28：Rust 独立包与 Setup 生成产物不进仓库（可重建）
+/rust/dist/
+/installer/staged-rust-*/
+/installer/AgentDash-Rust-Setup-r*.iss

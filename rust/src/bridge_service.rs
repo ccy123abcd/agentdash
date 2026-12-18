@@ -325,15 +325,17 @@ impl MicState {
     }
 
     pub fn status_json(&self) -> String {
+        let st = crate::audio_sink::stats();
         let g = self.inner.lock().unwrap();
         format!(
-            "{{\"on\":{},\"client\":{},\"link\":{},\"device\":{},\"rate\":{},\"ch\":{},\"bits\":{},\"frame_ms\":{},\"frames\":{},\"since\":{},\"level\":{},\"kbps\":{},\"sink\":{},\"sink_ok\":{},\"sink_frames\":{},\"error\":{}}}",
+            "{{\"on\":{},\"client\":{},\"link\":{},\"device\":{},\"rate\":{},\"ch\":{},\"bits\":{},\"frame_ms\":{},\"frames\":{},\"since\":{},\"level\":{},\"kbps\":{},\"sink\":{},\"sink_ok\":{},\"sink_frames\":{},\"qms\":{},\"under\":{},\"drop\":{},\"drift\":{:.4},\"error\":{}}}",
             g.on, crate::json::escape(&g.client),
             crate::json::escape(crate::netinfo::link_of(&g.client)),
             crate::json::escape(&g.device),
             g.rate, g.ch, g.bits, g.frame_ms, g.frames, g.since,
             g.level, g.kbps, crate::json::escape(&g.sink), g.sink_ok,
-            g.sink_frames, crate::json::escape(&g.error))
+            g.sink_frames, st.queue_ms, st.underruns, st.dropped_frames, st.drift,
+            crate::json::escape(&g.error))
     }
 
     /// r0.18：最近 10 秒 PCM 的只读快照，供 /api/mic/sample.wav 导出。
