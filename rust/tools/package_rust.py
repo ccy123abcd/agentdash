@@ -67,6 +67,13 @@ import json
 import os
 import sys
 
+# r0.33：Windows 下 stdout 默认 ANSI(GBK)，Rust 按 UTF-8 读回会变菱形问号。
+# 这里再把输出流强制成 UTF-8（双保险，Rust 侧也设了 PYTHONIOENCODING）。
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)

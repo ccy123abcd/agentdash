@@ -1,5 +1,20 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.33 · 2026-12-18 · 修 /desktop 等说明页中文变菱形问号
+- **用户反馈：电脑端打开说明页（浅色卡片、AgentDash 标题、USB/Windows 版本/Pro/端口 8865/启动器 bat 那段）全是菱形问号乱码**。
+  主看板、手机端都正常，只有这三个说明页坏。
+- 根因：`pages.rs` 调随包 Python 渲染说明页时没设 `PYTHONIOENCODING`。Windows 下 Python 子进程
+  stdout 默认按系统 ANSI(GBK) 写出，Rust 侧用 `String::from_utf8_lossy` 按 UTF-8 读回，
+  所有中文字节被替换成 U+FFFD → 浏览器显示菱形问号。
+- **修法**：`rust/src/pages.rs` 给渲染子进程加 `.env("PYTHONIOENCODING", "utf-8")`；
+  `rust/tools/package_rust.py` 内嵌的 `render_page.py` 再 `sys.stdout.reconfigure(encoding="utf-8")` 双保险。
+  token 仍只走 stdin，没进命令行/日志。
+- 闸门 `tools/test_rust_v033.py`：隔离实例真实渲染 `/setup` `/desktop` `/homescreen`，
+  三页返回零 U+FFFD、中文标题可读，主看板与 i18n 不受影响，**18/18**。
+  全量串行单测 **120/120**；v025~v032 回归全过。
+- 产物数值：构建完成后在本节回填。
+- **回滚**：`git reset --hard rv0.32`。
+
 ## r0.32 · 2026-12-18 · 修摄像头关闭后左下角误报异常
 - 用户反馈：多媒体页把摄像头关掉后，左下角状态栏显示红色「异常」；应当是黄色「关闭」。异常与关闭是两件事。
 - 根因：后端正常断开会把 `error` 留成 `peer_closed`，前端 `paintRail()` 先判 `if (c.error)` 再判 `on/fps`，于是「用户主动关闭」被算成异常。

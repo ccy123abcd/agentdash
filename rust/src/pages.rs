@@ -41,9 +41,13 @@ fn render_html(page: &str, lang: &str, token: &str, host: &str) -> Option<String
         crate::json::escape(host),
         ips.join(","));
 
+    // r0.33：Windows 下 Python 子进程 stdout 默认按系统 ANSI(GBK) 编码写出，
+    // 而这里按 UTF-8 读回 → 说明页中文全变菱形问号（用户实测截图）。
+    // 固定子进程 IO 为 UTF-8；token 仍只走 stdin，不进命令行 / 日志。
     let mut child = Command::new(py)
         .arg(&script)
         .current_dir(config::dashboard_dir())
+        .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

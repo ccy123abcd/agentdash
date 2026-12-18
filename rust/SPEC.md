@@ -328,6 +328,12 @@
 - 共享看板同改 Python 线 v1.69，闸门 `tools/test_cam_rail_closed_v169.py` 11/11；
   Rust 本版只重打包看板，不改 Rust 源码。
 
+### r0.33（2026-12-18）：/desktop 说明页中文乱码修复
+- `pages.rs` 调随包 Python 渲染 `/setup` `/desktop` `/homescreen` 时未设 `PYTHONIOENCODING`；
+  Windows 下子进程 stdout 默认 GBK，Rust 按 UTF-8 lossy 读回 → 中文变菱形问号（U+FFFD）。
+- 修法：子进程固定 `PYTHONIOENCODING=utf-8`，内嵌 `render_page.py` 再 reconfigure stdout 双保险；
+  token 仍只走 stdin。闸门 `tools/test_rust_v033.py` 用隔离实例验证三页零 U+FFFD、中文可读 18/18。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，
