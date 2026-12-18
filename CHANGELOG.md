@@ -1877,3 +1877,14 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 | `CHANGELOG.md` / `README.md` / `RELEASE.md` / `VERSION` | 本版记录、续开发注意、§24、版本号 |
 
 **回滚**：`git reset --hard v1.66`；二进制回退用 `dist/` 的 v1.66 四件。
+
+## v1.67 → v1.68 · 2026-12-18
+
+- **手机端「正在寻找电脑」页按系统语言单语显示**：`MainActivity.offlineHtml()` 之前把中文和英文用
+  「 / 」拼在同一行（正在寻找电脑 / Looking for your PC、正在局域网内自动搜索 / Searching the local network、
+  WiFi 或 USB 网络共享… / WiFi or USB tethering、点一下立即重试 / Tap to retry now）。现在按
+  `Locale.getDefault().getLanguage()` 判断：系统语言是 `zh` 只显示中文，其它只显示英文。
+  PC 关机时拿不到电脑端语言配置，所以跟手机系统语言走（与引导页 `guideHtml()` 口径一致）。
+- 闸门 `tools/test_v162_heal.py` 仍过（离线页保留重试桥 `AgentDash.offline()` 与中英文案字面量）。
+- 本版同步升号重出五件：PC zip / Setup exe / 普通 APK / Play APK / AAB（均 1.68 / 168）。
+- **回滚**：`git reset --hard v1.67`；二进制回退用 `dist/` 的 v1.67 四件。

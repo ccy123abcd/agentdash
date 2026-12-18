@@ -1311,8 +1311,14 @@ public class MainActivity extends Activity {
                 "text/html", "utf-8", null);
     }
 
-    /** 连过又断：开机 rndis 未就绪那类真网络问题。中英并列，改一处要改另一处。 */
+    /** 连过又断：开机 rndis 未就绪那类真网络问题。
+     *  v1.68：按手机系统语言单语显示（之前中英并列）。系统语言 zh → 中文，其它 → 英文。 */
     private String offlineHtml() {
+        boolean zh = "zh".equals(Locale.getDefault().getLanguage());
+        String title = zh ? "正在寻找电脑" : "Looking for your PC";
+        String searching = zh ? "正在局域网内自动搜索" : "Searching the local network";
+        String tip = zh ? "WiFi 或 USB 网络共享，任一条通就行" : "WiFi or USB tethering";
+        String retryTxt = zh ? "点一下立即重试" : "Tap to retry now";
         return "<!DOCTYPE html><html><head>"
                 + "<meta name=viewport content='width=device-width,initial-scale=1'>"
                 + "<style>html,body{margin:0;height:100%;background:#000000}"
@@ -1326,13 +1332,13 @@ public class MainActivity extends Activity {
                 + ".r{margin-top:18px;font-size:12px;color:#58a6ff;"
                 + "border:1px solid #30363d;border-radius:8px;padding:7px 16px}"
                 + "</style></head><body>"
-                + "<h2>正在寻找电脑 / Looking for your PC</h2>"
-                + "<p><span class=d></span>正在局域网内自动搜索 / Searching the local network</p>"
-                + "<p class=a>WiFi 或 USB 网络共享，任一条通就行 / WiFi or USB tethering</p>"
+                + "<h2>" + title + "</h2>"
+                + "<p><span class=d></span>" + searching + "</p>"
+                + "<p class=a>" + tip + "</p>"
                 + "<p class=a>" + base + "</p>"
                 // v1.62：以前这页是死的（一行 JS 都没有），原生重连链一旦断掉就永远
                 // 停在这里，只能重开 App。现在点一下立刻重试（不点也会由退避链重试）。
-                + "<div class=r onclick='retry()'>点一下立即重试 / Tap to retry now</div>"
+                + "<div class=r onclick='retry()'>" + retryTxt + "</div>"
                 + "<script>function retry(){try{AgentDash.offline()}catch(e){}}</script>"
                 + "</body></html>";
     }
