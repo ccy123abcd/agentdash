@@ -66,3 +66,7 @@ dashboard/.port
 /rust/dist/
 /installer/staged-rust-*/
 /installer/AgentDash-Rust-Setup-r*.iss
+
+# v1.69：r0.10 真机排查时落在仓库根的临时截图 / UI XML，留本机但不进版本库
+/r0.10-*.png
+/r0.10-*.xml
