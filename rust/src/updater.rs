@@ -14,6 +14,9 @@ use crate::http_client;
 use crate::json::{self, JVal};
 
 const MANIFEST_URL: &str = "https://aivaultpro.com/downloads/latest.json";
+/// r0.30：Rust 独立线专用清单（Morty 服务端发布）。优先读它；没有再退回主清单，
+/// 主清单是 v*（Python 线）时明确报「暂无法检查更新」，绝不误报已是最新。
+const RUST_MANIFEST_URL: &str = "https://aivaultpro.com/downloads/latest-rust.json";
 const DEFAULT_PAGE: &str = "https://aivaultpro.com/agentdash.html";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const TIMEOUT: u64 = 12;
@@ -117,13 +120,17 @@ fn test_mode() -> bool {
     std::env::var("AGENTDASH_RUST_UPDATE_TEST").ok().as_deref() == Some("1")
 }
 
-fn manifest_url() -> String {
+fn manifest_urls() -> Vec<String> {
     if test_mode() {
         if let Ok(u) = std::env::var("AGENTDASH_RUST_UPDATE_MANIFEST") {
-            if !u.trim().is_empty() { return u.trim().to_string(); }
+            if !u.trim().is_empty() { return vec![u.trim().to_string()]; }
         }
     }
-    MANIFEST_URL.into()
+    // 生产也允许用环境变量指向服务端另发的 Rust 清单（不是请求参数，白名单仍生效）。
+    if let Ok(u) = std::env::var("AGENTDASH_RUST_UPDATE_MANIFEST") {
+        if !u.trim().is_empty() { return vec![u.trim().to_string()]; }
+    }
+    vec![RUST_MANIFEST_URL.into(), MANIFEST_URL.into()]
 }
 
 fn safe_download(url: &str) -> Option<String> {
@@ -164,14 +171,30 @@ fn manifest_valid(m: &JVal) -> bool {
 }
 
 fn fetch_manifest() -> Result<JVal, String> {
-    let resp = http_client::request("GET", &manifest_url(),
-        &[("User-Agent", UA), ("Accept", "application/json")], None, TIMEOUT);
-    if resp.code != 200 { return Err(format!("http {}", resp.code)); }
-    if resp.body.len() > MAX_BYTES { return Err("manifest too large".into()); }
-    let m = json::parse(&String::from_utf8_lossy(&resp.body)).ok_or_else(|| "bad json".to_string())?;
-    let v = m.get("version").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
-    if vtuple(&v).is_none() { return Err("bad version".into()); }
-    Ok(m)
+    let mut last = String::new();
+    for url in manifest_urls() {
+        let resp = http_client::request("GET", &url,
+            &[("User-Agent", UA), ("Accept", "application/json")], None, TIMEOUT);
+        if resp.code != 200 {
+            last = format!("http {}", resp.code);
+            continue;
+        }
+        if resp.body.len() > MAX_BYTES {
+            last = "manifest too large".into();
+            continue;
+        }
+        let m = match json::parse(&String::from_utf8_lossy(&resp.body)) {
+            Some(m) => m,
+            None => { last = "bad json".into(); continue; }
+        };
+        let v = m.get("version").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+        if vtuple(&v).is_none() {
+            last = "bad version".into();
+            continue;
+        }
+        return Ok(m);
+    }
+    Err(last)
 }
 
 /// GET /api/update/check：返回前端要的形状；断网/坏清单一律静默 unavailable。
@@ -202,15 +225,24 @@ pub fn check_json() -> String {
     let url = m.get("download_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
     let page = safe_page(&url);
     let valid = manifest_valid(&m);
-    // Rust 是独立版本线：Python 的 v1.xx 清单绝不能被当成 Rust 更新去安装。
+    // Rust 是独立版本线：Python 的 v1.xx 清单绝不能被当成 Rust 更新去安装，
+    // 也不能显示"已是最新"（r0.30 前会误报）。改为明确的 unavailable + 说明。
     let same_line = latest.starts_with('r') || latest.starts_with('R');
-    let has = same_line && vtuple(&latest).zip(vtuple(&cur))
+    let has = same_line && valid && vtuple(&latest).zip(vtuple(&cur))
         .map(|(remote, local)| remote > local).unwrap_or(false);
-    let status = if has && valid { "available" } else { "latest" };
+    let (status, note) = if !same_line {
+        ("unavailable", "当前清单是 Python 版（v*），Rust 专用 r* 清单尚未发布，暂不能检查更新".to_string())
+    } else if !valid {
+        ("unavailable", "Rust 清单字段不完整（sha256/size/download_url/filename），暂不能升级".to_string())
+    } else if has {
+        ("available", note)
+    } else {
+        ("latest", note)
+    };
     patch_state(vec![
         ("status", JVal::Str(status.into())),
         ("latest", JVal::Str(latest.clone())),
-        ("error", JVal::Str("".into())),
+        ("error", JVal::Str(if status == "unavailable" { note.clone() } else { String::new() })),
         ("checked_at", JVal::Num(checked as f64)),
         ("manifest", if valid { m.clone() } else { JVal::Null }),
     ]);
@@ -363,13 +395,24 @@ if (-not $test) {
     $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
     $startBat = Join-Path $newRoot 'start-rust-test.bat'
     if (-not (Test-Path -LiteralPath $startBat)) { $startBat = $launcher }
-    $cmd = '"C:\WINDOWS\System32\cmd.exe" /c start "" "' + $startBat + '"'
+    $hidden = Join-Path $newRoot 'start-hidden.vbs'
+    $wscript = Join-Path $env:SystemRoot ('System32' + [char]92 + 'wscript.exe')
+    if (Test-Path -LiteralPath $hidden) {
+        $cmd = '"' + $wscript + '" "' + $hidden + '"'
+        $target = $wscript
+        $argStr = '"' + $hidden + '"'
+    } else {
+        $cmd = '"C:\WINDOWS\System32\cmd.exe" /c start "" "' + $startBat + '"'
+        $target = $startBat
+        $argStr = ''
+    }
     Set-ItemProperty -Path $run -Name 'AgentDashRust' -Value $cmd
     $ws = New-Object -ComObject WScript.Shell
     foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
         $p = Join-Path $dir ('AgentDash ' + [char]0x7075 + [char]0x67A2 + '.lnk')
         $s = $ws.CreateShortcut($p)
-        $s.TargetPath = $startBat
+        $s.TargetPath = $target
+        $s.Arguments = $argStr
         $s.WorkingDirectory = $newRoot
         $s.IconLocation = (Join-Path $newRoot 'dashboard\agent.ico') + ',0'
         $s.Description = 'AgentDash'
@@ -378,7 +421,16 @@ if (-not $test) {
     }
     & (Join-Path $newRoot 'agentdash-rust.exe') --hook-install --port 18865
 }
-Start-Process -FilePath $launcher -WorkingDirectory $newRoot
+if ($test) {
+    Start-Process -FilePath $launcher -WorkingDirectory $newRoot
+} else {
+    $hidden = Join-Path $newRoot 'start-hidden.vbs'
+    if (Test-Path -LiteralPath $hidden) {
+        Start-Process -FilePath (Join-Path $env:SystemRoot ('System32' + [char]92 + 'wscript.exe')) -ArgumentList @('"' + $hidden + '"')
+    } else {
+        Start-Process -FilePath $launcher -WorkingDirectory $newRoot
+    }
+}
 "#
     .replace("__ZIP__", &q(&zip.to_string_lossy()))
     .replace("__PARENT__", &q(&parent.to_string_lossy()))

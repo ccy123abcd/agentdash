@@ -447,6 +447,8 @@ fn restart_service() {
 fn quit_app() {
     let hwnd = HWND.load(Ordering::Relaxed) as HWND;
     unsafe { delete_icon(hwnd); }
+    // r0.30：退出前把默认播放设备还给 VB-CABLE 占用前的真实扬声器。
+    crate::audio_guard::restore_original();
     let mut cmd = Command::new("taskkill");
     cmd.args(["/IM", "agentdash-rust.exe", "/F"]);
     cmd.stdout(Stdio::null());

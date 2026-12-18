@@ -145,6 +145,26 @@ def write_bat(path, text):
         f.write(text)
 
 
+# r0.30：无窗口启动器。快捷方式 / 开机自启指向这个 .vbs，
+# 由 WScript.Shell.Run(..., 0, False) 以隐藏窗口运行 start-rust-test.bat，
+# 解决用户每次启动都弹出黑色命令行窗口的问题。纯 ASCII + CRLF。
+LAUNCH_VBS = '''\' AgentDash Rust r0.30 - launch without a console window.
+Option Explicit
+Dim sh, fso, root, bat, q
+Set sh = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+q = Chr(34)
+root = fso.GetParentFolderName(WScript.ScriptFullName)
+bat = root & "\\start-rust-test.bat"
+If fso.FileExists(bat) Then
+  sh.Run q & bat & q & " hidden", 0, False
+Else
+  bat = root & "\\" & Chr(&H542F) & Chr(&H52A8) & "AgentDash.bat"
+  If fso.FileExists(bat) Then sh.Run q & bat & q & " hidden", 0, False
+End If
+'''
+
+
 def copy_tree(stage, src_rel, dst_rel):
     """复制运行目录，但按 IGNORE_PATTERNS 排除缓存/日志/本机配置。"""
     src = os.path.join(ROOT, src_rel)
@@ -256,7 +276,8 @@ set AGENTDASH_PYTHON=%~dp0runtime\\python\\python.exe
 set AGENTDASH_ZOOMCAM=%~dp0zoomcam\\zoomcam.py
 echo First run generates a fresh token in dashboard\\apps.json.
 echo Pair from phone: tray -^> allow pairing (2 min) -^> confirm on PC.
-echo Close this window to stop the AgentDash service.
+echo AgentDash is running. You can close this window: the service keeps running.
+echo AgentDash 已启动；直接关掉本窗口不影响使用，停止服务请在托盘右键 -^> 退出。
 echo.
 
 start "" "http://127.0.0.1:18865"
@@ -264,11 +285,16 @@ start "" "http://127.0.0.1:18865"
 
 echo.
 echo Rust service stopped.
-pause
+rem r0.30: restore original default playback device (VB-CABLE must not own it on exit).
+"%~dp0agentdash-rust.exe" --restore-audio >nul 2>&1
+if /i not "%~1"=="hidden" pause
 """
     write_bat(os.path.join(root, "启动AgentDash.bat"), launch)
     # ASCII-named copy for shortcuts / HKCU Run / tests (same content, %~dp0 resolves here).
     write_bat(os.path.join(root, "start-rust-test.bat"), launch)
+    # r0.30：无窗口启动器（快捷方式 / 自启 / 更新器都指这个；bat 仍保留供排查）。
+    write_bat(os.path.join(root, "start-hidden.vbs"), LAUNCH_VBS)
+    write_bat(os.path.join(root, "启动AgentDash.vbs"), LAUNCH_VBS)
     return root
 
 

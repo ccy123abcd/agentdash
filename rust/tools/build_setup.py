@@ -78,15 +78,16 @@ Source: "{#SourceDir}\AgentDash-Rust-{#MyAppVersion}\*"; DestDir: "{app}"; Flags
 Source: "EULA.txt"; DestDir: "{app}"; DestName: "EULA.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppNameZh}"; Filename: "{app}\start-rust-test.bat"; WorkingDir: "{app}"; IconFilename: "{app}\dashboard\agent.ico"
+; r0.30：无窗口启动（wscript 运行 start-hidden.vbs），不再弹黑色命令行窗口。
+Name: "{group}\{#MyAppNameZh}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-hidden.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\dashboard\agent.ico"
 Name: "{group}\Uninstall {#MyAppNameZh}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppNameZh}"; Filename: "{app}\start-rust-test.bat"; WorkingDir: "{app}"; IconFilename: "{app}\dashboard\agent.ico"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppNameZh}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-hidden.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\dashboard\agent.ico"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AgentDashRust"; ValueData: """{cmd}"" /c start """" ""{app}\start-rust-test.bat"""; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AgentDashRust"; ValueData: """{sys}\wscript.exe"" ""{app}\start-hidden.vbs"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\start-rust-test.bat"; WorkingDir: "{app}"; Description: "Launch AgentDash / 启动 AgentDash"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-hidden.vbs"""; WorkingDir: "{app}"; Description: "Launch AgentDash / 启动 AgentDash"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\logs"

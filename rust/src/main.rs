@@ -6,6 +6,7 @@
 mod api;
 mod approval;
 mod apk;
+mod audio_guard;
 mod audio_sink;
 #[allow(dead_code)]
 mod bridge;
@@ -73,6 +74,18 @@ fn main() {
         let ok = watchdog::check_once();
         std::process::exit(if ok { 0 } else { 1 });
     }
+    // r0.30：默认播放设备守护单次检查（闸门 / 排查用），不启动任何服务。
+    if args.iter().any(|a| a == "--render-guard-once") {
+        let r = audio_guard::guard_once();
+        println!("{}", audio_guard::outcome_json(&r));
+        std::process::exit(if r.ok { 0 } else { 1 });
+    }
+    // r0.30：退出时恢复原默认播放设备（启动器 bat 在 exe 退出后调用）。
+    if args.iter().any(|a| a == "--restore-audio") {
+        let r = audio_guard::restore_original();
+        println!("{}", audio_guard::outcome_json(&r));
+        std::process::exit(if r.ok { 0 } else { 1 });
+    }
     // r0.08：只由用户手动执行，工具/闸门绝不调用。
     if args.iter().any(|a| a == "--switch-rust") {
         switch::switch_to_rust();
@@ -112,6 +125,8 @@ fn main() {
         // r0.20：拉起 Python zoomcam.py（虚拟摄像头喂帧），仅本机设置了
         // AGENTDASH_PYTHON + AGENTDASH_ZOOMCAM 才生效；闸门隔离时内部跳过。
         zoomcam::ensure_zoomcam();
+        // r0.30：VB-CABLE 只给录音用；默认播放被虚拟线抢走时抢回真实扬声器。
+        audio_guard::start();
     }
 
     // UDP 发现线程

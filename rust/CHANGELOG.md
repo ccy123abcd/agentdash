@@ -1,5 +1,36 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.30 · 2026-12-18 · 修 VB-CABLE 占用默认播放 + 无窗口启动 + Rust 更新清单识别
+- **用户反馈：微信 PC 语音消息听不见（视频声音正常、手机听同一条语音正常）**；LABOR 单
+  `t_a6a927394360`。根因：VB-CABLE 安装/驱动刷新后 Windows 会把它的播放端点
+  （`CABLE In` / `CABLE Input` / `扬声器 (VB-Audio Virtual Cable)`）设成默认播放或默认通讯播放，
+  微信语音走进虚拟线，真实扬声器没声。Python 版 `mic_bridge._guard_render_default()` 有守护，
+  Rust 版此前没有。
+  - 新增 `rust/src/audio_guard.rs`：启动保存原默认播放设备（三个角色 eConsole/eMultimedia/
+    eCommunications，写到 `logs/audio_default_backup.json`）；每 60 秒检查一次，默认播放确实
+    被虚拟线占用才抢回真实扬声器/耳机（优先 SONY / 扬声器 / Speakers / Headphones / 耳机 /
+    Realtek，否则第一个非虚拟线活动端点），用户自己选的播放设备一律不动；托盘退出和启动器
+    退出后调用 `--restore-audio` 恢复原设置。COM 手写 vtable（IPolicyConfig::SetDefaultEndpoint
+    索引 13），零新增依赖。
+  - 新增 CLI `--render-guard-once` / `--restore-audio` 供闸门与排查用，只查音频不改服务。
+- **用户反馈：每次启动弹黑色命令行窗口**：新增 `start-hidden.vbs` / `启动AgentDash.vbs`，
+  快捷方式、HKCU Run、Setup 安装器、更新器安装后都改为 `wscript.exe` 隐藏运行启动器；
+  `start-rust-test.bat` 保留供排查，并补上「AgentDash 已启动，关掉本窗口不影响使用，
+  停止服务请托盘右键退出」中英说明；bat 结束前会调用 `--restore-audio`。
+- **更新通道**：线上 `latest.json` 仍是 Python `v1.67`，Rust 版之前会误报「已是最新」。
+  - 新增优先读取 `https://aivaultpro.com/downloads/latest-rust.json`（Rust 专用清单）；
+    也支持环境变量 `AGENTDASH_RUST_UPDATE_MANIFEST` 指向服务端另发的清单，`download_url`
+    仍走白名单 HTTPS 域名。主清单是 `v*` 时明确报 `unavailable` + 说明「Rust 专用 r* 清单
+    尚未发布」，不再误报已是最新。
+  - **给 Morty 的服务端清单字段需求**：`version`（必须 `r0.xx`）、`filename`
+    （`AgentDash-Rust-r0.xx.zip`）、`size`（字节整数）、`sha256`（64 位小写 hex）、
+    `download_url`（白名单 HTTPS 直链：aivaultpro.com / github.com / drive.usercontent.google.com
+    及其子域）、`note`（更新说明）、`date`（可选）。发布到 `latest-rust.json`，或把环境变量
+    指向的新 URL 告诉我，我改客户端常量即可。
+- 闸门 `tools/test_rust_v030.py` 19/19（源码+CLI 实跑+无窗口启动器实跑+Python v* 清单不误报）；
+  串行单测 **119/119**；v025~v029 回归全过。
+- **回滚**：`git reset --hard rv0.29`。
+
 ## r0.29 · 2026-12-17 · 修电脑端浏览器直接打开页面空白（回环 token 注入）
 - **用户反馈：电脑端页面打开后内容全是空的**。定位：页面必须带 `?k=<token>` 才能把 token
   写进 localStorage；用户直接打开 `http://127.0.0.1:18865/` 时没有 token → `/api/config` 403 →

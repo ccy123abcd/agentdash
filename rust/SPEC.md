@@ -306,6 +306,14 @@
   （防 DNS rebinding），局域网/手机请求与 `?k=` 路径不变。
 - 闸门 `tools/test_rust_v029.py` 9/9；串行单测 114/114。
 
+### r0.30（2026-12-18）：VB-CABLE 默认播放守护 + 无窗口启动 + Rust 清单识别
+- `audio_guard.rs`：保存启动时原默认播放设备（3 角色）；每 60 秒检查，默认播放被 VB-CABLE
+  占用才恢复真实扬声器/耳机；托盘退出与启动器退出后 `--restore-audio` 恢复；用户自选设备不动。
+- `start-hidden.vbs` / `启动AgentDash.vbs`：快捷方式/自启/Setup/更新器都走 wscript 隐藏启动，
+  不再弹黑色命令行窗口；bat 保留排查用途并带「关窗口不影响使用」中英提示。
+- 更新检查优先读 `latest-rust.json`；线上 Python `v*` 清单报 unavailable + 说明，不再误报最新。
+- 闸门 `tools/test_rust_v030.py` 19/19；串行单测 119/119。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，
