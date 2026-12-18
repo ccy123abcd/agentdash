@@ -63,7 +63,11 @@ def main():
     sys.path.insert(0, os.path.join(ROOT, "dashboard"))
     import i18n
     parity = i18n.check_parity()
-    check("中英 parity 四项全空", all(not x for x in parity), str(parity))
+    if isinstance(parity, dict):
+        parity_empty = all(not v for v in parity.values())
+    else:
+        parity_empty = all(not x for x in parity)
+    check("中英 parity 四项全空", parity_empty, str(parity))
     check("st_closed / st_error 中英齐全",
           all(k in i18n.UI_ZH and k in i18n.UI_EN for k in ("st_closed", "st_error")))
 
