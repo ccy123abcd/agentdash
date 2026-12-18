@@ -79,10 +79,15 @@ def main():
     vc = version_code(v)
     print("== four-artifact version gates (VERSION=%s, versionCode=%d) ==" % (v, vc))
 
-    tag = subprocess.run(
-        ["git", "describe", "--tags", "--abbrev=0"], cwd=ROOT,
-        capture_output=True, text=True, encoding="utf-8", errors="replace")
-    ck(tag.stdout.strip() == "v" + v, "latest tag is v" + v, tag.stdout.strip())
+    # r0.29 起仓库里同时有 Rust 独立线 tag（rv0.xx），`git describe --abbrev=0`
+    # 会返回 rv0.xx 而不是 Python 线的 vX.YZ；这里按创建时间找最新的 vX.YZ 标签。
+    tags = subprocess.run(
+        ["git", "for-each-ref", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    py_tags = [t.strip() for t in tags.stdout.splitlines()
+               if re.match(r"^v\d+\.\d+$", t.strip())]
+    tag = py_tags[0] if py_tags else ""
+    ck(tag == "v" + v, "latest tag is v" + v, tag)
 
     manifest = read("apk/AndroidManifest.xml")
     ck('android:versionCode="%d"' % vc in manifest,
