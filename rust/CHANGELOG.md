@@ -12,7 +12,10 @@
 - 闸门 `tools/test_rust_v033.py`：隔离实例真实渲染 `/setup` `/desktop` `/homescreen`，
   三页返回零 U+FFFD、中文标题可读，主看板与 i18n 不受影响，**18/18**。
   全量串行单测 **120/120**；v025~v032 回归全过。
-- 产物数值：构建完成后在本节回填。
+- exe **2,099,712 B**；正式 zip **2,936 条目 / 239,291,314 B**
+  （sha256 `8c55aaf101ec4b6f9c038abdcc27e0f0653b261c1a5b9706029778048254a5ac`），隐私扫描零命中；
+  Setup `installer/output/AgentDash-Rust-Setup-r0.33.exe` **225,244,488 B**。
+  已解包核对包内 `dashboard/render_page.py` 带 UTF-8 reconfigure。
 - **回滚**：`git reset --hard rv0.32`。
 
 ## r0.32 · 2026-12-18 · 修摄像头关闭后左下角误报异常
