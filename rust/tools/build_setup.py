@@ -74,7 +74,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "Run AgentDash at Windows startup / 开机自启 AgentDash"; GroupDescription: "Options / 选项"; Flags: unchecked
 
 [Files]
-Source: "{#SourceDir}\AgentDash-Rust-{#MyAppVersion}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; r0.36：运行态文件（本机 token / 配对 / Pro 授权）覆盖安装时必须保留，绝不被包内空模板覆盖。
+; 主通配符先用 Excludes 排除它们，再单独用 onlyifdoesntexist 安装（首次装上有模板，升级不覆盖）。
+Source: "{#SourceDir}\AgentDash-Rust-{#MyAppVersion}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "dashboard\apps.json,dashboard\license_state.json,dashboard\license_state.json.bak,dashboard\device_id.json,dashboard\usage.jsonl,dashboard\usage.state.json"
+Source: "{#SourceDir}\AgentDash-Rust-{#MyAppVersion}\dashboard\apps.json"; DestDir: "{app}\dashboard"; Flags: onlyifdoesntexist
 Source: "EULA.txt"; DestDir: "{app}"; DestName: "EULA.txt"; Flags: ignoreversion
 
 [Icons]

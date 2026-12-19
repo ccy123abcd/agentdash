@@ -1,5 +1,12 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.36 · 2026-12-19 · 修 Setup 覆盖安装丢本机 token/配对/Pro 授权
+- **LABOR 单 `t_a6a927394360`**（Morty 验收明确要求）：Setup 覆盖安装会把包内空 `dashboard/apps.json`（`{}`）写进用户安装目录，覆盖已有 token / 配对 / Pro 授权——这是会丢用户数据的真 bug。`[UninstallDelete]` 只管卸载，不保护覆盖安装。
+- **修法**：`rust/tools/build_setup.py` 的 ISS `[Files]` 段——主通配符条目加 `Excludes: dashboard\apps.json,dashboard\license_state.json,dashboard\license_state.json.bak,dashboard\device_id.json,dashboard\usage.jsonl,dashboard\usage.state.json` 排除运行态文件；再单独给 `dashboard\apps.json` 加 `onlyifdoesntexist` 条目（首次安装有模板，升级不覆盖）。
+- **闸门** `tools/test_rust_v036.py`：源码结构 + 生成的 ISS 段检查 + 真机覆盖安装前后 apps.json/license_state.json 哈希不变 + 全量单测 + 隐私零命中。
+- **边界**：只改安装器脚本，未改运行代码（exe 与 r0.35 相同，仍 2,150,400 B）；未切更新通道、未发布 latest-rust.json。
+- **回滚**：`git reset --hard rv0.35`。
+
 ## r0.35 · 2026-12-19 · 托盘精简（一级5项）+ 记忆窗口位置小工具并入打包
 - **LABOR 单 `t_8e1380d92e39`**（Morty 2026-12-18 晚放行）：托盘右键菜单精简，并把独立版窗口管家并入 AgentDash 打包，不另起进程、不双跑。
 - **菜单结构**：一级只留 5 项——打开看板 / Pro 状态 / 记忆窗口位置小工具▸ / 连接与修复▸ / 退出；原 13 项全部收进两个二级菜单，逐项可达、不删功能。Pro 状态随授权显示「Pro 已激活 / Pro 状态」（复用 r0.34 的只读状态接口，不碰码值）。
