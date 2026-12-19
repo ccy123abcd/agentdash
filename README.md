@@ -13,6 +13,10 @@ A free, open-core control deck for Windows — live status, app launcher, and me
 
 [Download](https://aivaultpro.com/agentdash) · [Releases](https://github.com/ccy123abcd/agentdash/releases) · [Website](https://aivaultpro.com/agentdash)
 
+![AgentDash live PC dashboard on an old Android phone](assets/dashboard.png)
+
+<sub>Real AgentDash dashboard screenshot: CPU, GPU, memory, network, disk, processes, and AI agent activity on a spare phone.</sub>
+
 </div>
 
 | **Your old phone, useful again** | **A Stream Deck without the hardware** | **Free core, yours to read** |
@@ -44,14 +48,41 @@ Pro is a **one-time purchase (CA$4.99)**, not a subscription. Try it free for 5 
 
 Prefer to support development instead? **Coffee supporters receive a Pro activation key** — support AgentDash through the [official site](https://aivaultpro.com/agentdash) and your coffee comes with Pro unlocked. Same one-time key, no subscription, and it directly funds development.
 
-## Install
+## Screenshots
 
-1. **Download** the PC core and Android app from [aivaultpro.com/agentdash](https://aivaultpro.com/agentdash) (or this repository's [Releases](https://github.com/ccy123abcd/agentdash/releases/latest)).
-2. **Pair** — open AgentDash on your phone and confirm the pairing prompt on your PC.
-3. **Done** — your phone is now your dashboard. Enable the Pro trial in one tap to test webcam and microphone.
+| App launcher | Media, camera & microphone |
+| --- | --- |
+| ![AgentDash one-tap app launcher](assets/launcher.png) | ![AgentDash media controls with phone camera and microphone](assets/media-camera-mic.png) |
+| Launch PC apps with one tap, Stream Deck-style. | Control media, then turn on the phone camera/mic for calls and streaming (Pro). |
+
+## Download
+
+Install the **PC app first**, then the Android APK. The phone app alone does nothing without the PC side. One APK works for everyone: Free vs Pro is decided on the PC, never inside the APK.
+
+| Part | Download |
+| --- | --- |
+| **Windows PC app (installer)** | [AgentDash-Setup-v1.67.exe](https://downloads.aivaultpro.com/AgentDash-Setup-v1.67.exe) |
+| **Android phone app (APK)** | [AgentDash-v1.67.apk](https://downloads.aivaultpro.com/AgentDash-v1.67.apk) |
+| All downloads & mirrors | [aivaultpro.com/agentdash](https://aivaultpro.com/agentdash) |
 
 > [!IMPORTANT]
 > Only download AgentDash from the official site or this repository's Releases. Copies from elsewhere may be modified.
+
+## Quick start (5 minutes)
+
+1. **Install on PC.** Run the Windows installer above. AgentDash lives in the system tray; right-click the tray icon for settings, pairing, and Pro status.
+2. **Install on phone.** Download the APK above on your Android phone and install it. Android may ask you to allow installs from your browser — that is normal for APKs outside Google Play.
+3. **Connect.** Put the phone and PC on the **same Wi-Fi**, or plug the phone in by **USB**. Open AgentDash on the phone; it finds your PC automatically.
+4. **Confirm pairing on the PC.** A prompt appears on the PC — approve it. Pairing always requires PC confirmation, so nothing on your network can connect silently.
+5. **Use it.** The phone now shows the live dashboard. Swipe/tap through the side icons for the app launcher and media controls.
+6. **Try Pro free.** Enable the 5-day Pro trial (no card) to test the phone as PC webcam and microphone. In Zoom/OBS/Teams, pick the AgentDash camera/mic device after turning them on in the app.
+
+### Troubleshooting
+
+- **Phone cannot find the PC:** check both are on the same Wi-Fi (not guest network), or use USB. Allow AgentDash through Windows Firewall if prompted.
+- **APK will not install:** allow "install unknown apps" for your browser, and make sure you downloaded the APK from the official link above.
+- **Camera/mic not in Zoom or OBS:** turn camera/mic **On** in the phone app first, then re-open the device list in Zoom/OBS and select AgentDash.
+- **Still stuck:** open an issue in this repository or use the contact link on [aivaultpro.com/agentdash](https://aivaultpro.com/agentdash).
 
 ## Build from source
 
