@@ -42,6 +42,7 @@ mod updater;
 mod voucher;
 mod wake;
 mod watchdog;
+mod window_keeper;
 mod winutil;
 mod workbuddy_hook;
 mod zoomcam;
@@ -127,6 +128,8 @@ fn main() {
         zoomcam::ensure_zoomcam();
         // r0.30：VB-CABLE 只给录音用；默认播放被虚拟线抢走时抢回真实扬声器。
         audio_guard::start();
+        // r0.35：记忆窗口位置小工具（并入独立版，单实例不双跑；AGENTDASH_RUST_WK=off 可关）。
+        window_keeper::start();
     }
 
     // UDP 发现线程

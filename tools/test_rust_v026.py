@@ -51,8 +51,10 @@ def main():
 
     check("文案读随包 ui_zh/ui_en", "config::ui_strings(&config::locale())" in src
           and "fn t(key: &str)" in src)
-    check("菜单按 Python 顺序分组", src.index('"tray_home"') < src.index('"desk_m1"')
-          < src.index('"desk_pair"') < src.index('"desk_m6"') < src.index('"desk_m12"'))
+    # r0.35 起托盘精简为一级5项+二级收纳，菜单顺序断言由 test_rust_v035.py 负责；
+    # 本闸门只要求这些 key 仍存在（功能不丢），不再断言旧顺序。
+    check("菜单功能 key 仍在（r0.35 起顺序由 v035 闸门负责）",
+          all(('"%s"' % k) in src for k in ("tray_home", "desk_m1", "desk_pair", "desk_m6", "desk_m12")))
     check("双击托盘打开主界面说明页", "WM_LBUTTONDBLCLK => { open_desktop()" in src)
     check("语言切换写回 apps.json", "set_string_field(&raw, \"lang\", next)" in src)
     check("重试装 APK 走 adb 15037", "ANDROID_ADB_SERVER_PORT" in src and "install" in src)

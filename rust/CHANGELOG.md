@@ -1,5 +1,16 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.35 · 2026-12-19 · 托盘精简（一级5项）+ 记忆窗口位置小工具并入打包
+- **LABOR 单 `t_8e1380d92e39`**（Morty 2026-12-18 晚放行）：托盘右键菜单精简，并把独立版窗口管家并入 AgentDash 打包，不另起进程、不双跑。
+- **菜单结构**：一级只留 5 项——打开看板 / Pro 状态 / 记忆窗口位置小工具▸ / 连接与修复▸ / 退出；原 13 项全部收进两个二级菜单，逐项可达、不删功能。Pro 状态随授权显示「Pro 已激活 / Pro 状态」（复用 r0.34 的只读状态接口，不碰码值）。
+- **记忆窗口位置小工具（Window Keeper）**：新增 `rust/src/window_keeper.rs`，按独立版 v0.1.5 的公开行为实现——先点目标窗口再「记忆当前窗口位置」，按 process 固定位置+大小（pinned default，全屏/拖动/缩放不覆盖）；多显示器记绝对坐标、拔屏/分辨率变拉回主屏；系统进程黑名单；配置与 `window-keeper.json`（`apps:[{process,x,y,w,h}]`）完全兼容并可迁移。二级四项逐字：恢复记忆的窗口位置 / 记忆当前窗口位置 / 不再记忆这个窗口位置 / 退出（无暂停）。托盘「退出」只停自动恢复线程（STOP 标志），不退出 AgentDash 本体。
+- **单实例整合**：作为 `mod window_keeper` 编进 `agentdash-rust.exe`，随主进程启停，不另打包 `window-keeper.exe`、不抢自启项；闸门 `AGENTDASH_RUST_WK=off` 可关自动恢复，`AGENTDASH_RUST_WK_CONFIG` 指测试配置。
+- **文案**：`dashboard/i18n.py` 的 UI_ZH+UI_EN 同提交补 12 个 key（含窗口管家四项、提示语），`rust/assets/ui_zh.json`/`ui_en.json` 同步，`check_parity()` 四项全空。
+- **闸门** `tools/test_rust_v035.py`：一级5项结构 + 13项逐项回归 + 四项逐字 + 配置兼容 + 单实例 + 双语 parity + 敏感零命中 + cargo test 全量。
+- **边界**：未改配对/Pro/摄像头麦克风桥逻辑、未切更新通道、未发布 `latest-rust.json`（等全量复验齐再发）、未动手机 APK。独立版窗口管家仍是独立程序，用户可照常单独使用。
+- **源码说明**：Morty 传的 `window-keeper-v0.1.5.zip` 只含编译产物（exe+json），本模块按 exe 提取的公开行为规格实现，配置格式逐字段对齐，功能等价；未拿到独立版 `.rs` 源码。
+- **回滚**：`git reset --hard rv0.34`。
+
 ## r0.34 · 2026-12-19 · 托盘右键已激活 Pro 显示「已激活」
 - **用户反馈**：电脑端托盘右键菜单里一直是「购买 Pro · CA$4.99」和「Pro 激活 / 授权状态」，用户已用新码激活成功，右键还显示购买/激活入口不合适；要求「已激活就显示已激活」。
 - 修法：`tray.rs` 新增 `pro_state()`（只读 `license::status_json()` 的 `state`，不接触码值）与 `pro_menu_keys(state)` 纯函数：

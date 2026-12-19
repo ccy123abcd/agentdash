@@ -40,7 +40,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, MSG, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW,
     RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu, TranslateMessage, WNDCLASSEXW,
     IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, MB_ICONQUESTION, MB_YESNO,
-    MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PM_REMOVE, SW_HIDE,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MSGFLT_ALLOW, PM_REMOVE, SW_HIDE,
     SW_SHOWNORMAL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_CLOSE, WM_CONTEXTMENU,
     WM_DESTROY, WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP,
 };
@@ -69,6 +69,11 @@ const ID_AUTOSTART: i32 = 15;
 const ID_LANG: i32 = 16;
 const ID_QUIT: i32 = 17;
 const ID_UPDATE: i32 = 18;
+// r0.35：托盘精简——二级菜单项 ID（窗口管家 40-43，连接与修复 50+）。
+const ID_WK_RESTORE: i32 = 40;
+const ID_WK_REMEMBER: i32 = 41;
+const ID_WK_FORGET: i32 = 42;
+const ID_WK_QUIT: i32 = 43;
 const IDYES: i32 = 6;
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -497,6 +502,41 @@ fn update_click() {
     });
 }
 
+// ---- r0.35：记忆窗口位置小工具（Window Keeper）动作 ----
+fn wk_restore() {
+    let n = crate::window_keeper::restore_all();
+    if n > 0 {
+        notify(&t("wk_tip_restored"));
+    } else {
+        notify(&t("wk_tip_click"));
+    }
+}
+
+fn wk_remember() {
+    // 单据：先点目标窗口（前台），再选「记忆当前窗口位置」。
+    match crate::window_keeper::remember_foreground() {
+        Some(proc) => notify(&t("wk_tip_saved").replace("{p}", &proc)),
+        None => notify(&t("wk_tip_nofocus")),
+    }
+}
+
+fn wk_forget() {
+    match crate::window_keeper::remember_foreground() {
+        Some(proc) => {
+            let ok = crate::window_keeper::forget(&proc);
+            let msg = if ok { "wk_tip_forgot" } else { "wk_tip_nofocus" };
+            notify(&t(msg).replace("{p}", &proc));
+        }
+        None => notify(&t("wk_tip_nofocus")),
+    }
+}
+
+fn wk_quit() {
+    // 只退出窗口管家自动恢复（STOP 标志），不退出 AgentDash 托盘/服务。
+    crate::window_keeper::stop();
+    notify("窗口管家已退出 · Window Keeper stopped");
+}
+
 fn phone_line() -> String {
     if crate::apk::read_apk().is_some() {
         "手机端：包内 APK 已就绪 / Phone APK bundled".to_string()
@@ -558,6 +598,7 @@ unsafe fn show_menu(hwnd: HWND) {
     let menu = CreatePopupMenu();
     if menu == 0 { return; }
 
+    // 顶部灰字状态行（诊断信息，不算可点菜单项）。
     let state = format!("AgentDash {} · HTTP :{} · 桥 :{}/{}",
         config::version(), config::port(), config::cam_port(), config::mic_port());
     add_item(menu, 0, &state, MF_STRING | MF_GRAYED);
@@ -565,27 +606,49 @@ unsafe fn show_menu(hwnd: HWND) {
     add_item(menu, ID_UPDATE, &update_line(), MF_STRING);
     add_sep(menu);
 
-    add_item(menu, ID_OPEN_DESKTOP, &t("tray_home"), MF_STRING);
+    // r0.35 一级只留 5 项：打开看板 / Pro 状态 / 记忆窗口位置小工具▸ / 连接与修复▸ / 退出。
     add_item(menu, ID_OPEN_DASH, &t("desk_m1"), MF_STRING);
-    add_item(menu, ID_OPEN_SETUP, &t("desk_m2"), MF_STRING);
     let (buy_key, lic_key, buy_grey) = pro_menu_keys(&pro_state());
-    add_item(menu, ID_BUY, &t(buy_key), if buy_grey { MF_STRING | MF_GRAYED } else { MF_STRING });
-    add_item(menu, ID_LICENSE, &t(lic_key), MF_STRING);
-    add_item(menu, ID_COPY_URL, &t("desk_m4"), MF_STRING);
-    add_item(menu, ID_USB_TETHER, &t("desk_m5"), MF_STRING);
-    add_item(menu, ID_PAIR, &t("desk_pair"), MF_STRING);
-    add_sep(menu);
+    // 「Pro 状态」显示激活/试用：已激活用 desk_state_activated，否则用 tray_pro_state。
+    let pro_label = if buy_grey { t("desk_state_activated") } else { t("tray_pro_state") };
+    add_item(menu, ID_LICENSE, &pro_label, MF_STRING);
 
-    add_item(menu, ID_RESTART, &t("desk_m6"), MF_STRING);
-    add_item(menu, ID_RETRY_INSTALL, &t("desk_m7"), MF_STRING);
-    add_item(menu, ID_OPEN_LOGS, &t("desk_m8"), MF_STRING);
-    add_item(menu, ID_AUDIO_FIX, &t("desk_m9"), MF_STRING);
-    add_item(menu, ID_FIREWALL_FIX, &t("desk_m10"), MF_STRING);
-    add_item(menu, ID_PORT_FIX, &t("desk_m13"), MF_STRING);
-    let auto_flags = if autostart_read().is_some() { MF_STRING | MF_CHECKED } else { MF_STRING };
-    add_item(menu, ID_AUTOSTART, &t("desk_m11"), auto_flags);
-    let lang_label = if config::locale().starts_with("en") { t("tray_lang_en") } else { t("tray_lang_zh") };
-    add_item(menu, ID_LANG, &lang_label, MF_STRING);
+    // 二级①：记忆窗口位置小工具（四项逐字，无暂停）。
+    let wk = CreatePopupMenu();
+    if wk != 0 {
+        add_item(wk, ID_WK_RESTORE, &t("wk_restore"), MF_STRING);
+        add_item(wk, ID_WK_REMEMBER, &t("wk_remember"), MF_STRING);
+        add_item(wk, ID_WK_FORGET, &t("wk_forget"), MF_STRING);
+        add_sep(wk);
+        add_item(wk, ID_WK_QUIT, &t("wk_quit"), MF_STRING);
+        AppendMenuW(menu, MF_POPUP, wk as usize, winutil::wide(&t("tray_wk")).as_ptr());
+    }
+
+    // 二级②：连接与修复——原 13 项里没进一级的全部收进来，逐项可达不丢。
+    let conn = CreatePopupMenu();
+    if conn != 0 {
+        add_item(conn, ID_OPEN_DESKTOP, &t("tray_home"), MF_STRING);
+        add_item(conn, ID_OPEN_SETUP, &t("desk_m2"), MF_STRING);
+        add_item(conn, ID_COPY_URL, &t("desk_m4"), MF_STRING);
+        add_item(conn, ID_USB_TETHER, &t("desk_m5"), MF_STRING);
+        add_item(conn, ID_PAIR, &t("desk_pair"), MF_STRING);
+        add_sep(conn);
+        add_item(conn, ID_RESTART, &t("desk_m6"), MF_STRING);
+        add_item(conn, ID_RETRY_INSTALL, &t("desk_m7"), MF_STRING);
+        add_item(conn, ID_OPEN_LOGS, &t("desk_m8"), MF_STRING);
+        add_item(conn, ID_AUDIO_FIX, &t("desk_m9"), MF_STRING);
+        add_item(conn, ID_FIREWALL_FIX, &t("desk_m10"), MF_STRING);
+        add_item(conn, ID_PORT_FIX, &t("desk_m13"), MF_STRING);
+        let auto_flags = if autostart_read().is_some() { MF_STRING | MF_CHECKED } else { MF_STRING };
+        add_item(conn, ID_AUTOSTART, &t("desk_m11"), auto_flags);
+        let lang_label = if config::locale().starts_with("en") { t("tray_lang_en") } else { t("tray_lang_zh") };
+        add_item(conn, ID_LANG, &lang_label, MF_STRING);
+        // 购买/授权明细入口（已激活时购买项灰显，不丢功能）。
+        add_item(conn, ID_BUY, &t(buy_key), if buy_grey { MF_STRING | MF_GRAYED } else { MF_STRING });
+        add_item(conn, ID_LICENSE, &t(lic_key), MF_STRING);
+        AppendMenuW(menu, MF_POPUP, conn as usize, winutil::wide(&t("tray_connect")).as_ptr());
+    }
+
     add_sep(menu);
     add_item(menu, ID_QUIT, &t("desk_m12"), MF_STRING);
 
@@ -620,6 +683,10 @@ unsafe fn show_menu(hwnd: HWND) {
         x if x == ID_AUTOSTART as i32 => autostart_toggle(),
         x if x == ID_LANG as i32 => toggle_language(),
         x if x == ID_UPDATE as i32 => update_click(),
+        x if x == ID_WK_RESTORE as i32 => wk_restore(),
+        x if x == ID_WK_REMEMBER as i32 => wk_remember(),
+        x if x == ID_WK_FORGET as i32 => wk_forget(),
+        x if x == ID_WK_QUIT as i32 => wk_quit(),
         x if x == ID_QUIT as i32 => quit_app(),
         _ => {}
     }
