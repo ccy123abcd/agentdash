@@ -1,7 +1,28 @@
 # AgentDash
 
-Public release host for AgentDash (灵枢) — turn an old phone into a PC webcam, mic & dashboard.
+Turn your old Android phone into a PC dashboard, webcam, and microphone.
 
-Releases carry the full PC package (PC app + phone APK) and the Android APK.
+AgentDash is open-core: the dashboard is free and open source, and the
+camera/microphone bridge is a one-time Pro upgrade. Free 5-day Pro trial,
+no card required.
 
-Download page: https://aivaultpro.com/agentdash-download
+## Free (open source)
+- Live dashboard: status, AI agent events, usage at a glance
+- App launcher and media controls from your phone
+- Secure pairing (PC confirmation required) and authenticated bridge protocol
+- Rust PC core
+
+## Pro (one-time purchase)
+- Phone as PC webcam
+- Phone as PC microphone
+- Voice announcements and desktop pet
+
+## Download
+Official builds: https://aivaultpro.com/agentdash
+Only download AgentDash from the official site or this repository's Releases.
+
+## License
+Open-source parts: Apache-2.0 (see LICENSE). Pro features are proprietary
+and covered by the AgentDash EULA.
+
+Copyright TXJ · Tianxuanjing

@@ -1,0 +1,9 @@
+[package]
+name = "agentdash-rust"
+version = "0.1.0"
+edition = "2021"
+description = "AgentDash Rust PC core prototype: authenticated camera/mic bridge to virtual-device sinks"
+license = "Apache-2.0"
+
+[profile.release]
+opt-level = 3
