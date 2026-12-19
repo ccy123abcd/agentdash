@@ -52,7 +52,9 @@ def main():
     global OK, FAIL
     print("== r0.35 tray slim + window keeper gate ==")
     rv = text(os.path.join(RUST, "VERSION")).strip()
-    check("rust/VERSION = r0.35", rv == "r0.35", rv)
+    # r0.36 起版本断言改为 >=，避免后续版本假失败（v032 踩过这个坑）；核心断言不动。
+    check("rust/VERSION >= r0.35", rv.replace("r", "").replace(".", "").isdigit()
+          and int(rv.replace("r", "").replace(".", "")) >= 35, rv)
     check("CHANGELOG 已记 r0.35", "## r0.35" in text(os.path.join(RUST, "CHANGELOG.md")))
 
     src = text(TRAY)
