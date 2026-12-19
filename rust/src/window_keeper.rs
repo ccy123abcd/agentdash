@@ -52,23 +52,34 @@ fn store() -> &'static Mutex<HashMap<String, Rect>> {
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// 配置文件路径：默认在仓库根/logs 之外（和托盘同目录的 window-keeper.json），
-/// 独立包里就是 exe 同目录。闸门可用 AGENTDASH_RUST_WK_CONFIG 指向临时文件。
+/// 配置文件路径（r0.37：迁到用户数据目录，保证更新/重装不丢）。
+///
+/// 之前存在 exe 同目录，换安装位置就读不到旧记忆（用户反馈「更新后忘了」）。
+/// 现在主路径 = 用户数据目录（dashboard_dir 的父级 = LOCALAPPDATA\AgentDashRust\AgentDash-Rust，
+/// 与 apps.json/logs 同一层），Setup 覆盖装明确不碰这里。
+/// 兼容：若用户数据目录还没有记忆文件、但 exe 同目录有旧文件，则读旧文件（迁移兼容）；
+/// 首次「记忆当前窗口」save() 会写到用户数据目录的新路径。
+/// 闸门可用 AGENTDASH_RUST_WK_CONFIG 指向临时文件。
 pub fn config_path() -> PathBuf {
     if let Ok(p) = env::var("AGENTDASH_RUST_WK_CONFIG") {
         if !p.trim().is_empty() {
             return PathBuf::from(p);
         }
     }
-    // 与 exe 同目录优先，其次是仓库根（源码运行）。
+    let user_dir = crate::config::repo_root(); // = dashboard_dir().parent() = 用户数据目录
+    let primary = user_dir.join("window-keeper.json");
+    // 新路径已有文件 → 用它；否则看 exe 同目录旧文件（迁移兼容）。
+    if primary.is_file() {
+        return primary;
+    }
     let exe = env::current_exe().unwrap_or_default();
-    let parent = exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-    let candidates = [
-        parent.join("window-keeper.json"),
-        crate::config::repo_root().join("window-keeper.json"),
-        PathBuf::from("window-keeper.json"),
-    ];
-    candidates.iter().find(|p| p.is_file()).cloned().unwrap_or_else(|| candidates[0].clone())
+    if let Some(parent) = exe.parent() {
+        let legacy = parent.join("window-keeper.json");
+        if legacy.is_file() {
+            return legacy;
+        }
+    }
+    primary
 }
 
 /// 系统/本程序进程黑名单：这些窗口一律不记忆、不恢复（对齐独立版）。
@@ -126,6 +137,15 @@ pub fn load() {
     if let Ok(mut s) = store().lock() {
         *s = map;
     }
+}
+
+/// r0.37：当前已记忆的软件名（process，小写），按名称排序，供托盘三级菜单列出。
+/// 空表返回空 Vec，菜单侧据此显示「暂无」项。
+pub fn list_memorized() -> Vec<String> {
+    let s = match store().lock() { Ok(s) => s, Err(_) => return Vec::new() };
+    let mut names: Vec<String> = s.keys().cloned().collect();
+    names.sort();
+    names
 }
 
 /// 写回配置文件（原子替换，避免半截 JSON）。
@@ -372,5 +392,23 @@ mod tests {
         assert!(parse_config("").is_empty());
         assert!(parse_config("{bad").is_empty());
         assert!(parse_config(r#"{"apps":[]}"#).is_empty());
+    }
+
+    #[test]
+    fn list_memorized_sorted() {
+        // 用环境变量把 STORE 隔离，避免污染其它测试。
+        let tmp = std::env::temp_dir().join("wk-list-memorized-test.json");
+        std::env::set_var("AGENTDASH_RUST_WK_CONFIG", &tmp);
+        let _ = std::fs::remove_file(&tmp);
+        load();
+        assert!(list_memorized().is_empty());
+        let txt = r#"{"apps":[{"process":"weixin","x":1,"y":2,"w":3,"h":4},{"process":"patina","x":5,"y":6,"w":7,"h":8}]}"#;
+        {
+            let mut s = store().lock().unwrap();
+            *s = parse_config(txt);
+        }
+        assert_eq!(list_memorized(), vec!["patina".to_string(), "weixin".to_string()]);
+        std::env::remove_var("AGENTDASH_RUST_WK_CONFIG");
+        let _ = std::fs::remove_file(&tmp);
     }
 }

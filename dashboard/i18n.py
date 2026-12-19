@@ -75,6 +75,10 @@ UI_ZH = {
     "wk_remember":      "记忆当前窗口位置",
     "wk_forget":        "不再记忆这个窗口位置",
     "wk_quit":          "退出窗口管家",
+    # r0.37：三级菜单「当前记忆位置的软件」——列出已记忆软件名，点击只提示。
+    "wk_list":          "当前记忆位置的软件",
+    "wk_list_empty":    "（暂无记忆的软件）",
+    "wk_list_tip":      "已记住 {p} 的窗口位置",
     "wk_tip_click":     "先点一下要记忆位置的软件窗口，再右键托盘",
     "wk_tip_saved":     "已记住 {p} 的窗口位置",
     "wk_tip_restored":  "已恢复记忆的窗口位置",
@@ -601,6 +605,10 @@ UI_EN = {
     "wk_remember":      "Memorize current window position",
     "wk_forget":        "Stop memorizing this window",
     "wk_quit":          "Quit Window Keeper",
+    # r0.37: third-level menu "Memorized apps" - list memorized app names, click only notifies.
+    "wk_list":          "Memorized apps",
+    "wk_list_empty":    "(no memorized apps yet)",
+    "wk_list_tip":      "Memorized {p}'s window position",
     "wk_tip_click":     "Click the app window first, then right-click the tray",
     "wk_tip_saved":     "Memorized {p}'s window position",
     "wk_tip_restored":  "Restored memorized window position",

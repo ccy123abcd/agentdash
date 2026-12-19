@@ -45,7 +45,9 @@ def main():
     global OK, FAIL
     print("== r0.36 setup keeps runtime config gate ==")
     rv = text(os.path.join(RUST, "VERSION")).strip()
-    check("rust/VERSION = r0.36", rv == "r0.36", rv)
+    # 历史闸门写死 =rX.YZ 会在后续版本假失败（v032 踩过）；改 >=，核心断言不动。
+    digits = rv.replace("r", "").replace(".", "")
+    check("rust/VERSION >= r0.36", digits.isdigit() and int(digits) >= 36, rv)
     check("CHANGELOG 已记 r0.36", "## r0.36" in text(os.path.join(RUST, "CHANGELOG.md")))
 
     src = text(SETUP_SRC)

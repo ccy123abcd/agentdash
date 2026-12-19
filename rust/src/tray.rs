@@ -74,6 +74,9 @@ const ID_WK_RESTORE: i32 = 40;
 const ID_WK_REMEMBER: i32 = 41;
 const ID_WK_FORGET: i32 = 42;
 const ID_WK_QUIT: i32 = 43;
+// r0.37：三级菜单「当前记忆位置的软件」——列表项 ID 从 300 起，点击只弹提示不改配置。
+const ID_WK_LIST: i32 = 44;
+const ID_WK_LIST_ITEM_BASE: i32 = 300;
 const IDYES: i32 = 6;
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -537,6 +540,15 @@ fn wk_quit() {
     notify("窗口管家已退出 · Window Keeper stopped");
 }
 
+/// r0.37：三级菜单里的某个软件名被点击——只弹提示，不改配置。
+/// 菜单项 ID = ID_WK_LIST_ITEM_BASE + 列表索引，这里据索引反查 process 名。
+fn wk_list_item(idx: usize) {
+    let names = crate::window_keeper::list_memorized();
+    if let Some(proc) = names.get(idx) {
+        notify(&t("wk_list_tip").replace("{p}", proc));
+    }
+}
+
 fn phone_line() -> String {
     if crate::apk::read_apk().is_some() {
         "手机端：包内 APK 已就绪 / Phone APK bundled".to_string()
@@ -613,12 +625,25 @@ unsafe fn show_menu(hwnd: HWND) {
     let pro_label = if buy_grey { t("desk_state_activated") } else { t("tray_pro_state") };
     add_item(menu, ID_LICENSE, &pro_label, MF_STRING);
 
-    // 二级①：记忆窗口位置小工具（四项逐字，无暂停）。
+    // 二级①：记忆窗口位置小工具（四项逐字，无暂停）+ r0.37 三级「当前记忆位置的软件」。
     let wk = CreatePopupMenu();
     if wk != 0 {
         add_item(wk, ID_WK_RESTORE, &t("wk_restore"), MF_STRING);
         add_item(wk, ID_WK_REMEMBER, &t("wk_remember"), MF_STRING);
         add_item(wk, ID_WK_FORGET, &t("wk_forget"), MF_STRING);
+        // r0.37：三级菜单列出已记忆的软件名；点名只弹提示不改配置。
+        let names = crate::window_keeper::list_memorized();
+        let sub = CreatePopupMenu();
+        if sub != 0 {
+            if names.is_empty() {
+                add_item(sub, 0, &t("wk_list_empty"), MF_STRING | MF_GRAYED);
+            } else {
+                for (i, name) in names.iter().enumerate() {
+                    add_item(sub, ID_WK_LIST_ITEM_BASE + i as i32, name, MF_STRING);
+                }
+            }
+            AppendMenuW(wk, MF_POPUP, sub as usize, winutil::wide(&t("wk_list")).as_ptr());
+        }
         add_sep(wk);
         add_item(wk, ID_WK_QUIT, &t("wk_quit"), MF_STRING);
         AppendMenuW(menu, MF_POPUP, wk as usize, winutil::wide(&t("tray_wk")).as_ptr());
@@ -687,6 +712,10 @@ unsafe fn show_menu(hwnd: HWND) {
         x if x == ID_WK_REMEMBER as i32 => wk_remember(),
         x if x == ID_WK_FORGET as i32 => wk_forget(),
         x if x == ID_WK_QUIT as i32 => wk_quit(),
+        // r0.37：三级菜单的软件名项（300+索引），点名只弹提示。
+        x if x >= ID_WK_LIST_ITEM_BASE && x < ID_WK_LIST_ITEM_BASE + 100 => {
+            wk_list_item((x - ID_WK_LIST_ITEM_BASE) as usize);
+        }
         x if x == ID_QUIT as i32 => quit_app(),
         _ => {}
     }

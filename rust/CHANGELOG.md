@@ -1,5 +1,14 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.37 · 2026-12-19 · 窗口管家三级菜单「当前记忆位置的软件」+ 配置迁到用户数据目录
+- **用户需求**：二级「记忆窗口位置小工具」新增一项「当前记忆位置的软件」，带出三级菜单列出已记忆的软件名；并修复「更新后好像忘了之前记录」——配置原先存在 exe 同目录，换安装位置/重装就读不到旧记忆。
+- **三级菜单**：`tray.rs` WK 二级加 `AppendMenuW(wk, MF_POPUP, ...)` 三级，标题 `wk_list`；`window_keeper::list_memorized()` 返回按名排序的已记忆 process 列表，逐项 `ID_WK_LIST_ITEM_BASE(300)+索引` 挂进三级；空表显示灰字 `wk_list_empty`。点某个软件名只弹 `wk_list_tip` 提示，**不改配置、不做删除/恢复**（按用户拍板的「只显示名称」）。
+- **配置持久化**：`config_path()` 主路径改到用户数据目录 `dashboard_dir().parent()/window-keeper.json`（= `%LOCALAPPDATA%\AgentDashRust\AgentDash-Rust\`，与 apps.json/logs 同层），Setup 覆盖装明确不碰、更新/重装都不丢；若新路径无文件而 exe 同目录有旧文件，则读旧文件（迁移兼容），首次「记忆当前窗口」save 写到新路径。包里不带 window-keeper.json，覆盖装不会冲掉用户记忆。
+- **双语**：`dashboard/i18n.py` UI_ZH+UI_EN 同提交补 `wk_list/wk_list_empty/wk_list_tip` 3 key，`rust/assets/ui_*.json` 单行紧凑同步，`check_parity()` 四项空。
+- **闸门** `tools/test_rust_v037.py`：三级菜单结构/ID 反查/配置路径/迁移兼容/包不带配置/双语/敏感零命中 + cargo test 全量串行（含 window_keeper 6 项，新增 list_memorized 单测）。
+- **边界**：只改窗口管家菜单展示与配置存储位置；未改记忆/恢复逻辑本身、未切更新通道、未发布 latest-rust.json。
+- **回滚**：`git reset --hard rv0.36`。
+
 ## r0.36 · 2026-12-19 · 修 Setup 覆盖安装丢本机 token/配对/Pro 授权
 - **LABOR 单 `t_a6a927394360`**（Morty 验收明确要求）：Setup 覆盖安装会把包内空 `dashboard/apps.json`（`{}`）写进用户安装目录，覆盖已有 token / 配对 / Pro 授权——这是会丢用户数据的真 bug。`[UninstallDelete]` 只管卸载，不保护覆盖安装。
 - **修法**：`rust/tools/build_setup.py` 的 ISS `[Files]` 段——主通配符条目加 `Excludes: dashboard\apps.json,dashboard\license_state.json,dashboard\license_state.json.bak,dashboard\device_id.json,dashboard\usage.jsonl,dashboard\usage.state.json` 排除运行态文件；再单独给 `dashboard\apps.json` 加 `onlyifdoesntexist` 条目（首次安装有模板，升级不覆盖）。
