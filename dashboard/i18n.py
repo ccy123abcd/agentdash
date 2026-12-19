@@ -83,7 +83,10 @@ UI_ZH = {
     "wk_tip_saved":     "已记住 {p} 的窗口位置",
     "wk_tip_restored":  "已恢复记忆的窗口位置",
     "wk_tip_forgot":    "已不再记忆 {p}",
-    "wk_tip_nofocus":   "没有可记忆的窗口（太小或已最小化）",
+    "wk_tip_nofocus":   "没有可记忆的窗口：请先点一下目标窗口（太小或已最小化不算）",
+    # r0.39：保存失败/未记忆过要明确提示，不再把失败当成功。
+    "wk_tip_savefail":  "保存失败：请检查配置目录是否可写",
+    "wk_tip_notmemorized": "这个窗口还没有记忆过位置",
     "wait_data":        "等待数据…",
     "no_data":          "暂无数据",
     "phone_off":        "未连接",
@@ -613,7 +616,10 @@ UI_EN = {
     "wk_tip_saved":     "Memorized {p}'s window position",
     "wk_tip_restored":  "Restored memorized window position",
     "wk_tip_forgot":    "No longer memorizing {p}",
-    "wk_tip_nofocus":   "No window to memorize (too small or minimized)",
+    "wk_tip_nofocus":   "No window to memorize: click the target app window first (too small or minimized doesn't count)",
+    # r0.39: report save failures / not-memorized explicitly instead of pretending success.
+    "wk_tip_savefail":  "Save failed: check the config folder is writable",
+    "wk_tip_notmemorized": "This window has no memorized position yet",
     "wait_data":        "Waiting…",
     "no_data":          "No data",
     "phone_off":        "Disconnected",

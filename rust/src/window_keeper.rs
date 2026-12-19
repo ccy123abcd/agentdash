@@ -18,6 +18,11 @@
 //! 只在同一进程内防重入（独立版用的 Global\PatinaWindowKeeper 不冲突，允许并存）。
 //!
 //! 闸门隔离：AGENTDASH_RUST_WK_CONFIG 可指到测试配置；AGENTDASH_RUST_WK=off 关自动恢复线程。
+//!
+//! r0.39：修「点记忆没反应、不保存」。点托盘菜单那一刻前台已经变成 shell/托盘菜单
+//! （explorer 在黑名单），旧实现直接读 GetForegroundWindow() 只能拿到 explorer → 返回 None。
+//! 现在后台线程持续记录「最近一个可记忆的前台窗口」快照（进程名+矩形，300 秒内有效），
+//! 点「记忆当前窗口位置 / 不再记忆这个窗口位置」时用这份快照；保存失败要明确返回失败并回滚内存表。
 use std::collections::HashMap;
 use std::env;
 use std::fs;
@@ -25,14 +30,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 #[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-    GetSystemMetrics, IsWindow, IsWindowVisible, SetWindowPos, ShowWindow,
+    GetSystemMetrics, IsIconic, IsWindow, IsWindowVisible, SetWindowPos, ShowWindow,
     SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER,
 };
 
@@ -195,29 +200,116 @@ pub fn clamp_to_primary(r: Rect) -> Rect {
     { r }
 }
 
-/// 记忆「当前前台窗口」的位置+大小。返回被记忆的进程名（小写），失败返回 None。
-pub fn remember_foreground() -> Option<String> {
-    #[cfg(windows)]
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd == 0 || IsWindow(hwnd) == 0 { return None; }
-        let mut pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, &mut pid);
-        let proc = process_name(pid)?;
-        if proc.is_empty() || is_blacklisted(&proc) { return None; }
-        let mut rc: RECT = std::mem::zeroed();
-        if GetWindowRect(hwnd, &mut rc) == 0 { return None; }
-        let w = rc.right - rc.left;
-        let h = rc.bottom - rc.top;
-        if w < 300 || h < 200 { return None; } // 窗口太小/最小化，不记
-        let r = Rect { x: rc.left, y: rc.top, w, h };
-        if let Ok(mut s) = store().lock() {
-            s.insert(proc.clone(), r);
-        }
-        if save() { Some(proc) } else { Some(proc) }
+/// r0.39：最近一次「可记忆的前台窗口」快照（进程名小写 + 矩形）。
+///
+/// 为什么不能点菜单时再读 GetForegroundWindow()：点托盘菜单那一刻前台已经变成
+/// shell/托盘菜单（explorer 在黑名单）→ 旧实现返回 None，用户点了「记忆」没反应。
+/// 后台线程每 150ms 记录一次；超过 FOCUS_TTL 没更新视为没有目标（防误记很久以前的窗口）。
+#[derive(Clone)]
+struct FocusSnap {
+    proc: String,
+    rect: Rect,
+    at: Instant,
+}
+
+const FOCUS_TTL: Duration = Duration::from_secs(300);
+
+static FOCUS: OnceLock<Mutex<Option<FocusSnap>>> = OnceLock::new();
+
+fn focus_slot() -> &'static Mutex<Option<FocusSnap>> {
+    FOCUS.get_or_init(|| Mutex::new(None))
+}
+
+fn store_snapshot_at(proc: String, rect: Rect, at: Instant) {
+    if let Ok(mut g) = focus_slot().lock() {
+        *g = Some(FocusSnap { proc, rect, at });
     }
-    #[cfg(not(windows))]
-    { None }
+}
+
+fn store_snapshot(proc: String, rect: Rect) {
+    store_snapshot_at(proc, rect, Instant::now());
+}
+
+/// 当前可用的目标窗口快照（未过期才算）。没有就返回 None。
+pub fn last_target() -> Option<(String, Rect)> {
+    let g = focus_slot().lock().ok()?;
+    let s = g.as_ref()?;
+    if s.at.elapsed() > FOCUS_TTL {
+        return None;
+    }
+    Some((s.proc.clone(), s.rect))
+}
+
+/// 读当前前台窗口：必须是可见、未最小化、非黑名单、尺寸达标（w>=300 h>=200）的普通窗口。
+#[cfg(windows)]
+unsafe fn capture_foreground() -> Option<(String, Rect)> {
+    let hwnd = GetForegroundWindow();
+    if hwnd == 0 || IsWindow(hwnd) == 0 || IsWindowVisible(hwnd) == 0 { return None; }
+    if IsIconic(hwnd) != 0 { return None; }
+    let mut pid: u32 = 0;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    let proc = process_name(pid)?;
+    if proc.is_empty() || is_blacklisted(&proc) { return None; }
+    let mut rc: RECT = std::mem::zeroed();
+    if GetWindowRect(hwnd, &mut rc) == 0 { return None; }
+    let w = rc.right - rc.left;
+    let h = rc.bottom - rc.top;
+    if w < 300 || h < 200 { return None; } // 窗口太小/最小化，不记
+    Some((proc, Rect { x: rc.left, y: rc.top, w, h }))
+}
+
+/// 记忆结果：成功带进程名；没目标（没点过目标窗口/太小/最小化）；写盘失败。
+#[derive(Debug, PartialEq, Eq)]
+pub enum RememberErr {
+    NoTarget,
+    SaveFailed,
+}
+
+/// r0.39：记忆「最近一个前台窗口」的位置+大小（用快照，不再点菜单时读 GetForegroundWindow）。
+/// 写盘失败时回滚内存表并返回 SaveFailed，绝不把没落盘的项留在三级菜单里。
+pub fn remember_current() -> Result<String, RememberErr> {
+    let (proc, rect) = last_target().ok_or(RememberErr::NoTarget)?;
+    let prev = {
+        let mut s = store().lock().map_err(|_| RememberErr::SaveFailed)?;
+        s.insert(proc.clone(), rect)
+    };
+    if save() {
+        Ok(proc)
+    } else {
+        if let Ok(mut s) = store().lock() {
+            match prev {
+                Some(old) => { s.insert(proc.clone(), old); }
+                None => { s.remove(&proc); }
+            }
+        }
+        Err(RememberErr::SaveFailed)
+    }
+}
+
+/// 不再记忆结果：没目标 / 这个窗口本来就没记忆过 / 写盘失败。
+#[derive(Debug, PartialEq, Eq)]
+pub enum ForgetErr {
+    NoTarget,
+    NotMemorized,
+    SaveFailed,
+}
+
+/// r0.39：「不再记忆这个窗口位置」同样用最近前台窗口快照，保存失败回滚并明确返回。
+pub fn forget_current() -> Result<String, ForgetErr> {
+    let (proc, _) = last_target().ok_or(ForgetErr::NoTarget)?;
+    let prev = {
+        let mut s = store().lock().map_err(|_| ForgetErr::SaveFailed)?;
+        s.remove(&proc)
+    };
+    let Some(old) = prev else { return Err(ForgetErr::NotMemorized) };
+    if save() {
+        Ok(proc)
+    } else {
+        if let Ok(mut s) = store().lock() {
+            s.insert(proc.clone(), old);
+        }
+        Err(ForgetErr::SaveFailed)
+    }
 }
 
 /// 恢复某个 APP 到记忆位置。返回是否找到并恢复了窗口。
@@ -247,7 +339,9 @@ pub fn restore_all() -> usize {
     keys.iter().filter(|k| restore(k)).count()
 }
 
-/// 不再记忆某个 APP（从配置和内存里删掉）。
+/// 不再记忆某个 APP（从配置和内存里删掉）。保留给内部/测试使用；
+/// 托盘「不再记忆这个窗口位置」走 forget_current()（带快照与保存失败回滚）。
+#[allow(dead_code)]
 pub fn forget(process: &str) -> bool {
     let removed = {
         let mut s = match store().lock() { Ok(s) => s, Err(_) => return false };
@@ -319,6 +413,18 @@ pub fn stop() {
 pub fn start() {
     if env::var("AGENTDASH_RUST_WK").ok().as_deref() == Some("off") { return; }
     load();
+    // r0.39：前台窗口快照线程（150ms 一次）。点托盘菜单时前台已变成 shell/菜单，
+    // 必须提前记录「最近一个可记忆窗口」，「记忆 / 不再记忆」才拿得到目标。
+    // 不受 STOP 影响：托盘「退出」只停自动恢复，手动记忆仍可用。
+    #[cfg(windows)]
+    thread::Builder::new().name("wk-focus".into()).spawn(|| loop {
+        unsafe {
+            if let Some((proc, rect)) = capture_foreground() {
+                store_snapshot(proc, rect);
+            }
+        }
+        thread::sleep(Duration::from_millis(150));
+    }).ok();
     thread::Builder::new().name("window-keeper".into()).spawn(|| {
         let mut seen: HashMap<String, usize> = HashMap::new();
         loop {
@@ -410,5 +516,129 @@ mod tests {
         assert_eq!(list_memorized(), vec!["patina".to_string(), "weixin".to_string()]);
         std::env::remove_var("AGENTDASH_RUST_WK_CONFIG");
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn snapshot_remember_and_forget_persist() {
+        let tmp = std::env::temp_dir().join("wk-snapshot-remember-test.json");
+        std::env::set_var("AGENTDASH_RUST_WK_CONFIG", &tmp);
+        let _ = std::fs::remove_file(&tmp);
+        load();
+        if let Ok(mut g) = focus_slot().lock() { *g = None; }
+        // 没目标时返回 NoTarget，不写文件。
+        assert_eq!(remember_current(), Err(RememberErr::NoTarget));
+        assert!(!tmp.exists());
+        // 模拟用户先点了目标窗口：快照线程记下 notepad。
+        store_snapshot("notepad".to_string(), Rect { x: 100, y: 120, w: 800, h: 600 });
+        assert_eq!(remember_current(), Ok("notepad".to_string()));
+        let txt = std::fs::read_to_string(&tmp).unwrap();
+        assert!(txt.contains("\"process\": \"notepad\""));
+        assert!(txt.contains("\"x\": 100"));
+        assert_eq!(list_memorized(), vec!["notepad".to_string()]);
+        // 「不再记忆这个窗口位置」也走快照。
+        assert_eq!(forget_current(), Ok("notepad".to_string()));
+        assert!(list_memorized().is_empty());
+        assert_eq!(forget_current(), Err(ForgetErr::NotMemorized));
+        if let Ok(mut g) = focus_slot().lock() { *g = None; }
+        std::env::remove_var("AGENTDASH_RUST_WK_CONFIG");
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn stale_snapshot_is_ignored() {
+        if let Ok(mut g) = focus_slot().lock() { *g = None; }
+        store_snapshot("notepad".to_string(), Rect { x: 0, y: 0, w: 800, h: 600 });
+        assert!(last_target().is_some());
+        let old = Instant::now() - FOCUS_TTL - Duration::from_secs(1);
+        store_snapshot_at("notepad".to_string(), Rect { x: 0, y: 0, w: 800, h: 600 }, old);
+        assert!(last_target().is_none());
+        assert_eq!(remember_current(), Err(RememberErr::NoTarget));
+        if let Ok(mut g) = focus_slot().lock() { *g = None; }
+    }
+
+    /// r0.39 真机联调（默认跳过，手动 `AGENTDASH_WK_LIVE=1 cargo test live_capture -- --ignored` 才跑）：
+    /// 用真实 Win32 窗口走一遍 capture_foreground → 快照 → remember_current 写盘 → restore 回位。
+    #[test]
+    #[ignore]
+    #[cfg(windows)]
+    fn live_capture_remember_restore() {
+        use std::process::Command;
+        let tmp = std::env::temp_dir().join("wk-live-test.json");
+        let _ = std::fs::remove_file(&tmp);
+        std::env::set_var("AGENTDASH_RUST_WK_CONFIG", &tmp);
+        load();
+        if let Ok(mut g) = focus_slot().lock() { *g = None; }
+
+        // 拉起系统自带 charmap.exe（经典 Win32 窗口；Win10 里 notepad.exe 已搬到商店）。
+        assert!(find_window("charmap").is_none(), "charmap already open; close it before the live test");
+        let sysroot = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        let target = std::path::Path::new(&sysroot).join("System32").join("charmap.exe");
+        let mut child = Command::new(&target).spawn().expect("spawn charmap");
+        let hwnd = {
+            let mut found = 0;
+            for _ in 0..40 {
+                std::thread::sleep(Duration::from_millis(150));
+                if let Some(h) = find_window("charmap") { found = h; break; }
+            }
+            assert!(found != 0, "target window not found");
+            found
+        };
+        unsafe {
+            ShowWindow(hwnd, SW_RESTORE);
+            SetWindowPos(hwnd, 0, 180, 200, 760, 520, SWP_NOZORDER | SWP_NOACTIVATE);
+            // 置前台；Windows 前台锁可能拒绝，重试几次。
+            for _ in 0..20 {
+                windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd);
+                std::thread::sleep(Duration::from_millis(80));
+                if windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() == hwnd { break; }
+            }
+        }
+        // 与线上托盘动作完全一致：读 capture_foreground 的结果存成快照，再调 remember_current。
+        let mut cap = None;
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(100));
+            unsafe {
+                if let Some((p, r)) = capture_foreground() {
+                    if p == "charmap" { cap = Some((p, r)); break; }
+                }
+            }
+        }
+        let (proc, rect) = cap.expect("capture_foreground should see the target window");
+        store_snapshot(proc.clone(), rect);
+        assert_eq!(remember_current(), Ok("charmap".to_string()));
+        let txt = std::fs::read_to_string(&tmp).unwrap();
+        assert!(txt.contains("\"process\": \"charmap\""), "{}", txt);
+
+        // 移走窗口，再 restore 应回到记忆位置（绝对坐标 + 大小）。
+        unsafe { SetWindowPos(hwnd, 0, 40, 50, 500, 400, SWP_NOZORDER | SWP_NOACTIVATE); }
+        assert!(restore("charmap"));
+        std::thread::sleep(Duration::from_millis(250));
+        let mut rc: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(hwnd, &mut rc); }
+        assert_eq!((rc.left, rc.top), (rect.x, rect.y));
+        assert_eq!((rc.right - rc.left, rc.bottom - rc.top), (rect.w, rect.h));
+
+        let _ = child.kill();
+        let _ = child.wait();
+        if let Ok(mut g) = focus_slot().lock() { *g = None; }
+        std::env::remove_var("AGENTDASH_RUST_WK_CONFIG");
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn save_failure_rolls_back_and_reports() {
+        // 用普通文件占住父路径，让配置目录建不出来、写盘必失败。
+        let base = std::env::temp_dir().join("wk-savefail-blocker");
+        let _ = std::fs::remove_file(&base);
+        let _ = std::fs::write(&base, b"x");
+        let cfg = base.join("window-keeper.json");
+        std::env::set_var("AGENTDASH_RUST_WK_CONFIG", &cfg);
+        load();
+        store_snapshot("notepad".to_string(), Rect { x: 1, y: 2, w: 800, h: 600 });
+        assert_eq!(remember_current(), Err(RememberErr::SaveFailed));
+        assert!(list_memorized().is_empty(), "保存失败必须回滚内存表");
+        if let Ok(mut g) = focus_slot().lock() { *g = None; }
+        std::env::remove_var("AGENTDASH_RUST_WK_CONFIG");
+        let _ = std::fs::remove_file(&base);
     }
 }

@@ -517,20 +517,23 @@ fn wk_restore() {
 
 fn wk_remember() {
     // 单据：先点目标窗口（前台），再选「记忆当前窗口位置」。
-    match crate::window_keeper::remember_foreground() {
-        Some(proc) => notify(&t("wk_tip_saved").replace("{p}", &proc)),
-        None => notify(&t("wk_tip_nofocus")),
+    // r0.39：点菜单时前台已变成 shell/菜单，改用后台线程记录的前台窗口快照；
+    // 保存失败要明确提示，不再把失败当成功。
+    use crate::window_keeper::{remember_current, RememberErr};
+    match remember_current() {
+        Ok(proc) => notify(&t("wk_tip_saved").replace("{p}", &proc)),
+        Err(RememberErr::SaveFailed) => notify(&t("wk_tip_savefail")),
+        Err(RememberErr::NoTarget) => notify(&t("wk_tip_nofocus")),
     }
 }
 
 fn wk_forget() {
-    match crate::window_keeper::remember_foreground() {
-        Some(proc) => {
-            let ok = crate::window_keeper::forget(&proc);
-            let msg = if ok { "wk_tip_forgot" } else { "wk_tip_nofocus" };
-            notify(&t(msg).replace("{p}", &proc));
-        }
-        None => notify(&t("wk_tip_nofocus")),
+    use crate::window_keeper::{forget_current, ForgetErr};
+    match forget_current() {
+        Ok(proc) => notify(&t("wk_tip_forgot").replace("{p}", &proc)),
+        Err(ForgetErr::NotMemorized) => notify(&t("wk_tip_notmemorized")),
+        Err(ForgetErr::SaveFailed) => notify(&t("wk_tip_savefail")),
+        Err(ForgetErr::NoTarget) => notify(&t("wk_tip_nofocus")),
     }
 }
 

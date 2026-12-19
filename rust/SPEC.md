@@ -340,6 +340,15 @@
   `trial`/`expired`/空维持 `lic_buy` + `desk_m3` 可点入口。
 - 复用随包双语 key，不新增可见文案、不碰码值；闸门 `tools/test_rust_v034.py` + 三态单测。
 
+### r0.39（2026-12-19）：窗口管家记忆改用前台窗口快照 + 保存失败回滚
+- 点托盘菜单那一刻前台已变成 shell/菜单（explorer 在黑名单），旧 `remember_foreground()` 现读
+  `GetForegroundWindow()` 只能拿到 explorer → None，用户点了「记忆当前窗口位置」没反应、不保存。
+- `window_keeper.rs` 新增 `FocusSnap`（进程名+矩形+时间，300s 过期）与 `wk-focus` 线程每 150ms
+  记录最近一个可记忆前台窗口；`remember_current()` / `forget_current()` 用快照，返回
+  `RememberErr` / `ForgetErr` 区分无目标/未记忆/写盘失败，失败回滚内存表；`tray.rs` 补
+  `wk_tip_savefail` / `wk_tip_notmemorized` 双语提示。闸门 `tools/test_rust_v039.py`；
+  ignored 真机联调 `live_capture_remember_restore` 已实跑通过；`cargo test` 132 项。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

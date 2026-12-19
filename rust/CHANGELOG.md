@@ -1,5 +1,18 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.39 · 2026-12-19 · 修窗口管家「记忆当前窗口位置」点击无效/不保存
+- **用户真机反馈（2026-12-19 01:52）**：托盘「记忆窗口位置小工具 → 记忆当前窗口位置」点了没反应、也没保存，运行目录没有 `window-keeper.json`；Morty 要求修「最近非 shell 前台窗口快照 + 保存失败提示」并补真机证据后重新交 handoff。
+- **根因**：点托盘菜单那一刻前台窗口已经变成 shell/托盘菜单（explorer 在黑名单），旧 `remember_foreground()` 直接 `GetForegroundWindow()` 只能拿到 explorer → 返回 None，只弹提示不保存；且 `save()` 失败也返回 `Some(proc)`，把失败当成功。
+- **修法**（`rust/src/window_keeper.rs`）：
+  - 新增 `FocusSnap` 快照（进程名+矩形+时间）与后台线程 `wk-focus`，每 150ms 记录最近一个可见、未最小化、非黑名单、尺寸达标（w≥300 h≥200）的前台窗口；300 秒未更新视为无目标（`FOCUS_TTL`）。
+  - `remember_current()` / `forget_current()` 改用 `last_target()` 快照，不再点菜单时现读前台；`RememberErr::{NoTarget,SaveFailed}`、`ForgetErr::{NoTarget,NotMemorized,SaveFailed}` 区分结果。
+  - 写盘失败回滚内存表（恢复旧值/移除新值）并返回 `SaveFailed`，三级菜单不会出现没落盘的项。
+  - `tray.rs` 的 `wk_remember` / `wk_forget` 按结果分别提示 `wk_tip_saved / wk_tip_savefail / wk_tip_nofocus / wk_tip_forgot / wk_tip_notmemorized`。
+- **双语**：`dashboard/i18n.py` UI_ZH+UI_EN 同提交更新 `wk_tip_nofocus` 文案并新增 `wk_tip_savefail`、`wk_tip_notmemorized`，`rust/assets/ui_zh.json` / `ui_en.json` 同步，`check_parity()` 四项空。
+- **验证**：新增单测 3 项（快照记忆/不再记忆落盘、过期快照忽略、写盘失败回滚）+ 1 项 ignored 真机联调 `live_capture_remember_restore`（拉起真实 charmap 窗口 → capture_foreground → remember_current 写盘 → 移走 → restore 回原位，已实跑通过）；`cargo test` 132 项全过；闸门 `tools/test_rust_v039.py`。
+- **边界**：只改窗口管家记忆/不再记忆的目标获取与保存失败处理；未改恢复逻辑、配置格式、菜单结构、更新通道，未发布 `latest-rust.json`。
+- **回滚**：`git reset --hard rv0.38`。
+
 ## r0.38 · 2026-12-19 · 底部网络图标：有推流即视为链路已通，按 USB 显示
 - **用户反馈**：手机明明连着 USB、麦克风在推流，看板左下角网络图标却显示红色「离线」；用户原话「不就是改成 USB 么，明明就是连接状态啊」。
 - **根因**：`dashboard/index.html` 的 `paintRail()` 只认 `/api/cam/status`、`/api/mic/status` 里的 `link` 字段和电脑网卡探测结果 `health.net`（`railUsb`/`railWifi`）。实测运行态 `health.net` 与 `/api/net` 都返回空（`netinfo::scan()` 没解析出适配器），`link_of()` 只能回 `'other'` → `link` 既不是 `usb` 也不是 `wifi` → 被判定成「离线」红图标。
