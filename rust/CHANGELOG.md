@@ -7,7 +7,9 @@
   - `trial` / `expired` / 空 → 维持原 `lic_buy` + `desk_m3` 入口，可点。
 - 复用随包已有中英文案 key，未新增可见文案，`i18n.check_parity()` 四项全空；未动授权/激活逻辑与隐私边界。
 - 闸门 `tools/test_rust_v034.py`：源码结构 + 三态单测 + 双语 key + parity + 本机只读状态回读 + cargo tray 单测；单测 `tray::tests` 7/7。
-- 产物数值：构建完成后在本节回填。
+- exe **2,105,344 B**；正式 zip **2,936 条目 / 239,293,532 B**
+  （sha256 `edd8e46b93c9d3f68b97011ca0e932ced542e5eafdce66572db40c6f00d99d94`），隐私扫描零命中；
+  Setup `installer/output/AgentDash-Rust-Setup-r0.34.exe` **225,245,307 B**。
 - **回滚**：`git reset --hard rv0.33`。
 
 ## r0.33 · 2026-12-18 · 修 /desktop 等说明页中文变菱形问号
