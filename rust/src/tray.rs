@@ -505,6 +505,22 @@ fn phone_line() -> String {
     }
 }
 
+/// r0.34：按本机授权状态返回（购买项文案 key, 授权项文案 key, 购买项是否灰显）。
+/// 已激活时不再展示「购买 Pro / Pro 激活」，改显示「已激活」状态；未激活保持原入口。
+fn pro_menu_keys(state: &str) -> (&'static str, &'static str, bool) {
+    if state == "activated" {
+        ("desk_state_activated", "lic_state_active", true)
+    } else {
+        ("lic_buy", "desk_m3", false)
+    }
+}
+
+/// r0.34：本机授权状态（activated / trial / expired），只走 license 只读接口，不接触码值。
+fn pro_state() -> String {
+    let raw = crate::license::status_json();
+    crate::json::get_string_field(&raw, "state").unwrap_or_default()
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if msg == TASKBAR_CREATED.load(Ordering::Relaxed) && msg != 0 {
         add_icon(hwnd); // Explorer 重启后图标必须重建
@@ -552,8 +568,9 @@ unsafe fn show_menu(hwnd: HWND) {
     add_item(menu, ID_OPEN_DESKTOP, &t("tray_home"), MF_STRING);
     add_item(menu, ID_OPEN_DASH, &t("desk_m1"), MF_STRING);
     add_item(menu, ID_OPEN_SETUP, &t("desk_m2"), MF_STRING);
-    add_item(menu, ID_BUY, &t("lic_buy"), MF_STRING);
-    add_item(menu, ID_LICENSE, &t("desk_m3"), MF_STRING);
+    let (buy_key, lic_key, buy_grey) = pro_menu_keys(&pro_state());
+    add_item(menu, ID_BUY, &t(buy_key), if buy_grey { MF_STRING | MF_GRAYED } else { MF_STRING });
+    add_item(menu, ID_LICENSE, &t(lic_key), MF_STRING);
     add_item(menu, ID_COPY_URL, &t("desk_m4"), MF_STRING);
     add_item(menu, ID_USB_TETHER, &t("desk_m5"), MF_STRING);
     add_item(menu, ID_PAIR, &t("desk_pair"), MF_STRING);
@@ -716,5 +733,30 @@ mod tests {
     fn labels_resolve_from_bundled_ui_strings() {
         assert_ne!(t("desk_m1"), "desk_m1");
         assert_ne!(t("desk_m12"), "desk_m12");
+    }
+
+    #[test]
+    fn pro_menu_activated_shows_activated_and_greys_buy() {
+        let (buy, lic, grey) = pro_menu_keys("activated");
+        assert_eq!(buy, "desk_state_activated");
+        assert_eq!(lic, "lic_state_active");
+        assert!(grey, "activated 时购买项应灰显");
+    }
+
+    #[test]
+    fn pro_menu_trial_and_expired_keep_buy_entry() {
+        for state in ["trial", "expired", ""] {
+            let (buy, lic, grey) = pro_menu_keys(state);
+            assert_eq!(buy, "lic_buy");
+            assert_eq!(lic, "desk_m3");
+            assert!(!grey, "{} 时购买项应可点", state);
+        }
+    }
+
+    #[test]
+    fn pro_status_keys_exist_in_both_locales() {
+        for key in ["desk_state_activated", "lic_state_active"] {
+            assert_ne!(t(key), key, "缺文案 key: {}", key);
+        }
     }
 }

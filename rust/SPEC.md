@@ -334,6 +334,12 @@
 - 修法：子进程固定 `PYTHONIOENCODING=utf-8`，内嵌 `render_page.py` 再 reconfigure stdout 双保险；
   token 仍只走 stdin。闸门 `tools/test_rust_v033.py` 用隔离实例验证三页零 U+FFFD、中文可读 18/18。
 
+### r0.34（2026-12-19）：托盘右键已激活 Pro 显示「已激活」
+- `tray.rs` 新增 `pro_state()`（只读 `license::status_json()` 的 `state`）与 `pro_menu_keys(state)` 纯函数：
+  `activated` 时购买项显示 `desk_state_activated` 且灰显、授权项显示 `lic_state_active`；
+  `trial`/`expired`/空维持 `lic_buy` + `desk_m3` 可点入口。
+- 复用随包双语 key，不新增可见文案、不碰码值；闸门 `tools/test_rust_v034.py` + 三态单测。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

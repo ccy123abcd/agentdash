@@ -1,5 +1,15 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.34 · 2026-12-19 · 托盘右键已激活 Pro 显示「已激活」
+- **用户反馈**：电脑端托盘右键菜单里一直是「购买 Pro · CA$4.99」和「Pro 激活 / 授权状态」，用户已用新码激活成功，右键还显示购买/激活入口不合适；要求「已激活就显示已激活」。
+- 修法：`tray.rs` 新增 `pro_state()`（只读 `license::status_json()` 的 `state`，不接触码值）与 `pro_menu_keys(state)` 纯函数：
+  - `activated` → 购买项显示 `desk_state_activated`（Pro 已激活 / Pro activated）且 **MF_GRAYED 灰显不可点**，授权项显示 `lic_state_active`（已激活 · 永久离线可用 / Activated · works offline forever）；
+  - `trial` / `expired` / 空 → 维持原 `lic_buy` + `desk_m3` 入口，可点。
+- 复用随包已有中英文案 key，未新增可见文案，`i18n.check_parity()` 四项全空；未动授权/激活逻辑与隐私边界。
+- 闸门 `tools/test_rust_v034.py`：源码结构 + 三态单测 + 双语 key + parity + 本机只读状态回读 + cargo tray 单测；单测 `tray::tests` 7/7。
+- 产物数值：构建完成后在本节回填。
+- **回滚**：`git reset --hard rv0.33`。
+
 ## r0.33 · 2026-12-18 · 修 /desktop 等说明页中文变菱形问号
 - **用户反馈：电脑端打开说明页（浅色卡片、AgentDash 标题、USB/Windows 版本/Pro/端口 8865/启动器 bat 那段）全是菱形问号乱码**。
   主看板、手机端都正常，只有这三个说明页坏。

@@ -35,8 +35,11 @@ def text(path):
 def main():
     global OK, FAIL
     print("== r0.32 camera closed-state package gate ==")
+    # 历史闸门：后续版本会继续推进 VERSION，这里只断言它不低于 r0.32。
     rv = text(os.path.join(RUST, "VERSION")).strip()
-    check("rust/VERSION = r0.32", rv == "r0.32", rv)
+    def _ge(a, b):
+        return tuple(int(x) for x in a.lstrip("r").split(".")) >= tuple(int(x) for x in b.split("."))
+    check("rust/VERSION >= r0.32", rv.startswith("r") and _ge(rv, "0.32"), rv)
     check("CHANGELOG 已记 r0.32", "## r0.32" in text(os.path.join(RUST, "CHANGELOG.md")))
     html = text(INDEX)
     check("看板只在 on=true 时把 error 当异常",
