@@ -1,5 +1,14 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.38 · 2026-12-19 · 底部网络图标：有推流即视为链路已通，按 USB 显示
+- **用户反馈**：手机明明连着 USB、麦克风在推流，看板左下角网络图标却显示红色「离线」；用户原话「不就是改成 USB 么，明明就是连接状态啊」。
+- **根因**：`dashboard/index.html` 的 `paintRail()` 只认 `/api/cam/status`、`/api/mic/status` 里的 `link` 字段和电脑网卡探测结果 `health.net`（`railUsb`/`railWifi`）。实测运行态 `health.net` 与 `/api/net` 都返回空（`netinfo::scan()` 没解析出适配器），`link_of()` 只能回 `'other'` → `link` 既不是 `usb` 也不是 `wifi` → 被判定成「离线」红图标。
+- **修法**：`dashboard/index.html` 的 `paintRail()` 增加 `streamOn = !!(c.on || m.on)`——任一推流在走（cam 或 mic on）且链路不是 wifi，就按首选 USB 显示绿色 `USB` 图标；真走 wifi 仍显示黄色 `WiFi`；两条都没通才显示红色「离线」。未改后端 `netinfo`/桥逻辑。
+- **双语**：未新增可见文案（复用 `st_offline` / `USB` / `WiFi`），`i18n.check_parity()` 四项仍空。
+- **闸门** `tools/test_rust_v038.py`：版本/CHANGELOG、Node 实跑 `paintRail()` 状态组合（mic/cam on + link=other → USB，wifi → WiFi，无推流无探测 → 离线等）、源码断言、敏感零命中、parity。
+- **边界**：只改共享看板前端链路显示；未改 `netinfo` 探测、桥协议、APK，未发布 `latest-rust.json`。
+- **回滚**：`git reset --hard rv0.37`。
+
 ## r0.37 · 2026-12-19 · 窗口管家三级菜单「当前记忆位置的软件」+ 配置迁到用户数据目录
 - **用户需求**：二级「记忆窗口位置小工具」新增一项「当前记忆位置的软件」，带出三级菜单列出已记忆的软件名；并修复「更新后好像忘了之前记录」——配置原先存在 exe 同目录，换安装位置/重装就读不到旧记忆。
 - **三级菜单**：`tray.rs` WK 二级加 `AppendMenuW(wk, MF_POPUP, ...)` 三级，标题 `wk_list`；`window_keeper::list_memorized()` 返回按名排序的已记忆 process 列表，逐项 `ID_WK_LIST_ITEM_BASE(300)+索引` 挂进三级；空表显示灰字 `wk_list_empty`。点某个软件名只弹 `wk_list_tip` 提示，**不改配置、不做删除/恢复**（按用户拍板的「只显示名称」）。
