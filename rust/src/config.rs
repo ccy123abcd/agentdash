@@ -158,12 +158,36 @@ pub fn ensure_token() -> String {
     }
 }
 
-/// 读 apps.json 里的 lang（zh/en），默认 zh。
+/// r0.40：Windows 系统 UI 语言（LANGID）→ 默认界面语言。
+/// 中文（primary 0x04，含简繁/港澳台）→ zh；其它（英文等）→ en。
+pub fn lang_from_langid(langid: u16) -> &'static str {
+    if (langid & 0x03ff) == 0x04 { "zh" } else { "en" }
+}
+
+/// r0.40：自动检测系统语言：系统英文→en，系统中文→zh。结果进程内缓存一次。
+#[cfg(windows)]
+pub fn system_lang() -> &'static str {
+    static CACHE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    *CACHE.get_or_init(|| {
+        let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+        lang_from_langid(id)
+    })
+}
+
+#[cfg(not(windows))]
+pub fn system_lang() -> &'static str { "en" }
+
+/// 读 apps.json 里的 lang（zh/en）；没设过（无此字段或空串）就按系统语言默认（r0.40）。
+/// 用户在设置页或托盘手动切过语言后，apps.json 里会有显式 lang，优先尊重它。
 pub fn locale() -> String {
     let path = apps_path();
-    match fs::read_to_string(&path) {
-        Ok(s) => crate::json::get_string_field(&s, "lang").unwrap_or_else(|| "zh".into()),
-        Err(_) => "zh".into(),
+    let explicit = fs::read_to_string(&path).ok()
+        .and_then(|s| crate::json::get_string_field(&s, "lang"))
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty());
+    match explicit {
+        Some(l) => l,
+        None => system_lang().to_string(),
     }
 }
 
@@ -210,4 +234,28 @@ pub fn logs_dir() -> PathBuf {
 /// r0.17 修复：此前写死 "127.0.0.1" 占位，导致页面注入的 camHosts/micHost 全是假地址。
 pub fn hosts_csv() -> String {
     crate::netinfo::info().hosts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lang_from_langid_maps_zh_and_others() {
+        // 中文：简体 0x0804、繁体 0x0404、香港 0x0C04 → zh
+        assert_eq!(lang_from_langid(0x0804), "zh");
+        assert_eq!(lang_from_langid(0x0404), "zh");
+        assert_eq!(lang_from_langid(0x0C04), "zh");
+        // 英文（美/英/澳）与其它语言（日/德）→ en
+        assert_eq!(lang_from_langid(0x0409), "en");
+        assert_eq!(lang_from_langid(0x0809), "en");
+        assert_eq!(lang_from_langid(0x0411), "en");
+        assert_eq!(lang_from_langid(0x0407), "en");
+    }
+
+    #[test]
+    fn system_lang_is_zh_or_en() {
+        let l = system_lang();
+        assert!(l == "zh" || l == "en", "{}", l);
+    }
 }

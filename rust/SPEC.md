@@ -349,6 +349,15 @@
   `wk_tip_savefail` / `wk_tip_notmemorized` 双语提示。闸门 `tools/test_rust_v039.py`；
   ignored 真机联调 `live_capture_remember_restore` 已实跑通过；`cargo test` 132 项。
 
+### r0.40（2026-12-20）：托盘语言切换提到一级 + 自动跟随系统语言
+- `tray.rs` 的 `ID_LANG` 从二级「连接与修复」移到一级主菜单（连接与修复▸ 后、退出前）；
+  文案仍复用 `tray_lang_zh` / `tray_lang_en`，点击仍走 `toggle_language()` 写 `apps.json.lang`。
+- `config.rs` 新增 `lang_from_langid()`（primary 0x04 中文 → `zh`，其它 → `en`）与
+  `system_lang()`（`GetUserDefaultUILanguage`，`OnceLock` 缓存）；`locale()` 显式 `lang` 优先，
+  没设过（无字段或空串）按系统语言默认；`config_store.rs` 的 `summary_of()` 默认 lang 同源，
+  页面/托盘/配置回包三处一致。`Cargo.toml` 加 `Win32_Globalization` feature。
+  闸门 `tools/test_rust_v040.py`；`cargo test` 134 项。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

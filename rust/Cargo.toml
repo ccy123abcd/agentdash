@@ -37,6 +37,8 @@ windows-sys = { version = "0.52", features = [
     "Win32_NetworkManagement_Ndis",
     "Win32_System_Power",
     "Win32_System_Time",
+    # r0.40：自动检测系统语言（GetUserDefaultUILanguage）
+    "Win32_Globalization",
 ] }
 
 [profile.release]

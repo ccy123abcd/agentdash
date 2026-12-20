@@ -1,5 +1,15 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.40 · 2026-12-20 · 托盘语言切换提到一级菜单 + 未设置时自动跟随系统语言
+- **用户需求（2026-12-20）**：托盘右键菜单「切换语言」放到一级菜单；并自动检测系统语言——系统英文默认英文、系统中文默认中文。
+- **托盘菜单**（`rust/src/tray.rs`）：`ID_LANG` 从二级「连接与修复」移到一级主菜单，排在「连接与修复▸」之后、「退出」之前（一级由 5 项变 6 项）；文案复用已有 `tray_lang_zh` / `tray_lang_en`，点击 `toggle_language()` 写 `apps.json.lang` 不变。
+- **系统语言检测**（`rust/src/config.rs`）：新增 `lang_from_langid()`（primary 0x04 中文 → `zh`，其它 → `en`）与 `system_lang()`（`GetUserDefaultUILanguage` + `OnceLock` 缓存）；`locale()` 显式 `lang` 优先，没设过（无字段或空串）按 `system_lang()` 默认。`Cargo.toml` windows-sys 加 `Win32_Globalization` feature。
+- **配置回包一致**（`rust/src/config_store.rs`）：`summary_of()` 的 `lang` 默认改走 `config::locale()`，避免页面注入英文文案而 `/api/config` 仍回 `zh` 的高亮不一致。
+- **双语**：未新增文案（复用 `tray_lang_zh`/`tray_lang_en`），`check_parity()` 四项空。
+- **验证**：新增单测 2 项（`lang_from_langid_maps_zh_and_others`、`system_lang_is_zh_or_en`），`cargo test` 134 项全过；闸门 `tools/test_rust_v040.py`。
+- **边界**：只动托盘语言项位置、系统语言默认与 `/api/config` 默认 lang；未改语言切换写盘逻辑、未改 APK、未发布 `latest-rust.json`。
+- **回滚**：`git reset --hard rv0.39`。
+
 ## r0.39 · 2026-12-19 · 修窗口管家「记忆当前窗口位置」点击无效/不保存
 - **用户真机反馈（2026-12-19 01:52）**：托盘「记忆窗口位置小工具 → 记忆当前窗口位置」点了没反应、也没保存，运行目录没有 `window-keeper.json`；Morty 要求修「最近非 shell 前台窗口快照 + 保存失败提示」并补真机证据后重新交 handoff。
 - **根因**：点托盘菜单那一刻前台窗口已经变成 shell/托盘菜单（explorer 在黑名单），旧 `remember_foreground()` 直接 `GetForegroundWindow()` 只能拿到 explorer → 返回 None，只弹提示不保存；且 `save()` 失败也返回 `Some(proc)`，把失败当成功。

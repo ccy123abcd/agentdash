@@ -315,7 +315,9 @@ fn pick(cfg: &JVal, key: &str, default: JVal) -> JVal {
 
 /// POST /api/config 的回包（对齐 Python apply_config 后返回的字段集合，另补全配置页要的字段）。
 pub fn summary_of(cfg: &JVal) -> String {
-    let lang = norm_locale(&pick(cfg, "lang", JVal::Str("zh".into())).as_str().unwrap_or("zh"));
+    // r0.40：apps.json 里没显式 lang 时，回包默认跟随系统语言（与 config::locale() 一致）。
+    let lang = norm_locale(&pick(cfg, "lang", JVal::Str(crate::config::locale()))
+        .as_str().unwrap_or("zh"));
     let folder = cfg.get("folder").and_then(as_str).filter(|s| !s.trim().is_empty())
         .unwrap_or_else(default_folder);
     let saved_blocks: Vec<String> = cfg.get("blocks")

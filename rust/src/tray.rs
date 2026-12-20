@@ -669,13 +669,15 @@ unsafe fn show_menu(hwnd: HWND) {
         add_item(conn, ID_PORT_FIX, &t("desk_m13"), MF_STRING);
         let auto_flags = if autostart_read().is_some() { MF_STRING | MF_CHECKED } else { MF_STRING };
         add_item(conn, ID_AUTOSTART, &t("desk_m11"), auto_flags);
-        let lang_label = if config::locale().starts_with("en") { t("tray_lang_en") } else { t("tray_lang_zh") };
-        add_item(conn, ID_LANG, &lang_label, MF_STRING);
         // 购买/授权明细入口（已激活时购买项灰显，不丢功能）。
         add_item(conn, ID_BUY, &t(buy_key), if buy_grey { MF_STRING | MF_GRAYED } else { MF_STRING });
         add_item(conn, ID_LICENSE, &t(lic_key), MF_STRING);
         AppendMenuW(menu, MF_POPUP, conn as usize, winutil::wide(&t("tray_connect")).as_ptr());
     }
+
+    // r0.40：语言切换提到一级菜单（原来藏在「连接与修复」二级里）；没设过 lang 时默认跟随系统语言。
+    let lang_label = if config::locale().starts_with("en") { t("tray_lang_en") } else { t("tray_lang_zh") };
+    add_item(menu, ID_LANG, &lang_label, MF_STRING);
 
     add_sep(menu);
     add_item(menu, ID_QUIT, &t("desk_m12"), MF_STRING);
