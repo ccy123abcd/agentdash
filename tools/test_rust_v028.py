@@ -9,8 +9,9 @@
   3) tray.rs 在 TRAY_CALLBACK 里按 lParam 低 16 位分发右键/双击（不是 match msg）；
      隔离实例实测右键弹出菜单窗口 #32768；
   4) 自动更新 test mode 本地 mock 清单：check → download → sha256/size 校验 →
-     install 解压到临时目录、保留 apps.json/license_state、拉起启动器；生成的 ps1 带 BOM，
-     正式分支含 Run/快捷方式/钩子更新，测试分支不 taskkill。
+     install 就地覆盖旧安装目录（r0.42 起）、保留 apps.json/license_state/window-keeper、
+     拉起启动器、清理 stage；生成的 ps1 带 BOM，正式分支含端口放行/钩子、不再改
+     快捷方式/Run，测试分支不 taskkill。
 """
 import ctypes
 import hashlib
@@ -135,12 +136,23 @@ def updater_e2e():
     open(os.path.join(dash, "apps.json"), "w", encoding="utf-8").write(
         json.dumps({"token": token, "lang": "zh"}))
     open(os.path.join(dash, "license_state.json"), "w", encoding="utf-8").write('{"pro":true}')
+    # r0.42：就地更新目标（TEST_ROOT 即「旧安装目录」）预置三份运行态文件
+    inst = os.path.join(td, "install")
+    inst_dash = os.path.join(inst, "dashboard")
+    os.makedirs(inst_dash)
+    token = "u" * 32
+    open(os.path.join(inst_dash, "apps.json"), "w", encoding="utf-8").write(
+        json.dumps({"token": token, "lang": "zh"}))
+    open(os.path.join(inst_dash, "license_state.json"), "w", encoding="utf-8").write('{"pro":true}')
+    open(os.path.join(inst, "window-keeper.json"), "w", encoding="utf-8").write(
+        '{"apps":[{"process":"brave"}]}')
     zpath = os.path.join(td, "AgentDash-Rust-r9.99.zip")
     with zipfile.ZipFile(zpath, "w") as z:
         z.writestr("AgentDash-Rust-r9.99/启动AgentDash.bat",
                    "@echo off\r\necho launched > \"%~dp0launched.txt\"\r\n")
         z.writestr("AgentDash-Rust-r9.99/VERSION", "r9.99")
         z.writestr("AgentDash-Rust-r9.99/dashboard/index.html", "<html>new</html>")
+        z.writestr("AgentDash-Rust-r9.99/dashboard/apps.json", "{}\n")
     zbytes = open(zpath, "rb").read()
     sha = hashlib.sha256(zbytes).hexdigest()
     mport = free_tcp()
@@ -210,26 +222,40 @@ def updater_e2e():
                 time.sleep(0.1)
             check("download 完成且状态 downloaded", '"status":"downloaded"' in st, st[:200])
             call("/api/update/install", "POST")
-            marker = os.path.join(td, "install", "AgentDash-Rust-r9.99", "launched.txt")
+            marker = os.path.join(inst, "launched.txt")
             ok = False
             for _ in range(180):
                 if os.path.isfile(marker):
                     ok = True; break
                 time.sleep(0.1)
-            check("install 解压到正确顶层目录并拉起启动器", ok)
-            newdash = os.path.join(td, "install", "AgentDash-Rust-r9.99", "dashboard")
-            app_ok = os.path.isfile(os.path.join(newdash, "apps.json")) and token in open(
-                os.path.join(newdash, "apps.json"), encoding="utf-8").read()
-            lic_ok = os.path.isfile(os.path.join(newdash, "license_state.json"))
-            check("install 保留 apps.json（token 不丢）与 license_state", app_ok and lic_ok)
-            ps1s = [n for n in os.listdir(os.path.join(td, "install")) if n.endswith(".ps1")]
+            check("install 就地覆盖旧目录并拉起启动器", ok)
+            ver_ok = os.path.isfile(os.path.join(inst, "VERSION")) and open(
+                os.path.join(inst, "VERSION"), encoding="utf-8").read().strip() == "r9.99"
+            html_ok = os.path.isfile(os.path.join(inst, "dashboard", "index.html")) and open(
+                os.path.join(inst, "dashboard", "index.html"), encoding="utf-8").read() == "<html>new</html>"
+            check("install 覆盖为新版文件（VERSION/dashboard/index.html）", ver_ok and html_ok)
+            app_ok = os.path.isfile(os.path.join(inst_dash, "apps.json")) and token in open(
+                os.path.join(inst_dash, "apps.json"), encoding="utf-8").read()
+            lic_ok = os.path.isfile(os.path.join(inst_dash, "license_state.json")) and '"pro":true' in open(
+                os.path.join(inst_dash, "license_state.json"), encoding="utf-8").read()
+            wk_ok = os.path.isfile(os.path.join(inst, "window-keeper.json")) and "brave" in open(
+                os.path.join(inst, "window-keeper.json"), encoding="utf-8").read()
+            check("install 保留 apps.json（token 不丢）/license_state/window-keeper",
+                  app_ok and lic_ok and wk_ok)
+            check("install 不再创建新版本目录",
+                  not os.path.isdir(os.path.join(inst, "AgentDash-Rust-r9.99")))
+            time.sleep(0.6)
+            stage_left = [n for n in os.listdir(td) if n.startswith("AgentDash-Rust-stage-")]
+            check("install 清理临时 stage 目录", not stage_left, str(stage_left))
+            ps1s = [n for n in os.listdir(td) if n.endswith(".ps1")]
             if ps1s:
-                raw = open(os.path.join(td, "install", ps1s[0]), "rb").read()
+                raw = open(os.path.join(td, ps1s[0]), "rb").read()
                 txt = raw.decode("utf-8-sig", "replace")
                 check("生成的 ps1 带 UTF-8 BOM", raw.startswith(b"\xef\xbb\xbf"))
-                check("正式分支更新 Run/快捷方式/钩子",
-                      "Set-ItemProperty" in txt and "CreateShortcut" in txt
-                      and "--hook-install" in txt)
+                check("正式分支就地更新：保留运行态 + 端口放行 + 钩子",
+                      all(k in txt for k in ("$oldRoot", "window-keeper.json", "apps.json",
+                                             "license_state.json", "ensure_firewall.ps1", "--hook-install"))
+                      and "CreateShortcut" not in txt and "Set-ItemProperty" not in txt)
                 check("测试分支不 taskkill",
                       "AGENTDASH_RUST_UPDATE_TEST" in txt and "taskkill" not in txt)
             else:
@@ -263,9 +289,10 @@ def main():
     upd = open(UPD, encoding="utf-8").read()
     check("updater 测试模式可重定向且 ps1 写 BOM",
           "AGENTDASH_RUST_UPDATE_TEST_ROOT" in upd and "0xEF, 0xBB, 0xBF" in upd)
-    check("updater 正式分支保留配置/快捷方式/Run/钩子",
-          "Copy-Item" in upd and "Set-ItemProperty" in upd
-          and "CreateShortcut" in upd and "--hook-install" in upd)
+    upd_prod = upd.split("#[cfg(test)]")[0]
+    check("updater 就地更新：保留运行态文件 + 端口放行 + 钩子（不再改快捷方式/Run）",
+          all(k in upd_prod for k in ("Copy-Item", "window-keeper.json", "ensure_firewall.ps1", "--hook-install"))
+          and "CreateShortcut" not in upd_prod and "$newRoot" not in upd_prod)
 
     p = subprocess.run(
         ["cargo", "test", "--manifest-path", os.path.join(RUST, "Cargo.toml"),

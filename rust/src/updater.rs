@@ -381,6 +381,74 @@ fn shell_open(cmd: &str) -> bool {
 #[cfg(not(windows))]
 fn shell_open(_cmd: &str) -> bool { false }
 
+/// r0.42：生成「就地更新」安装脚本：解压到临时 stage 目录 → 逐文件覆盖旧安装目录
+/// （保留 apps.json / license_state.json / window-keeper.json 等运行态文件）→
+/// 补端口放行规则 → 钩子 → 从旧目录重启。安装路径不变，Windows 防火墙按 exe 路径
+/// 绑定的放行规则、快捷方式、开机启动全部沿用（r0.41 装到新版本目录触发防火墙阻止）。
+fn build_install_ps1(zip: &std::path::Path, old_root: &std::path::Path,
+                     stage: &std::path::Path, version: &str) -> String {
+    // PowerShell 单引号字符串里单引号要写两遍，防止路径带 ' 时语法坏掉。
+    let q = |s: &str| s.replace('\'', "''");
+    r#"$ErrorActionPreference = 'Stop'
+$zip = '__ZIP__'
+$stage = '__STAGE__'
+$oldRoot = '__OLD__'
+$ver = '__VER__'
+$test = $env:AGENTDASH_RUST_UPDATE_TEST -eq '1'
+if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+New-Item -ItemType Directory -Path $stage -Force | Out-Null
+Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
+$srcRoot = Join-Path $stage ('AgentDash-Rust-' + $ver)
+if (-not (Test-Path -LiteralPath $srcRoot)) {
+    $found = Get-ChildItem -LiteralPath $stage -Recurse -Filter 'agentdash-rust.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -eq $found) { throw ('package payload missing under ' + $stage) }
+    $srcRoot = $found.Directory.FullName
+}
+if (-not $test) { Start-Sleep -Milliseconds 600 }
+$preserve = @('dashboard\apps.json', 'dashboard\license_state.json', 'dashboard\license_state.json.bak', 'dashboard\device_id.json', 'dashboard\usage.jsonl', 'dashboard\usage.state.json', 'window-keeper.json')
+$srcFull = (Resolve-Path -LiteralPath $srcRoot).Path.TrimEnd('\')
+Get-ChildItem -LiteralPath $srcFull -Recurse -Force | ForEach-Object {
+    $rel = $_.FullName.Substring($srcFull.Length + 1)
+    if ($preserve -contains $rel) { return }
+    $dst = Join-Path $oldRoot $rel
+    if ($_.PSIsContainer) {
+        if (-not (Test-Path -LiteralPath $dst)) { New-Item -ItemType Directory -Path $dst -Force | Out-Null }
+    } else {
+        $dir = Split-Path -Parent $dst
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        for ($i = 0; $i -lt 20; $i++) {
+            try { Copy-Item -LiteralPath $_.FullName -Destination $dst -Force -ErrorAction Stop; break }
+            catch { if ($i -eq 19) { throw }; Start-Sleep -Milliseconds 250 }
+        }
+    }
+}
+if (-not $test) {
+    try {
+        $fw = Join-Path $oldRoot 'tools\ensure_firewall.ps1'
+        if (Test-Path -LiteralPath $fw) { & $fw }
+    } catch { }
+    try { & (Join-Path $oldRoot 'agentdash-rust.exe') --hook-install --port 18865 | Out-Null } catch { }
+}
+if ($test) {
+    $launcher = Join-Path $oldRoot ([char]0x542F + [char]0x52A8 + 'AgentDash.bat')
+    if (Test-Path -LiteralPath $launcher) { Start-Process -FilePath $launcher -WorkingDirectory $oldRoot }
+} else {
+    $hidden = Join-Path $oldRoot 'start-hidden.vbs'
+    if (Test-Path -LiteralPath $hidden) {
+        Start-Process -FilePath (Join-Path $env:SystemRoot ('System32' + [char]92 + 'wscript.exe')) -ArgumentList @('"' + $hidden + '"')
+    } else {
+        $launcher = Join-Path $oldRoot ([char]0x542F + [char]0x52A8 + 'AgentDash.bat')
+        Start-Process -FilePath $launcher -WorkingDirectory $oldRoot
+    }
+}
+try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+"#
+    .replace("__ZIP__", &q(&zip.to_string_lossy()))
+    .replace("__STAGE__", &q(&stage.to_string_lossy()))
+    .replace("__OLD__", &q(&old_root.to_string_lossy()))
+    .replace("__VER__", &q(version))
+}
+
 /// POST /api/update/install：只切换已校验包，worker 独立于当前进程。
 pub fn install_json() -> (bool, String) {
     let Some(zip) = staged_path() else {
@@ -392,89 +460,31 @@ pub fn install_json() -> (bool, String) {
     if vtuple(&version).is_none() {
         return (false, "{\"ok\":false,\"error\":\"no_version\"}".into());
     }
-    let old_root = config::repo_root();
-    let parent = old_root.parent().unwrap_or(&old_root).to_path_buf();
-    // 测试模式可用 AGENTDASH_RUST_UPDATE_TEST_ROOT 把安装目录重定向到临时目录，
-    // 并跳过 taskkill / 注册表 / 快捷方式 / 钩子（避免闸门动到正在运行的正式环境）。
-    let parent = if test_mode() {
+    let real_old = config::repo_root();
+    // r0.42：就地更新（覆盖旧安装目录，路径不变→防火墙放行/快捷方式/开机启动全沿用）。
+    // 测试模式可用 AGENTDASH_RUST_UPDATE_TEST_ROOT 把「旧安装目录」重定向到临时目录，
+    // 并跳过 taskkill / 钩子 / 端口放行（避免闸门动到正在运行的正式环境）。
+    let old_root = if test_mode() {
         match std::env::var("AGENTDASH_RUST_UPDATE_TEST_ROOT") {
             Ok(p) if !p.trim().is_empty() => {
                 let pb = PathBuf::from(p.trim());
                 let _ = fs::create_dir_all(&pb);
                 pb
             }
-            _ => parent,
+            _ => real_old,
         }
     } else {
-        parent
+        real_old
     };
-    let dest = parent.join(format!("AgentDash-Rust-{}", version));
-    let launcher = dest.join("启动AgentDash.bat");
+    let parent = old_root.parent().unwrap_or(&old_root).to_path_buf();
     let stamp = now();
+    let stage = parent.join(format!("AgentDash-Rust-stage-{}", stamp));
     let ps1 = parent.join(format!("agentdash-rust-install-{}.ps1", stamp));
     let bat = parent.join(format!("agentdash-rust-install-{}.bat", stamp));
-    // PowerShell 单引号字符串里单引号要写两遍，防止路径带 ' 时语法坏掉。
-    let q = |s: &str| s.replace('\'', "''");
-    let script_ps = r#"$ErrorActionPreference = 'Stop'
-$zip = '__ZIP__'
-$parent = '__PARENT__'
-$newRoot = '__DEST__'
-$launcher = '__LAUNCHER__'
-$oldRoot = '__OLD__'
-$test = $env:AGENTDASH_RUST_UPDATE_TEST -eq '1'
-Expand-Archive -LiteralPath $zip -DestinationPath $parent -Force
-if (-not (Test-Path -LiteralPath $launcher)) { throw ('launcher missing: ' + $launcher) }
-foreach ($n in @('apps.json', 'license_state.json')) {
-    $src = Join-Path $oldRoot ('dashboard\' + $n)
-    $dst = Join-Path $newRoot ('dashboard\' + $n)
-    if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination $dst -Force }
-}
-if (-not $test) {
-    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-    $startBat = Join-Path $newRoot 'start-rust-test.bat'
-    if (-not (Test-Path -LiteralPath $startBat)) { $startBat = $launcher }
-    $hidden = Join-Path $newRoot 'start-hidden.vbs'
-    $wscript = Join-Path $env:SystemRoot ('System32' + [char]92 + 'wscript.exe')
-    if (Test-Path -LiteralPath $hidden) {
-        $cmd = '"' + $wscript + '" "' + $hidden + '"'
-        $target = $wscript
-        $argStr = '"' + $hidden + '"'
-    } else {
-        $cmd = '"C:\WINDOWS\System32\cmd.exe" /c start "" "' + $startBat + '"'
-        $target = $startBat
-        $argStr = ''
-    }
-    Set-ItemProperty -Path $run -Name 'AgentDashRust' -Value $cmd
-    $ws = New-Object -ComObject WScript.Shell
-    foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
-        $p = Join-Path $dir ('AgentDash ' + [char]0x7075 + [char]0x67A2 + '.lnk')
-        $s = $ws.CreateShortcut($p)
-        $s.TargetPath = $target
-        $s.Arguments = $argStr
-        $s.WorkingDirectory = $newRoot
-        $s.IconLocation = (Join-Path $newRoot 'dashboard\agent.ico') + ',0'
-        $s.Description = 'AgentDash'
-        $s.WindowStyle = 1
-        $s.Save()
-    }
-    & (Join-Path $newRoot 'agentdash-rust.exe') --hook-install --port 18865
-}
-if ($test) {
-    Start-Process -FilePath $launcher -WorkingDirectory $newRoot
-} else {
-    $hidden = Join-Path $newRoot 'start-hidden.vbs'
-    if (Test-Path -LiteralPath $hidden) {
-        Start-Process -FilePath (Join-Path $env:SystemRoot ('System32' + [char]92 + 'wscript.exe')) -ArgumentList @('"' + $hidden + '"')
-    } else {
-        Start-Process -FilePath $launcher -WorkingDirectory $newRoot
-    }
-}
-"#
-    .replace("__ZIP__", &q(&zip.to_string_lossy()))
-    .replace("__PARENT__", &q(&parent.to_string_lossy()))
-    .replace("__DEST__", &q(&dest.to_string_lossy()))
-    .replace("__LAUNCHER__", &q(&launcher.to_string_lossy()))
-    .replace("__OLD__", &q(&old_root.to_string_lossy()));
+    let script_ps = build_install_ps1(&zip, &old_root, &stage, &version);
+    let script_bat = format!(
+        "@echo off\r\ntimeout /t 2 >nul\r\nif not \"%AGENTDASH_RUST_UPDATE_TEST%\"==\"1\" taskkill /IM agentdash-rust.exe /F >nul 2>&1\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"{}\"\r\n",
+        ps1.to_string_lossy());
     let script_bat = format!(
         "@echo off\r\ntimeout /t 2 >nul\r\nif not \"%AGENTDASH_RUST_UPDATE_TEST%\"==\"1\" taskkill /IM agentdash-rust.exe /F >nul 2>&1\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"{}\"\r\n",
         ps1.to_string_lossy());
@@ -536,5 +546,26 @@ mod tests {
         assert!(!should_auto_download(false, true, false));
         assert!(!should_auto_download(true, false, false));
         assert!(!should_auto_download(true, true, true));
+    }
+
+    #[test]
+    fn install_script_is_in_place_and_preserves_state() {
+        let s = build_install_ps1(
+            std::path::Path::new("C:/x/AgentDash-Rust-r0.42.zip"),
+            std::path::Path::new("C:/x/AgentDash-Rust"),
+            std::path::Path::new("C:/x/AgentDash-Rust-stage-1"),
+            "r0.42");
+        assert!(s.contains("$oldRoot = 'C:/x/AgentDash-Rust'"));
+        assert!(s.contains("$stage = 'C:/x/AgentDash-Rust-stage-1'"));
+        assert!(s.contains("Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force"));
+        assert!(s.contains("'window-keeper.json'"));
+        assert!(s.contains("'dashboard\\apps.json'"));
+        assert!(s.contains("'dashboard\\license_state.json'"));
+        assert!(s.contains("ensure_firewall.ps1"));
+        assert!(s.contains("--hook-install"));
+        // 就地更新：不再建新版本目录、不再改快捷方式/Run 键（路径不变）
+        assert!(!s.contains("$newRoot"));
+        assert!(!s.contains("CreateShortcut"));
+        assert!(!s.contains("Set-ItemProperty"));
     }
 }

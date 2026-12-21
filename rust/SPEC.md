@@ -363,6 +363,12 @@
 - Rust `updater.rs` 新增 `auto_update_enabled()`（读 apps.json，默认 false）、`should_auto_download()` 纯函数、`start_auto_update()`（线程 `auto-update`，`auto_update_tick()` + 3600s 循环）；`auto_update_tick()` 在 `available` 且不忙时调 `start_download()`，**绝不调 `install_json()`**。`main.rs` 在后台线程启动区调用（`AGENTDASH_RUST_NO_WATCHDOG=1` 不启动）。
 - 闸门 `tools/test_rust_v041.py`；`cargo test` 136 项。
 
+### r0.42（2026-12-20）：自动更新改「就地更新」+ 保留运行态 + 预置端口放行
+- 背景：r0.41 联网更新实测暴露两处缺陷——安装脚本没搬 `window-keeper.json`；装到新版本目录 `AgentDash-Rust-<版本>` 后 Windows 防火墙按 exe 路径绑定的放行规则失效（新路径弹窗被取消后生成阻止规则），手机断连。
+- `updater.rs`：`install_json()` 改为解压到临时 stage → 逐文件覆盖旧安装目录 `config::repo_root()`，排除并保留 `dashboard\apps.json`、`dashboard\license_state.json`、`dashboard\license_state.json.bak`、`dashboard\device_id.json`、`dashboard\usage.jsonl`、`dashboard\usage.state.json`、`window-keeper.json`；不建新版本目录、不改 Run 键/快捷方式；复制后调用 `tools\ensure_firewall.ps1` 与 `--hook-install`，从旧目录重启并清理 stage。抽出 `build_install_ps1()` + 单测。
+- 新增 `tools/ensure_firewall.ps1`（随包）：检查 `AGENT-DASH-RUST-TCP`（18865,8868,8869）/ `AGENT-DASH-RUST-UDP`（8866）端口规则，缺失才 UAC 提权 `netsh` 删除重建；`package_rust.py` 打包该文件；`build_setup.py` `[Run]` 启动前调用。
+- 闸门 `tools/test_rust_v042.py`（e2e 就地更新 + 三份运行态哈希不变 + 无新目录 + stage 清理）；`test_rust_v028.py` 改为就地语义；`cargo test` 137 项。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

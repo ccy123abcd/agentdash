@@ -1,5 +1,17 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.42 · 2026-12-20 · 自动更新改「就地更新」+ 保留运行态 + 预置端口放行
+- **背景（r0.41 联网更新实测，2026-12-20）**：链路走通但发现两处缺陷：①安装脚本只搬 `apps.json`、`license_state.json`，没搬 `window-keeper.json`（新目录窗口记忆丢失，与清单 note「preserved」不符）；②新版解压到版本化新目录 `AgentDash-Rust-r0.41`，Windows 防火墙放行规则按 exe 路径绑定，新路径首次监听弹窗被取消后自动生成阻止规则 → 手机连不上。
+- **用户拍板（2026-12-20，经 LABOR t_a6a927394360 批准）**：r0.42 改就地更新，覆盖旧目录、保留三份运行态文件、预置端口放行规则。
+- **改动**：
+  - `rust/src/updater.rs`：`install_json()` 不再解压到 `AgentDash-Rust-<版本>` 新目录，改为解压到临时 stage 目录后逐文件覆盖旧安装目录 `config::repo_root()`；复制时排除 `dashboard\apps.json`、`dashboard\license_state.json`、`dashboard\license_state.json.bak`、`dashboard\device_id.json`、`dashboard\usage.jsonl`、`dashboard\usage.state.json`、`window-keeper.json`（更新前后哈希不变）；文件覆盖带重试（等旧进程释放 exe 锁）；不再重写 Run 键/快捷方式（路径不变沿用原样）；复制完调用 `tools\ensure_firewall.ps1` 与 `--hook-install` 后从旧目录重启；结束后清理 stage 目录。抽出 `build_install_ps1()` 纯函数并加单测 `install_script_is_in_place_and_preserves_state`。
+  - `tools/ensure_firewall.ps1`（新增，随包打到 `tools/ensure_firewall.ps1`）：检查端口放行规则 `AGENT-DASH-RUST-TCP`（TCP 18865,8868,8869）与 `AGENT-DASH-RUST-UDP`（UDP 8866），已存在直接退出；缺失才 `Start-Process cmd -Verb RunAs` 提权 `netsh` 删除重建（用户取消不报错、不阻塞启动）。
+  - `rust/tools/package_rust.py`：包内新增 `tools/ensure_firewall.ps1`。
+  - `rust/tools/build_setup.py`：ISS `[Run]` 在启动前增加 `ensure_firewall.ps1` 调用（StatusMsg: Configuring Windows Firewall...）。
+- **验证**：`cargo test` 137 项全过；闸门 `tools/test_rust_v042.py`（就地覆盖/三份运行态哈希不变/无新版本目录/stage 清理/防火墙脚本与打包/Setup 接线/隐私/zip exe 一致）；`tools/test_rust_v028.py` 同步改为就地语义。
+- **边界**：只改自动更新安装方式、运行态保留与端口放行；未改更新检查/下载校验/清单格式/APK/Python 线。
+- **回滚**：`git reset --hard rv0.41`。
+
 ## r0.41 · 2026-12-20 · 自动更新循环对齐 Python v1.04（开关开时每小时检查 + 有新版自动下载）
 - **用户需求（2026-12-20）**：「按照以前 Python 的这种逻辑去做这个 Rust 版本」——Rust 的 `auto_update` 开关此前只存配置，没有后台定时检查/自动下载。
 - **对齐 Python**：`dashboard/server.py` 的 `_auto_update_loop()` 逻辑是「开关打开时每小时检查一次；有新版（available）且不忙就后台自动下载；真正切换/安装仍要用户确认；开关默认关」。Rust 按同样口径实现。

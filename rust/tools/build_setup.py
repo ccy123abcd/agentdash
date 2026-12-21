@@ -90,6 +90,9 @@ Name: "{autodesktop}\{#MyAppNameZh}"; Filename: "{sys}\wscript.exe"; Parameters:
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AgentDashRust"; ValueData: """{sys}\wscript.exe"" ""{app}\start-hidden.vbs"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
+; r0.42：安装时预置 AgentDash 端口放行规则（TCP 18865/8868/8869 + UDP 8866），
+; 脚本先读现有规则，缺了才弹一次 UAC；用户取消不阻塞后续启动。
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\tools\ensure_firewall.ps1"""; StatusMsg: "Configuring Windows Firewall..."; Flags: runhidden
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\start-hidden.vbs"""; WorkingDir: "{app}"; Description: "Launch AgentDash / 启动 AgentDash"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallDelete]

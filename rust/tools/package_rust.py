@@ -246,6 +246,8 @@ def build_stage(stage, version):
     copy_one(root, "zoomcam/zoomcam.py", "zoomcam/zoomcam.py")
     copy_one(root, "dashboard/install_vbcable.py", "dashboard/install_vbcable.py")
     copy_one(root, "tools/audio_route.py", "tools/audio_route.py")
+    # r0.42：安装/更新时补端口放行规则（TCP 18865/8868/8869 + UDP 8866）。
+    copy_one(root, "tools/ensure_firewall.ps1", "tools/ensure_firewall.ps1")
     copy_one(root, "apk/AndroidManifest.xml", "apk/AndroidManifest.xml")
     copy_one(root, "apk/dist/agent-dash.apk", "apk/dist/agent-dash.apk")
     for name in EXPECTED_DEPS:

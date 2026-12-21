@@ -133,6 +133,16 @@ def main():
             check("zip 内 VERSION = r0.41",
                   "AgentDash-Rust-r0.41/VERSION" in names and
                   z.read("AgentDash-Rust-r0.41/VERSION").decode().strip() == "r0.41")
+            # 防呆：package_rust.py 只复制 target/release 的 exe，不会自己 cargo build。
+            # 只跑 cargo test 不会更新主 exe，必须 cargo build --release 后再打包，
+            # 否则新包会悄悄带上旧版 exe（2026-12-20 r0.41 首次打包踩过）。
+            # 仅在仓库版本仍是 r0.41 时比较（后续版本 target/release 已是新版，历史闸门不假失败）。
+            import hashlib
+            rel_exe = os.path.join(RUST, "target", "release", "agentdash-rust.exe")
+            if rv == "r0.41" and os.path.isfile(rel_exe):
+                a = hashlib.md5(open(rel_exe, "rb").read()).hexdigest()
+                b = hashlib.md5(z.read("AgentDash-Rust-r0.41/agentdash-rust.exe")).hexdigest()
+                check("zip 内 exe 与 target/release 一致（已 cargo build --release）", a == b, a + " vs " + b)
     else:
         print("SKIP zip 未构建（打包后重跑本闸门）")
 
