@@ -3014,13 +3014,47 @@ function postUpdate(path){
     headers: Object.assign({}, HDR, {'Content-Type':'application/json'}),
     body:'{}'}, 15000).then(r => r.json()).catch(() => ({}));
 }
+// r0.44：发现更新后立刻给「是 / 否」确认；确认才下载，下载完再确认才安装。
+// 绝不静默安装；轮询下载状态，不让用户自己再点第二次按钮。
+async function beginUpdateFlow(){
+  let s = await req('/api/update/status', {headers: HDR}, 6000)
+    .then(r => r.json()).catch(() => ({}));
+  UPD_STATE = s;
+  if (s.status === 'downloaded') {
+    if (!confirm(T('upd_confirm_install', {v: s.latest || ''}))) return;
+    await postUpdate('/api/update/install');
+    renderUpdate(); return;
+  }
+  if (s.status === 'available' || s.status === 'error') {
+    const mb = ((s.manifest || {}).size || 0) / 1048576.0;
+    if (!confirm(T('upd_confirm_download', {v: s.latest || '', mb: mb.toFixed(1)}))) return;
+    await postUpdate('/api/update/download');
+    renderUpdate();
+    for (let i = 0; i < 600; i++) {
+      await new Promise(r => setTimeout(r, 1000));
+      const st = await req('/api/update/status', {headers: HDR}, 6000)
+        .then(r => r.json()).catch(() => ({}));
+      if (st.status === 'downloaded') {
+        UPD_STATE = st; renderUpdate();
+        if (confirm(T('upd_confirm_install', {v: st.latest || ''}))) {
+          await postUpdate('/api/update/install'); renderUpdate();
+        }
+        return;
+      }
+      if (st.status === 'error') { UPD_STATE = st; renderUpdate(); return; }
+    }
+  }
+}
 function renderUpdate(){
   req('/api/update/status', {headers: HDR}, 6000).then(r => r.json()).then(s => {
     UPD_STATE = s;
     const vEl = $('appVersion'), sEl = $('updState'), bEl = $('updInstall');
     if (vEl) vEl.textContent = s.current || '--';
     if (sEl) sEl.textContent = updLabel(s);
-    if (bEl) bEl.style.display = (s.status === 'downloaded') ? '' : 'none';
+    // r0.44：available / downloaded / error 都要给更新入口。
+    // 旧逻辑只在 downloaded 显示，check 后有新版却点不到（旧包 100% 污染状态）。
+    if (bEl) bEl.style.display =
+      (s.status === 'available' || s.status === 'downloaded' || s.status === 'error') ? '' : 'none';
     document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
       el.classList.toggle('on', (el.dataset.auto === '1') === !!CFG.auto_update);
     });
@@ -3044,27 +3078,12 @@ function renderUpdate(){
           }
         }
         renderUpdate();
+        // r0.44：检测到新版立刻弹「是否更新」，点「是」后下载→再确认安装。
+        if (c && c.has_update) beginUpdateFlow();
       }).catch(() => {});
   });
   const ins = $('updInstall');
-  if (ins) ins.addEventListener('click', async () => {
-    let s = UPD_STATE || {};
-    if (s.status === 'downloaded') {
-      if (!confirm(T('upd_confirm_install', {v: s.latest || ''}))) return;
-      await postUpdate('/api/update/install');
-      renderUpdate(); return;
-    }
-    if (s.status === 'latest' || s.status === 'unavailable') {
-      s = await req('/api/update/check', {headers: HDR}, 10000)
-        .then(r => r.json()).catch(() => ({}));
-    }
-    if (s.status === 'available' || s.status === 'error') {
-      const mb = ((s.manifest || {}).size || 0) / 1048576.0;
-      if (!confirm(T('upd_confirm_download', {v: s.latest || '', mb: mb.toFixed(1)}))) return;
-      await postUpdate('/api/update/download');
-      renderUpdate();
-    }
-  });
+  if (ins) ins.addEventListener('click', async () => { await beginUpdateFlow(); });
   document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
     el.addEventListener('click', async () => {
       CFG.auto_update = el.dataset.auto === '1';

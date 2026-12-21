@@ -92,6 +92,17 @@ fn patch_state(fields: Vec<(&str, JVal)>) -> JVal {
     s
 }
 
+/// r0.44：每次真正的检查都让上一轮下载状态失效。
+/// r0.41 联调遗留 `downloaded/100%/r0.41.zip`，r0.42 的 check_json 只改
+/// status/latest/manifest，导致「发现 r0.43 + 100% 旧包」且前端安装按钮
+/// 只在 downloaded 显示 → 用户看得到新版却点不到更新。
+fn reset_download_state_fields(fields: &mut Vec<(&str, JVal)>) {
+    fields.push(("percent", JVal::Num(0.0)));
+    fields.push(("file", JVal::Str(String::new())));
+    fields.push(("downloaded", JVal::Num(0.0)));
+    fields.push(("size", JVal::Num(0.0)));
+}
+
 pub fn state_json() -> String {
     let mut s = load_state();
     let b = *busy().lock().unwrap();
@@ -204,13 +215,15 @@ pub fn check_json() -> String {
     let m = match fetch_manifest() {
         Ok(v) => v,
         Err(e) => {
-            patch_state(vec![
+            let mut fields = vec![
                 ("status", JVal::Str("unavailable".into())),
                 ("latest", JVal::Str("".into())),
                 ("error", JVal::Str(e.chars().take(200).collect())),
                 ("checked_at", JVal::Num(checked as f64)),
                 ("manifest", JVal::Null),
-            ]);
+            ];
+            reset_download_state_fields(&mut fields);
+            patch_state(fields);
             return JVal::Obj(vec![
                 ("ok".into(), JVal::Bool(false)), ("has_update".into(), JVal::Bool(false)),
                 ("current".into(), JVal::Str(cur)), ("latest".into(), JVal::Str("".into())),
@@ -239,13 +252,15 @@ pub fn check_json() -> String {
     } else {
         ("latest", note)
     };
-    patch_state(vec![
+    let mut fields = vec![
         ("status", JVal::Str(status.into())),
         ("latest", JVal::Str(latest.clone())),
         ("error", JVal::Str(if status == "unavailable" { note.clone() } else { String::new() })),
         ("checked_at", JVal::Num(checked as f64)),
         ("manifest", if valid { m.clone() } else { JVal::Null }),
-    ]);
+    ];
+    reset_download_state_fields(&mut fields);
+    patch_state(fields);
     JVal::Obj(vec![
         ("ok".into(), JVal::Bool(true)), ("has_update".into(), JVal::Bool(has)),
         ("current".into(), JVal::Str(cur)), ("latest".into(), JVal::Str(latest)),
@@ -524,6 +539,28 @@ mod tests {
         assert!(manifest_valid(&m));
         let bad = json::parse(r#"{"download_url":"https://evil.example/x.zip","sha256":"x","size":0,"filename":"../x.zip"}"#).unwrap();
         assert!(!manifest_valid(&bad));
+    }
+
+    #[test]
+    fn check_resets_stale_download_fields() {
+        let mut s = JVal::Obj(vec![
+            ("status".into(), JVal::Str("downloaded".into())),
+            ("percent".into(), JVal::Num(100.0)),
+            ("file".into(), JVal::Str("C:/stale/r0.41.zip".into())),
+            ("downloaded".into(), JVal::Num(239321771.0)),
+            ("size".into(), JVal::Num(239321771.0)),
+        ]);
+        let mut fields = vec![
+            ("status", JVal::Str("available".into())),
+            ("latest", JVal::Str("r0.43".into())),
+        ];
+        reset_download_state_fields(&mut fields);
+        for (k, v) in fields { s.set(k, v); }
+        assert_eq!(s.get("status").and_then(|v| v.as_str()), Some("available"));
+        assert_eq!(s.get("percent").and_then(|v| v.as_f64()), Some(0.0));
+        assert_eq!(s.get("file").and_then(|v| v.as_str()), Some(""));
+        assert_eq!(s.get("downloaded").and_then(|v| v.as_f64()), Some(0.0));
+        assert_eq!(s.get("size").and_then(|v| v.as_f64()), Some(0.0));
     }
 
     #[test]

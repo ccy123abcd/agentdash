@@ -377,6 +377,12 @@
 - 边界：不杀进程、不动压缩内存、不写注册表优化、不碰 APK/Python 线/更新通道；数值只报系统可用内存差值与实际修剪工作集之和。
 - 老坑：`EmptyWorkingSet` 句柄必须同时有 `PROCESS_QUERY_LIMITED_INFORMATION`（0x1000）与 `PROCESS_SET_QUOTA`（0x0100）；误用 `PROCESS_VM_OPERATION`（0x0008）会静默跳过所有进程。闸门 v043 已锁死该权限组合。
 
+### r0.44（2026-12-21）：修「查到新版却点不到更新」
+- 根因：`check_json()` 只 patch status/latest/manifest，不清上一轮的 `percent/file/downloaded/size`；r0.41 联调留下的 `r0.41.zip + 100%` 污染了 r0.43 的 available 状态。前端 `renderUpdate()` 又只在 `status === 'downloaded'` 显示更新按钮，于是用户看到「发现新版」却没有入口。
+- `updater.rs`：新增 `reset_download_state_fields()`，check 成功/失败分支都清零下载状态；新增单测 `check_resets_stale_download_fields`。
+- `dashboard/index.html`：更新按钮在 `available / downloaded / error` 都显示；新增 `beginUpdateFlow()`，检查发现新版立即弹「是否下载」确认，确认后下载并轮询，下载完再弹「是否安装」确认；绝不静默安装。
+- 闸门 `tools/test_rust_v044.py`（旧包污染 e2e：check 清零 → 下载校验 → 确认安装 → 就地覆盖 + 运行态哈希不变）。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

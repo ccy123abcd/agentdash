@@ -1,5 +1,17 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.44 · 2026-12-21 · 修「查到 r0.43 却点不到更新」（旧包状态污染 + 按钮条件）
+- **用户真机反馈（2026-12-21）**：看板点「检查更新」能识别线上 r0.43，但没有可点的更新入口；按原设计应在发现新版时弹「是否更新」，点「是」再走下载/安装。
+- **根因（两条独立证据）**：
+  - 生产 `/api/update/status` 回 `status=available, latest=r0.43, percent=100, file=AgentDash-Rust-r0.41.zip, downloaded=size=239321771`；磁盘 `AgentDash-Updates/` 里确实只有 r0.41 的旧包，清单要求的是 r0.43（239348466 / sha256 `a399…`）。
+  - `updater.rs::check_json()` 只 patch `status/latest/manifest`，不清 `file/downloaded/size/percent` → 旧 r0.41 的 100% 残留到 r0.43 的 available 状态；`index.html::renderUpdate()` 只在 `status === 'downloaded'` 显示更新按钮 → 用户看不到可点入口。
+- **改动**：
+  - `rust/src/updater.rs`：新增 `reset_download_state_fields()`，每次 check（成功/失败分支）都清空 `percent/file/downloaded/size`；新增单测 `check_resets_stale_download_fields`。
+  - `dashboard/index.html`：更新按钮在 `available / downloaded / error` 都显示；新增 `beginUpdateFlow()`，检查发现新版立即弹「是否下载」确认，确认后后台下载并轮询，完成后再弹「是否安装」确认；绝不静默安装，安装仍需第二次明确同意。
+- **边界**：只修更新检查后的状态清理与前端确认链；未改清单格式、校验规则、就地安装脚本、端口放行、内存模块、APK/Python 线。
+- **验证**：`cargo check` 通过；`cargo test` 串行；闸门 `tools/test_rust_v044.py`（旧包污染 e2e：check 后 100% 清零 → 下载 r0.43 校验 → 确认安装 → 就地覆盖 + 运行态哈希不变）。
+- **回滚**：`git reset --hard rv0.43`。
+
 ## r0.43 · 2026-12-21 · 内存清理工具（替代 Wise Memory Cleaner 的安全子集）
 - **LABOR 单 `t_3693fef98ee4f352`**：用户要 Wise 风格内存工具，但只做最安全的操作；默认关自动清理、深度清理才临时提权、跳过前台/系统进程、不写「加速/碎片整理」玄学文案，展示真实前后数值。
 - **改动**：新增 `rust/src/memory.rs`（真实快照 + 只修剪后台工作集 + 可选清剪贴板 + 自动清理 + 一次性提权深度清理）；`main.rs` 接入 CLI 与后台线程；`api.rs` 加 GET `/api/memory/status`、POST `/api/memory/free`、POST `/api/memory/deep`；`config_store.rs` 加 `mem_auto`/`mem_threshold`/`mem_min_release_mb`/`mem_cpu_idle`/`mem_clear_clipboard` 五个键并 clamp；`tray.rs` 加「内存清理工具」二级与自动清理设置三级；`dashboard/index.html` 设置页同组控件；`i18n.py` + `rust/assets/ui_*.json` 同步 21 个中英 key。
