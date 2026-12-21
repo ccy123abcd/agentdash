@@ -6,12 +6,12 @@
 
 A free, open-core control deck for Windows — live status, app launcher, and media controls on a phone you already own. No extra hardware, no account, nothing leaves your local network.
 
-[![Download](https://img.shields.io/badge/Download-AgentDash-2ea44f?style=for-the-badge)](https://aivaultpro.com/agentdash)
+[![Download](https://img.shields.io/badge/Download-AgentDash-2ea44f?style=for-the-badge)](https://downloads.aivaultpro.com/AgentDash-Rust-Setup-r0.43.exe)
 [![GitHub Release](https://img.shields.io/github/v/release/ccy123abcd/agentdash?style=for-the-badge&label=Release)](https://github.com/ccy123abcd/agentdash/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue?style=for-the-badge)](LICENSE)
 [![Rust](https://img.shields.io/badge/Built_with-Rust-orange?style=for-the-badge)](https://www.rust-lang.org/)
 
-[Download](https://aivaultpro.com/agentdash) · [Releases](https://github.com/ccy123abcd/agentdash/releases) · [Website](https://aivaultpro.com/agentdash)
+[Download r0.43 (.exe)](https://downloads.aivaultpro.com/AgentDash-Rust-Setup-r0.43.exe) · [Download r0.43 (.zip)](https://downloads.aivaultpro.com/AgentDash-Rust-r0.43.zip) · [Releases](https://github.com/ccy123abcd/agentdash/releases) · [Website](https://aivaultpro.com/agentdash) · [☕ Buy me a coffee](https://buymeacoffee.com/rickl337)
 
 ![AgentDash live PC dashboard on an old Android phone](assets/dashboard.png)
 
@@ -28,8 +28,20 @@ A free, open-core control deck for Windows — live status, app launcher, and me
 - **Stream Deck alternative** — macro-pad style controls, app launching, and media keys on any old Android phone, instead of a $150–250 dedicated deck.
 - **Phone as webcam and microphone** — Pro turns your phone camera and mic into PC devices for calls, streaming, and recording. Free 5-day Pro trial, no card required.
 - **AI agent dashboard** — watch your local AI agents work: live status, events, and usage on a second screen that costs nothing.
+- **Memory cleaner & window keeper (new in Rust r0.43)** — one-click RAM cleanup, plus pin any window always-on-top, set its transparency, and fix it in place so your layout survives. Right-click the tray icon to open it.
 - **Private by design** — pairing requires confirmation on the PC, the bridge protocol is authenticated, and traffic stays on your local network.
 - **Written in Rust** — the PC core is a small, fast native binary. No Electron, no background bloat.
+
+## What's new in Rust r0.43
+
+### 🧹 Memory cleaner & window keeper
+
+Right-click the AgentDash tray icon and open **Memory cleaner & window keeper**:
+
+- **Memory cleaner** — one-click RAM cleanup that trims process working sets and standby lists, so a long-running PC feels responsive again.
+- **Window keeper (fixed windows)** — pin any window always-on-top, set its transparency, and fix it in place so it cannot be moved or resized by accident. Your layout survives.
+
+Download Rust r0.43: [installer (.exe)](https://downloads.aivaultpro.com/AgentDash-Rust-Setup-r0.43.exe) · [full package (.zip)](https://downloads.aivaultpro.com/AgentDash-Rust-r0.43.zip). Both packages include the phone APK.
 
 ## Free vs Pro
 
@@ -46,7 +58,7 @@ Pro is a **one-time purchase (CA$4.99)**, not a subscription. Try it free for 5 
 
 ### ☕ Buy us a coffee, get Pro
 
-Prefer to support development instead? **Coffee supporters receive a Pro activation key** — support AgentDash through the [official site](https://aivaultpro.com/agentdash) and your coffee comes with Pro unlocked. Same one-time key, no subscription, and it directly funds development.
+Prefer to support development instead? **Coffee supporters receive a Pro activation key** — support AgentDash on [Buy Me a Coffee](https://buymeacoffee.com/rickl337) and your coffee comes with Pro unlocked. Same one-time key, no subscription, and it directly funds development.
 
 ## Screenshots
 
@@ -57,12 +69,12 @@ Prefer to support development instead? **Coffee supporters receive a Pro activat
 
 ## Download
 
-Install the **PC app first**, then the Android APK. The phone app alone does nothing without the PC side. One APK works for everyone: Free vs Pro is decided on the PC, never inside the APK.
+Latest release: **Rust r0.43**. Install the **PC app first**, then the Android APK included in the package. The phone app alone does nothing without the PC side. One APK works for everyone: Free vs Pro is decided on the PC, never inside the APK.
 
 | Part | Download |
 | --- | --- |
-| **Windows PC app (installer)** | [AgentDash-Setup-v1.67.exe](https://downloads.aivaultpro.com/AgentDash-Setup-v1.67.exe) |
-| **Android phone app (APK)** | [AgentDash-v1.67.apk](https://downloads.aivaultpro.com/AgentDash-v1.67.apk) |
+| **Windows PC app (installer, r0.43)** | [AgentDash-Rust-Setup-r0.43.exe](https://downloads.aivaultpro.com/AgentDash-Rust-Setup-r0.43.exe) |
+| **Windows full package (zip, r0.43, includes phone APK)** | [AgentDash-Rust-r0.43.zip](https://downloads.aivaultpro.com/AgentDash-Rust-r0.43.zip) |
 | All downloads & mirrors | [aivaultpro.com/agentdash](https://aivaultpro.com/agentdash) |
 
 > [!IMPORTANT]
@@ -70,8 +82,8 @@ Install the **PC app first**, then the Android APK. The phone app alone does not
 
 ## Quick start (5 minutes)
 
-1. **Install on PC.** Run the Windows installer above. AgentDash lives in the system tray; right-click the tray icon for settings, pairing, and Pro status.
-2. **Install on phone.** Download the APK above on your Android phone and install it. Android may ask you to allow installs from your browser — that is normal for APKs outside Google Play.
+1. **Install on PC.** Run the Windows installer above (or unzip the full package). AgentDash lives in the system tray; right-click the tray icon for settings, pairing, Pro status, and the memory cleaner & window keeper.
+2. **Install on phone.** Install the Android APK included in the package on your Android phone. Android may ask you to allow installs from your browser — that is normal for APKs outside Google Play.
 3. **Connect.** Put the phone and PC on the **same Wi-Fi**, or plug the phone in by **USB**. Open AgentDash on the phone; it finds your PC automatically.
 4. **Confirm pairing on the PC.** A prompt appears on the PC — approve it. Pairing always requires PC confirmation, so nothing on your network can connect silently.
 5. **Use it.** The phone now shows the live dashboard. Swipe/tap through the side icons for the app launcher and media controls.
@@ -114,4 +126,4 @@ Copyright TXJ · Tianxuanjing
 
 ---
 
-<sub>Keywords: stream deck alternative, macro pad, phone as webcam, phone as microphone, android pc dashboard, pc remote control, ai agent dashboard, rust, windows, open core, second screen, control deck.</sub>
+<sub>Keywords: stream deck alternative, macro pad, phone as webcam, phone as microphone, android pc dashboard, pc remote control, ai agent dashboard, rust, windows, open core, second screen, control deck, memory cleaner, window keeper.</sub>
