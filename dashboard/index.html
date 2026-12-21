@@ -3097,13 +3097,18 @@ function renderUpdate(){
 let MEM_WIRED = false;
 function memStatusLabel(s){
   const m = s.memory || {};
-  return T('mem_status', {pct: m.avail_pct || 0, gb: m.avail_gb || 0, total: m.total_gb || 0});
+  return T('mem_status', {pct: m.avail_pct || 0, gb: m.avail_gb || 0,
+    total: m.total_gb || 0, used: m.in_use_gb || 0});
 }
 function memResultTip(j, deep){
   if (!j || !j.ok) return T('mem_tip_deep_fail');
   const b = j.before || {}, a = j.after || {};
+  // r0.46：可用内存可能回落，必须显示带符号真实差值；released_mb 只保留非负口径给旧闸门。
+  const d = Number(j.delta_mb || 0);
+  const ds = (d > 0 ? '+' : '') + Math.round(d);
   return T(deep ? 'mem_tip_deep' : 'mem_tip_free', {
-    gb: b.avail_gb || 0, gb2: a.avail_gb || 0, mb: j.released_mb || 0
+    gb: b.avail_gb || 0, gb2: a.avail_gb || 0, mb: ds,
+    used: b.in_use_gb || 0, used2: a.in_use_gb || 0
   });
 }
 function renderMemory(){
@@ -3140,6 +3145,7 @@ function renderMemory(){
     const j = await postMem('/api/memory/free', 15000);
     alert(memResultTip(j, false));
     renderMemory();
+    tick();  // r0.46：立刻刷新顶部内存卡片，别等下一次 3 秒轮询
   });
   const deep = $('memDeepBtn');
   if (deep) deep.addEventListener('click', async () => {
@@ -3147,6 +3153,7 @@ function renderMemory(){
     const j = await postMem('/api/memory/deep', 45000);
     alert(memResultTip(j, true));
     renderMemory();
+    tick();  // r0.46：同上，深度释放后顶部卡片立即回读
   });
   document.querySelectorAll('#memAutoGrid .lseg').forEach(el => {
     el.addEventListener('click', async () => {

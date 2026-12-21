@@ -10,7 +10,7 @@
      之前装过就跳过「选择安装位置」页。
 
 验证：
-  1) VERSION == r0.45；CHANGELOG/SPEC 已记；
+  1) VERSION >= r0.45（后续版本不应让历史闸门假失败）；CHANGELOG/SPEC 已记；
   2) package_rust.py：launch 模板开头有 hidden 参数判定 + 转发 start-hidden.vbs
      + exit /b 0；原末尾 pause 仍在（仅 hidden 分支跳过）；
   3) build_setup.py：ISS 模板含 DisableDirPage=no，且不含 UsePreviousAppDir=no；
@@ -54,7 +54,7 @@ def main():
     print("== r0.45 no-console bat + installer directory page ==")
     rv = text(os.path.join(RUST, "VERSION")).strip()
     digits = rv.replace("r", "").replace(".", "")
-    check("rust/VERSION == r0.45", digits.isdigit() and int(digits) == 45, rv)
+    check("rust/VERSION >= r0.45", digits.isdigit() and int(digits) >= 45, rv)
     check("CHANGELOG 已记 r0.45", "## r0.45" in text(os.path.join(RUST, "CHANGELOG.md")))
     check("SPEC 已记 r0.45", "### r0.45" in text(os.path.join(RUST, "SPEC.md")))
 

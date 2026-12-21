@@ -512,14 +512,24 @@ fn mem_json_num(j: &crate::json::JVal, key: &str) -> f64 {
     j.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0)
 }
 
+fn mem_result_delta(j: &crate::json::JVal) -> String {
+    // r0.46：带符号显示。旧 released_mb 被 saturating 掉负值，用户会看到「+0 MB」但可用内存却下降。
+    let d = mem_json_num(j, "delta_mb").round() as i64;
+    if d > 0 { format!("+{}", d) } else { d.to_string() }
+}
+
 fn mem_free_click() {
     let body = crate::memory::free_json();
     if let Some(j) = crate::json::parse(&body) {
         let before = j.get("before").and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
         let after = j.get("after").and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
-        let mb = mem_json_num(&j, "released_mb");
+        let used = j.get("before").and_then(|v| v.get("in_use_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let used2 = j.get("after").and_then(|v| v.get("in_use_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
         notify(&t("mem_tip_free").replace("{gb}", &before.to_string())
-            .replace("{gb2}", &after.to_string()).replace("{mb}", &mb.to_string()));
+            .replace("{gb2}", &after.to_string())
+            .replace("{mb}", &mem_result_delta(&j))
+            .replace("{used}", &used.to_string())
+            .replace("{used2}", &used2.to_string()));
     }
 }
 
@@ -532,9 +542,14 @@ fn mem_deep_click() {
         if ok {
             let before = parsed.as_ref().and_then(|v| v.get("before")).and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
             let after = parsed.as_ref().and_then(|v| v.get("after")).and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
-            let mb = parsed.as_ref().map(|v| mem_json_num(v, "released_mb")).unwrap_or(0.0);
+            let used = parsed.as_ref().and_then(|v| v.get("before")).and_then(|v| v.get("in_use_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let used2 = parsed.as_ref().and_then(|v| v.get("after")).and_then(|v| v.get("in_use_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let delta = parsed.as_ref().map(mem_result_delta).unwrap_or_else(|| "0".into());
             notify(&t("mem_tip_deep").replace("{gb}", &before.to_string())
-                .replace("{gb2}", &after.to_string()).replace("{mb}", &mb.to_string()));
+                .replace("{gb2}", &after.to_string())
+                .replace("{mb}", &delta)
+                .replace("{used}", &used.to_string())
+                .replace("{used2}", &used2.to_string()));
         } else {
             notify(&t("mem_tip_deep_fail"));
         }
@@ -722,7 +737,9 @@ unsafe fn show_menu(hwnd: HWND) {
     if mem != 0 {
         let s = crate::memory::snapshot();
         let status = t("mem_status").replace("{pct}", &s.avail_pct.to_string())
-            .replace("{gb}", &s.avail_gb.to_string()).replace("{total}", &s.total_gb.to_string());
+            .replace("{gb}", &s.avail_gb.to_string())
+            .replace("{total}", &s.total_gb.to_string())
+            .replace("{used}", &s.in_use_gb.to_string());
         add_item(mem, 0, &status, MF_STRING | MF_GRAYED);
         add_item(mem, ID_MEM_FREE, &t("mem_free"), MF_STRING);
         add_item(mem, ID_MEM_DEEP, &t("mem_deep"), MF_STRING);

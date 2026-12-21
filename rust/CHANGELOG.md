@@ -1,5 +1,17 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.46 · 2026-12-21 · 修内存释放提示「越释放越多」（显示口径 + 立即刷新）
+- **用户真机反馈**：一键释放内存后，提示里的数字看起来变大，以为越释放越多。
+- **根因（两条独立证据）**：生产 `/api/memory/free` 三轮实测 `avail 8.8→10.4 GB`、`已用 7.2→5.5 GB`，与 CIM/PDH 口径一致，说明**内存确实释放了**；但提示文案 `mem_tip_free` 写的是「内存已释放：{gb} → {gb2} GB」，没标「可用」，用户会当成已用内存上升。同时前端点击后只调 `renderMemory()` 刷新设置页文字，顶部内存卡片要等下一次 3 秒轮询才刷新。`released_mb` 还被 `saturating_sub` 把负值截断成 0，程序重新取回内存时会出现「+0 MB」但可用下降的假象。
+- **改动（只改显示，不改释放算法）**：
+  - `rust/src/memory.rs`：新增 `avail_delta_mb()`，`free_up_safe()` 返回带符号 `delta_mb`，`/api/memory/free` 与深度释放结果 JSON 都带 `delta_mb`；`released_mb` 保留非负口径给旧闸门/调用方。通知同时写明可用与已用，并标注安全修剪后回升属正常。
+  - `dashboard/index.html`：`memResultTip()` 用 `delta_mb` 显示带符号差值，同时显示「可用内存 / 已用内存」前后值；一键/深度释放后立即 `tick()` 刷新顶部卡片，不再等下一轮轮询。`memStatusLabel()` 补「已用」。
+  - `dashboard/i18n.py` 与 `rust/assets/ui_zh.json` / `ui_en.json`：同步改 `mem_status` / `mem_tip_free` / `mem_tip_deep` / `mem_section_sub`，中英同提交，`check_parity()` 四项全空，21 个 key 与资产表逐字一致。
+  - `rust/src/tray.rs`：托盘状态补「已用」，托盘通知改读 `delta_mb` 并填 `{used}` / `{used2}`。
+- **边界**：未改 `EmptyWorkingSet` 权限、跳过名单、阈值/自动清理、深度提权、更新链、APK/Python 线。安全修剪后进程重新取回内存导致数字回升属正常现象，如实标注，不承诺永久降低。
+- **验证**：`cargo test` 串行；闸门 `tools/test_rust_v046.py`；生产接口前后三轮真实数值与 CIM/PDH 交叉核对。
+- **回滚**：`git reset --hard rv0.45`。
+
 ## r0.45 · 2026-12-21 · 修启动黑窗 + 安装器强制显示目录选择页
 - **用户真机反馈（2026-12-21）**：①「之前不是说静默，现在又弹黑窗」——截图是 `启动AgentDash.bat` 的控制台窗口；②「安装包不能默认装 C 盘，要让用户选」。用户点名只改这两处，其余不动；检测更新改用户手动点，不再由我自动触发。
 - **黑窗根因**：桌面快捷方式、Setup `[Run]`、开机自启三项都指向无窗口的 `wscript + start-hidden.vbs`（r0.30 起修好、包内文件完好），本身不弹窗；但留在安装目录供排查的 `启动AgentDash.bat` / `start-rust-test.bat` 从 r0.30 起就没有自隐藏逻辑，**双击它就会开可见控制台窗口**。版本没有回退，是这条一直存在的入口被触发。

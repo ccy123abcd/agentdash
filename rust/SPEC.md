@@ -388,6 +388,12 @@
 - 安装目录：Inno `DisableDirPage` 默认 `auto`，检测到旧安装就跳过选择页 → 强制 `DisableDirPage=no`，每次都让用户选；`UsePreviousAppDir` 保持默认以预填上次目录；就地更新走 `{app}` 变量跟随所选目录，防火墙规则按端口不按路径。
 - 闸门 `tools/test_rust_v045.py`。只改两个脚本模板，Rust 源码与 exe 逻辑未动。
 
+### r0.46（2026-12-21）：修内存释放提示「越释放越多」
+- 根因不是释放算法：`/api/memory/free` 实测可用 8.8→10.4 GB、已用 7.2→5.5 GB，与 CIM/PDH 一致；文案把「可用内存」写成「内存」，且前端点完只刷新设置页文字、顶部卡片要等 3 秒轮询。`released_mb` 用 `saturating_sub` 把负值截成 0，程序重新取回内存时会显示「+0 MB」但可用下降。
+- `memory.rs` 加 `avail_delta_mb()`，结果 JSON 增 `delta_mb`（带符号）；`released_mb` 保留旧非负口径。通知同时给可用/已用前后值。
+- `index.html` 的 `memResultTip()` 用 `delta_mb` 并补 `{used}` / `{used2}`，点击释放后立即 `tick()` 刷新顶部卡片；`memStatusLabel()` 补已用。`i18n.py` 与 `rust/assets/ui_*.json` 同步中英四键；`tray.rs` 托盘状态与通知同步补已用/带符号差值。
+- 边界：不改 `EmptyWorkingSet` 权限、白名单、阈值、提权链、更新链；安全修剪后内存回升属正常，文案如实标注，不承诺永久降低。闸门 `tools/test_rust_v046.py`。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

@@ -73,6 +73,11 @@ fn avail_bytes() -> u64 {
     if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 { 0 } else { m.ullAvailPhys }
 }
 
+/// r0.46：可用内存变化必须带符号，负值代表程序重新取回内存，不许 saturating 掉。
+fn avail_delta_mb(before: u64, after: u64) -> i64 {
+    (after as i64 - before as i64) / MB as i64
+}
+
 /// 前台 / 关键系统进程白名单：一律跳过，避免把正在用的程序或系统组件换出后卡顿。
 pub fn is_protected(name: &str, pid: u32, fg_pid: u32, self_pid: u32) -> bool {
     if pid == 0 || pid == 4 || pid == fg_pid || pid == self_pid { return true; }
@@ -98,13 +103,14 @@ fn foreground_pid() -> u32 {
 }
 
 /// 只修剪后台进程工作集（EmptyWorkingSet），不动前台/系统进程、不碰内存压缩、不杀进程。
-/// 返回 (系统可用内存增加 MB, 实际修剪工作集 MB, 跳过数, 处理数)。
-pub fn free_up_safe() -> (f64, f64, u32, u32) {
+/// 返回 (系统可用内存增加 MB, 实际修剪工作集 MB, 跳过数, 处理数, 可用内存带符号变化 MB)。
+/// r0.46：不要再 saturating 掉负值——程序重新取回内存时可用内存会回落，必须如实显示。
+pub fn free_up_safe() -> (f64, f64, u32, u32, i64) {
     let before = avail_bytes();
     let fg = foreground_pid();
     let me = unsafe { GetCurrentProcessId() };
     let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snap as isize == -1 { return (0.0, 0.0, 0, 0); }
+    if snap as isize == -1 { return (0.0, 0.0, 0, 0, 0); }
     let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
     entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
     let mut skipped = 0u32;
@@ -141,8 +147,9 @@ pub fn free_up_safe() -> (f64, f64, u32, u32) {
     }
     unsafe { CloseHandle(snap) };
     let after = avail_bytes();
-    let gained = after.saturating_sub(before) as f64 / MB;
-    ((gained * 10.0).round() / 10.0, (trimmed as f64 / MB).round(), skipped, done)
+    let delta = avail_delta_mb(before, after);
+    let gained = (delta.max(0) as f64 * 10.0).round() / 10.0;
+    (gained, (trimmed as f64 / MB).round(), skipped, done, delta)
 }
 
 fn clear_clipboard() -> bool {
@@ -207,13 +214,13 @@ pub fn cli_deep_free(args: &[String]) -> Option<i32> {
     let before = snapshot();
     let admin = unsafe { IsUserAnAdmin() } != 0;
     let purged = admin && purge_standby();
-    let (gained, trimmed, skipped, done) = free_up_safe();
+    let (gained, trimmed, skipped, done, delta) = free_up_safe();
     let clip = if clipboard_enabled() { clear_clipboard() } else { false };
     let after = snapshot();
     let body = format!(
-        "{{\"ok\":true,\"admin\":{},\"standby_purged\":{},\"before\":{},\"after\":{},\"before_avail_pct\":{},\"after_avail_pct\":{},\"released_mb\":{},\"trimmed_mb\":{},\"skipped\":{},\"processed\":{},\"clipboard_cleared\":{}}}",
+        "{{\"ok\":true,\"admin\":{},\"standby_purged\":{},\"before\":{},\"after\":{},\"before_avail_pct\":{},\"after_avail_pct\":{},\"released_mb\":{},\"delta_mb\":{},\"trimmed_mb\":{},\"skipped\":{},\"processed\":{},\"clipboard_cleared\":{}}}",
         admin, purged, snap_json(before), snap_json(after), before.avail_pct, after.avail_pct,
-        gained, trimmed, skipped, done, clip);
+        gained, delta, trimmed, skipped, done, clip);
     if !out.is_empty() { let _ = fs::write(&out, body.as_bytes()); }
     println!("{}", body);
     Some(if admin && purged { 0 } else { 1 })
@@ -259,15 +266,16 @@ pub fn status_json() -> String {
 /// 一键释放（不提权，跳过前台/系统进程）；返回真实前后数字。
 pub fn free_json() -> String {
     let before = snapshot();
-    let (gained, trimmed, skipped, done) = free_up_safe();
+    let (gained, trimmed, skipped, done, delta) = free_up_safe();
     let clip = if clipboard_enabled() { clear_clipboard() } else { false };
     let after = snapshot();
     let body = format!(
-        "{{\"ok\":true,\"before\":{},\"after\":{},\"released_mb\":{},\"trimmed_mb\":{},\"skipped\":{},\"processed\":{},\"clipboard_cleared\":{}}}",
-        snap_json(before), snap_json(after), gained, trimmed, skipped, done, clip);
+        "{{\"ok\":true,\"before\":{},\"after\":{},\"released_mb\":{},\"delta_mb\":{},\"trimmed_mb\":{},\"skipped\":{},\"processed\":{},\"clipboard_cleared\":{}}}",
+        snap_json(before), snap_json(after), gained, delta, trimmed, skipped, done, clip);
     crate::tray::notify(&format!(
-        "AgentDash 内存释放 / Memory freed\n可用 Available: {} → {} GB (+{} MB)\n跳过前台/系统进程 skipped {}/{}",
-        before.avail_gb, after.avail_gb, gained, skipped, skipped + done));
+        "AgentDash 内存释放 / Memory freed\n可用 Available: {} → {} GB ({}{} MB)\n已用 In use: {} → {} GB\n只修剪后台工作集；回升属正常\n跳过前台/系统进程 skipped {}/{}",
+        before.avail_gb, after.avail_gb, if delta > 0 { "+" } else { "" }, delta,
+        before.in_use_gb, after.in_use_gb, skipped, skipped + done));
     body
 }
 
@@ -292,7 +300,7 @@ pub fn auto_tick() {
         *last = Some(Instant::now());
     }
     let before = snapshot();
-    let (gained, _trimmed, skipped, done) = free_up_safe();
+    let (gained, _trimmed, skipped, done, _delta) = free_up_safe();
     if clipboard_enabled() { let _ = clear_clipboard(); }
     let after = snapshot();
     if gained >= min_release_mb() as f64 {
@@ -334,5 +342,13 @@ mod tests {
     fn deep_free_cli_is_opt_in() {
         let args = vec!["agentdash-rust".to_string(), "--watchdog-check".to_string()];
         assert!(cli_deep_free(&args).is_none());
+    }
+
+    #[test]
+    fn avail_delta_keeps_negative_when_apps_reclaim_memory() {
+        let mb = MB as u64;
+        assert_eq!(avail_delta_mb(10 * mb, 13 * mb), 3);
+        assert_eq!(avail_delta_mb(13 * mb, 10 * mb), -3);
+        assert_eq!(avail_delta_mb(10 * mb, 10 * mb), 0);
     }
 }
