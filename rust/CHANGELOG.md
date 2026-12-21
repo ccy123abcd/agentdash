@@ -1,5 +1,14 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.43 · 2026-12-21 · 内存清理工具（替代 Wise Memory Cleaner 的安全子集）
+- **LABOR 单 `t_3693fef98ee4f352`**：用户要 Wise 风格内存工具，但只做最安全的操作；默认关自动清理、深度清理才临时提权、跳过前台/系统进程、不写「加速/碎片整理」玄学文案，展示真实前后数值。
+- **改动**：新增 `rust/src/memory.rs`（真实快照 + 只修剪后台工作集 + 可选清剪贴板 + 自动清理 + 一次性提权深度清理）；`main.rs` 接入 CLI 与后台线程；`api.rs` 加 GET `/api/memory/status`、POST `/api/memory/free`、POST `/api/memory/deep`；`config_store.rs` 加 `mem_auto`/`mem_threshold`/`mem_min_release_mb`/`mem_cpu_idle`/`mem_clear_clipboard` 五个键并 clamp；`tray.rs` 加「内存清理工具」二级与自动清理设置三级；`dashboard/index.html` 设置页同组控件；`i18n.py` + `rust/assets/ui_*.json` 同步 21 个中英 key。
+- **边界**：不杀进程、不动压缩内存、不改注册表优化、不碰 APK/Python 线/更新通道；主程序永不常驻管理员，用户取消 UAC 不阻塞；数值只报系统可用内存差值与实际修剪工作集之和。
+- **验证**：`cargo test` 串行 140 passed / 1 ignored；闸门 `tools/test_rust_v043.py` 32/32；隔离实例回读真实内存快照、一键释放前后可用内存、配置 clamp。
+- **实测中发现的坑**：首轮 `EmptyWorkingSet` 句柄权限用了 `PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_OPERATION`，`processed=0`、可用内存没变；查微软文档确认 `EmptyWorkingSet` 还要求 `PROCESS_SET_QUOTA`（0x0100），改为 `0x1000 | 0x0100` 后闸门加了静态断言防复发。
+- **真机前后数值**：首轮 6.5 GB (41%) → 9.2 GB (58%)，系统可用 +2770.4 MB，实际修剪工作集 2770.4 MB，处理 70 个后台进程、跳过 199 个；复验 9.6 GB (60%) → 9.9 GB (62%)，+335.6 MB，修剪 1147 MB，处理 20 个、跳过 248 个。前台程序与系统/安全进程均跳过，没有杀进程。
+- **回滚**：`git reset --hard rv0.42`。
+
 ## r0.42 · 2026-12-20 · 自动更新改「就地更新」+ 保留运行态 + 预置端口放行
 - **背景（r0.41 联网更新实测，2026-12-20）**：链路走通但发现两处缺陷：①安装脚本只搬 `apps.json`、`license_state.json`，没搬 `window-keeper.json`（新目录窗口记忆丢失，与清单 note「preserved」不符）；②新版解压到版本化新目录 `AgentDash-Rust-r0.41`，Windows 防火墙放行规则按 exe 路径绑定，新路径首次监听弹窗被取消后自动生成阻止规则 → 手机连不上。
 - **用户拍板（2026-12-20，经 LABOR t_a6a927394360 批准）**：r0.42 改就地更新，覆盖旧目录、保留三份运行态文件、预置端口放行规则。

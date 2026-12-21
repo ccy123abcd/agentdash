@@ -1076,6 +1076,47 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
               </div>
             </div>
           </div>
+          <!-- r0.43：内存清理工具。只修剪后台工作集，默认关自动，深度释放需用户确认提权。 -->
+          <div class="setSec">
+            <div class="setSecHd"><span data-i18n="mem_section_title">内存自动清理</span></div>
+            <div class="setSecHint" data-i18n="mem_section_sub">只在可用内存低于阈值时修剪后台工作集；默认关闭。</div>
+            <div class="langRow">
+              <span class="lbl" id="memState" style="margin:0;flex:1;color:var(--dim);font-size:10px">--</span>
+              <span class="sbtn" id="memFreeBtn" data-i18n="mem_free">一键释放内存</span>
+              <span class="sbtn" id="memDeepBtn" data-i18n="mem_deep">深度释放（需管理员）</span>
+            </div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="mem_auto_on">自动清理：已开启</span>
+              <div class="langSeg" id="memAutoGrid">
+                <span class="lseg" data-memauto="0" data-i18n="st_disabled">停用</span>
+                <span class="lseg" data-memauto="1" data-i18n="st_enabled">启用</span>
+              </div>
+            </div>
+            <div class="langRow">
+              <span class="lbl" id="memThresholdLabel" style="margin:0;flex:1" data-i18n="mem_threshold">可用低于 20% 时清理</span>
+              <span class="sbtn" id="memThresholdDown">-</span>
+              <span class="sbtn" id="memThresholdUp">+</span>
+            </div>
+            <div class="langRow">
+              <span class="lbl" id="memMinLabel" style="margin:0;flex:1" data-i18n="mem_min_release">至少释放 100 MB 才提示</span>
+              <span class="sbtn" id="memMinDown">-</span>
+              <span class="sbtn" id="memMinUp">+</span>
+            </div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="mem_cpu_idle">仅 CPU 空闲时</span>
+              <div class="langSeg" id="memIdleGrid">
+                <span class="lseg" data-memidle="0" data-i18n="st_disabled">停用</span>
+                <span class="lseg" data-memidle="1" data-i18n="st_enabled">启用</span>
+              </div>
+            </div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="mem_clipboard">同时清空剪贴板</span>
+              <div class="langSeg" id="memClipGrid">
+                <span class="lseg" data-memclip="0" data-i18n="st_disabled">停用</span>
+                <span class="lseg" data-memclip="1" data-i18n="st_enabled">启用</span>
+              </div>
+            </div>
+          </div>
           <!-- v1.36：HERMES 通知接入。没装 HERMES 时整张卡隐藏（不骚扰）；
                点「接入」才会写 HERMES 的 config.yaml，且先备份。 -->
           <div class="setSec" id="hermesCard" style="display:none">
@@ -3033,6 +3074,97 @@ function renderUpdate(){
   });
 }
 
+// ---- r0.43：内存清理工具（真实数字；默认关自动；深度释放需确认提权）--------
+let MEM_WIRED = false;
+function memStatusLabel(s){
+  const m = s.memory || {};
+  return T('mem_status', {pct: m.avail_pct || 0, gb: m.avail_gb || 0, total: m.total_gb || 0});
+}
+function memResultTip(j, deep){
+  if (!j || !j.ok) return T('mem_tip_deep_fail');
+  const b = j.before || {}, a = j.after || {};
+  return T(deep ? 'mem_tip_deep' : 'mem_tip_free', {
+    gb: b.avail_gb || 0, gb2: a.avail_gb || 0, mb: j.released_mb || 0
+  });
+}
+function renderMemory(){
+  req('/api/memory/status', {headers: HDR}, 6000).then(r => r.json()).then(s => {
+    const c = s.config || {};
+    CFG.mem_auto = !!c.mem_auto;
+    CFG.mem_threshold = Number(c.mem_threshold) || 20;
+    CFG.mem_min_release_mb = Number(c.mem_min_release_mb) || 100;
+    CFG.mem_cpu_idle = c.mem_cpu_idle !== false;
+    CFG.mem_clear_clipboard = !!c.mem_clear_clipboard;
+    const st = $('memState');
+    if (st) st.textContent = memStatusLabel(s);
+    const th = $('memThresholdLabel');
+    if (th) th.textContent = T('mem_threshold', {pct: CFG.mem_threshold});
+    const mn = $('memMinLabel');
+    if (mn) mn.textContent = T('mem_min_release', {mb: CFG.mem_min_release_mb});
+    document.querySelectorAll('#memAutoGrid .lseg').forEach(el => {
+      el.classList.toggle('on', (el.dataset.memauto === '1') === CFG.mem_auto);
+    });
+    document.querySelectorAll('#memIdleGrid .lseg').forEach(el => {
+      el.classList.toggle('on', (el.dataset.memidle === '1') === CFG.mem_cpu_idle);
+    });
+    document.querySelectorAll('#memClipGrid .lseg').forEach(el => {
+      el.classList.toggle('on', (el.dataset.memclip === '1') === CFG.mem_clear_clipboard);
+    });
+  }).catch(() => {});
+  if (MEM_WIRED) return;
+  MEM_WIRED = true;
+  const postMem = (path, ms) => req(path, {method:'POST',
+    headers: Object.assign({}, HDR, {'Content-Type':'application/json'}),
+    body:'{}'}, ms).then(r => r.json()).catch(() => ({}));
+  const free = $('memFreeBtn');
+  if (free) free.addEventListener('click', async () => {
+    const j = await postMem('/api/memory/free', 15000);
+    alert(memResultTip(j, false));
+    renderMemory();
+  });
+  const deep = $('memDeepBtn');
+  if (deep) deep.addEventListener('click', async () => {
+    if (!confirm(T('mem_deep'))) return;
+    const j = await postMem('/api/memory/deep', 45000);
+    alert(memResultTip(j, true));
+    renderMemory();
+  });
+  document.querySelectorAll('#memAutoGrid .lseg').forEach(el => {
+    el.addEventListener('click', async () => {
+      CFG.mem_auto = el.dataset.memauto === '1';
+      await saveCfg({mem_auto: CFG.mem_auto});
+      renderMemory();
+    });
+  });
+  document.querySelectorAll('#memIdleGrid .lseg').forEach(el => {
+    el.addEventListener('click', async () => {
+      CFG.mem_cpu_idle = el.dataset.memidle === '1';
+      await saveCfg({mem_cpu_idle: CFG.mem_cpu_idle});
+      renderMemory();
+    });
+  });
+  document.querySelectorAll('#memClipGrid .lseg').forEach(el => {
+    el.addEventListener('click', async () => {
+      CFG.mem_clear_clipboard = el.dataset.memclip === '1';
+      await saveCfg({mem_clear_clipboard: CFG.mem_clear_clipboard});
+      renderMemory();
+    });
+  });
+  const bindStep = (id, key, delta, min, max) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('click', async () => {
+      CFG[key] = Math.max(min, Math.min(max, (Number(CFG[key]) || 0) + delta));
+      await saveCfg({[key]: CFG[key]});
+      renderMemory();
+    });
+  };
+  bindStep('memThresholdDown', 'mem_threshold', -5, 5, 80);
+  bindStep('memThresholdUp', 'mem_threshold', 5, 5, 80);
+  bindStep('memMinDown', 'mem_min_release_mb', -50, 0, 4096);
+  bindStep('memMinUp', 'mem_min_release_mb', 50, 0, 4096);
+}
+
 // ---- v1.08：匿名诊断（opt-in 默认关）+ 发送反馈 -----------------------------
 let DIAG_WIRED = false;
 function renderDiag(){
@@ -3227,6 +3359,7 @@ function renderWorkBuddyHook(){
 
 function renderSettings(){
   renderUpdate();
+  renderMemory();
   renderFont();
   renderHermesHook();
   renderWorkBuddyHook();

@@ -126,6 +126,15 @@ fn dispatch_post(req: &Request) -> Response {
     if p == "/api/pair/confirm" {
         return pair_confirm(req);
     }
+    // r0.43：内存释放接口。深度释放会临时提权，普通一键释放永远普通权限。
+    if p == "/api/memory/free" {
+        if !authed(req) { return forbidden(); }
+        return Response::json(200, &crate::memory::free_json());
+    }
+    if p == "/api/memory/deep" {
+        if !authed(req) { return forbidden(); }
+        return Response::json(200, &crate::memory::deep_free_json());
+    }
     if p == "/api/config" {
         if !authed(req) { return forbidden(); }
         return match crate::config_store::apply(&req.body) {
@@ -401,6 +410,7 @@ pub fn dispatch(req: &Request) -> Response {
         "/api/workbuddy/hook" => Response::json(200, &crate::workbuddy_hook::status_json()),
         "/api/hermes/hook" => Response::json(200, &crate::hermes_hook::status_json()),
         "/api/update/status" => Response::json(200, &crate::updater::state_json()),
+        "/api/memory/status" => Response::json(200, &crate::memory::status_json()),
         "/api/diag/preview" => Response::json(200, &crate::diagnostics::preview()),
         "/api/folder" => {
             let (code, body) = crate::launcher::folder_json(req.query_param("path"));

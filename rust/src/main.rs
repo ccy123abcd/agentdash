@@ -28,6 +28,7 @@ mod json;
 mod launcher;
 mod license;
 mod media;
+mod memory;
 mod metrics;
 mod mic_sample;
 mod netinfo;
@@ -66,6 +67,10 @@ fn main() {
         let force = args.iter().any(|a| a == "--force");
         let _ = tether::cli_once(force);
         std::process::exit(0);
+    }
+    // r0.43：深度内存释放的一次性提权子进程入口；不启动任何服务/线程，绝不常驻管理员。
+    if let Some(code) = memory::cli_deep_free(&args) {
+        std::process::exit(code);
     }
     if args.iter().any(|a| a == "--watchdog-loop") {
         watchdog::loop_forever();
@@ -133,6 +138,8 @@ fn main() {
         // r0.41：对齐 Python v1.04 自动更新循环（auto_update 开时每小时检查 + 有新版自动下载，
         // 安装仍需用户确认；默认关）。
         updater::start_auto_update();
+        // r0.43：内存自动清理（默认关；每 5 分钟检查，阈值/空闲条件由用户设置）。
+        memory::start();
     }
 
     // UDP 发现线程

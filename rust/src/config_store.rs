@@ -29,6 +29,19 @@ fn bool_field(body: &JVal, key: &str, cfg: &mut JVal) {
     }
 }
 
+/// r0.43：内存设置数值字段统一 clamp，避免托盘/设置页写出越界阈值。
+fn num_field(body: &JVal, key: &str, cfg: &mut JVal, min: u32, max: u32) {
+    if let Some(v) = body.get(key).and_then(|x| x.as_f64()) {
+        let n = (v.round() as u32).clamp(min, max);
+        cfg.set(key, JVal::Num(n as f64));
+    }
+}
+
+fn cfg_num(cfg: &JVal, key: &str, default: u32, min: u32, max: u32) -> JVal {
+    let n = cfg.get(key).and_then(|v| v.as_f64()).unwrap_or(default as f64);
+    JVal::Num((n.round() as u32).clamp(min, max) as f64)
+}
+
 /// 全新安装兜底文件夹：%USERPROFILE%\Desktop\杂\A（对齐 Python expanduser("~")/Desktop/杂/A）。
 pub fn default_folder() -> String {
     let home = std::env::var("USERPROFILE").unwrap_or_default();
@@ -300,9 +313,13 @@ pub fn patch(raw: &str, body_text: &str) -> Result<(String, String, bool), Strin
         let v = if matches!(v, 1500 | 3000 | 5000) { v } else { 3000 };
         cfg.set("refresh_ms", JVal::Num(v as f64));
     }
-    for key in ["haptic", "mic_auto", "keep_screen", "auto_update", "diag_enabled"] {
+    for key in ["haptic", "mic_auto", "keep_screen", "auto_update", "diag_enabled",
+        "mem_auto", "mem_cpu_idle", "mem_clear_clipboard"] {
         bool_field(&body, key, &mut cfg);
     }
+    // r0.43：内存自动清理阈值 / 最小释放量，默认 20% / 100MB，范围写死在后端。
+    num_field(&body, "mem_threshold", &mut cfg, 5, 80);
+    num_field(&body, "mem_min_release_mb", &mut cfg, 0, 4096);
 
     let text = cfg.to_compact();
     let summary = summary_of(&cfg);
@@ -358,6 +375,11 @@ pub fn summary_of(cfg: &JVal) -> String {
         ("mic_auto".to_string(), pick(cfg, "mic_auto", JVal::Bool(true))),
         ("keep_screen".to_string(), pick(cfg, "keep_screen", JVal::Bool(true))),
         ("auto_update".to_string(), pick(cfg, "auto_update", JVal::Bool(false))),
+        ("mem_auto".to_string(), pick(cfg, "mem_auto", JVal::Bool(false))),
+        ("mem_threshold".to_string(), cfg_num(cfg, "mem_threshold", 20, 5, 80)),
+        ("mem_min_release_mb".to_string(), cfg_num(cfg, "mem_min_release_mb", 100, 0, 4096)),
+        ("mem_cpu_idle".to_string(), pick(cfg, "mem_cpu_idle", JVal::Bool(true))),
+        ("mem_clear_clipboard".to_string(), pick(cfg, "mem_clear_clipboard", JVal::Bool(false))),
         ("diag_enabled".to_string(), pick(cfg, "diag_enabled", JVal::Bool(false))),
         ("usb_tether".to_string(), JVal::Str(usb_tether)),
         ("font_scale".to_string(), JVal::Str(font_scale)),

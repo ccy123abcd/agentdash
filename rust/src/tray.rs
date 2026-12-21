@@ -77,6 +77,16 @@ const ID_WK_QUIT: i32 = 43;
 // r0.37：三级菜单「当前记忆位置的软件」——列表项 ID 从 300 起，点击只弹提示不改配置。
 const ID_WK_LIST: i32 = 44;
 const ID_WK_LIST_ITEM_BASE: i32 = 300;
+// r0.43：内存清理工具（二级动作 60-68，三级设置项从这里展开）。
+const ID_MEM_FREE: i32 = 60;
+const ID_MEM_DEEP: i32 = 61;
+const ID_MEM_AUTO: i32 = 62;
+const ID_MEM_THRESHOLD_UP: i32 = 63;
+const ID_MEM_THRESHOLD_DOWN: i32 = 64;
+const ID_MEM_MIN_UP: i32 = 65;
+const ID_MEM_MIN_DOWN: i32 = 66;
+const ID_MEM_CPU_IDLE: i32 = 67;
+const ID_MEM_CLIPBOARD: i32 = 68;
 const IDYES: i32 = 6;
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -104,6 +114,9 @@ pub fn notify(text: &str) {
         let _ = tx.send(TrayCmd::Notify { text: text.to_string() });
     }
 }
+
+/// r0.43：内存数值在托盘菜单打开时实时读取（见 `show_menu`），这里不缓存、不弹窗打扰。
+pub fn refresh_memory_tip() {}
 
 /// 菜单文案走随包 ui_zh/ui_en.json（与前端同一份 key）。
 fn t(key: &str) -> String {
@@ -476,6 +489,58 @@ fn toggle_language() {
     notify(if next == "en" { "Language: English" } else { "语言：中文" });
 }
 
+// ---- r0.43：内存清理工具动作（配置只走 config_store 白名单校验）----
+fn set_mem_bool(key: &str, val: bool) {
+    let path = config::apps_path();
+    let raw = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
+    let body = format!("{{\"{}\":{}}}", key, val);
+    if let Ok((text, _, _)) = crate::config_store::patch(&raw, &body) {
+        let _ = fs::write(&path, text);
+    }
+}
+
+fn set_mem_num(key: &str, val: u32) {
+    let path = config::apps_path();
+    let raw = fs::read_to_string(&path).unwrap_or_else(|_| "{}".into());
+    let body = format!("{{\"{}\":{}}}", key, val);
+    if let Ok((text, _, _)) = crate::config_store::patch(&raw, &body) {
+        let _ = fs::write(&path, text);
+    }
+}
+
+fn mem_json_num(j: &crate::json::JVal, key: &str) -> f64 {
+    j.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0)
+}
+
+fn mem_free_click() {
+    let body = crate::memory::free_json();
+    if let Some(j) = crate::json::parse(&body) {
+        let before = j.get("before").and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let after = j.get("after").and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let mb = mem_json_num(&j, "released_mb");
+        notify(&t("mem_tip_free").replace("{gb}", &before.to_string())
+            .replace("{gb2}", &after.to_string()).replace("{mb}", &mb.to_string()));
+    }
+}
+
+fn mem_deep_click() {
+    // UAC 弹窗 + 最长 30 秒等待结果文件，不能卡住托盘消息线程。
+    thread::spawn(|| {
+        let body = crate::memory::deep_free_json();
+        let parsed = crate::json::parse(&body);
+        let ok = parsed.as_ref().and_then(|v| v.get("ok").and_then(|x| x.as_bool())).unwrap_or(false);
+        if ok {
+            let before = parsed.as_ref().and_then(|v| v.get("before")).and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let after = parsed.as_ref().and_then(|v| v.get("after")).and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let mb = parsed.as_ref().map(|v| mem_json_num(v, "released_mb")).unwrap_or(0.0);
+            notify(&t("mem_tip_deep").replace("{gb}", &before.to_string())
+                .replace("{gb2}", &after.to_string()).replace("{mb}", &mb.to_string()));
+        } else {
+            notify(&t("mem_tip_deep_fail"));
+        }
+    });
+}
+
 fn update_line() -> String {
     let cur = config::version();
     let st = crate::updater::state_json();
@@ -652,7 +717,40 @@ unsafe fn show_menu(hwnd: HWND) {
         AppendMenuW(menu, MF_POPUP, wk as usize, winutil::wide(&t("tray_wk")).as_ptr());
     }
 
-    // 二级②：连接与修复——原 13 项里没进一级的全部收进来，逐项可达不丢。
+    // 二级②：内存清理工具——状态实时读取；自动清理设置放三级，默认关。
+    let mem = CreatePopupMenu();
+    if mem != 0 {
+        let s = crate::memory::snapshot();
+        let status = t("mem_status").replace("{pct}", &s.avail_pct.to_string())
+            .replace("{gb}", &s.avail_gb.to_string()).replace("{total}", &s.total_gb.to_string());
+        add_item(mem, 0, &status, MF_STRING | MF_GRAYED);
+        add_item(mem, ID_MEM_FREE, &t("mem_free"), MF_STRING);
+        add_item(mem, ID_MEM_DEEP, &t("mem_deep"), MF_STRING);
+        let auto_label = if crate::memory::auto_enabled() { t("mem_auto_on") } else { t("mem_auto_off") };
+        add_item(mem, ID_MEM_AUTO, &auto_label, MF_STRING);
+
+        let cfg = CreatePopupMenu();
+        if cfg != 0 {
+            add_item(cfg, ID_MEM_THRESHOLD_UP, &t("mem_threshold_up"), MF_STRING);
+            add_item(cfg, ID_MEM_THRESHOLD_DOWN, &t("mem_threshold_down"), MF_STRING);
+            add_item(cfg, 0, &t("mem_threshold").replace("{pct}", &crate::memory::threshold_pct().to_string()),
+                MF_STRING | MF_GRAYED);
+            add_sep(cfg);
+            add_item(cfg, ID_MEM_MIN_UP, &t("mem_min_up"), MF_STRING);
+            add_item(cfg, ID_MEM_MIN_DOWN, &t("mem_min_down"), MF_STRING);
+            add_item(cfg, 0, &t("mem_min_release").replace("{mb}", &crate::memory::min_release_mb().to_string()),
+                MF_STRING | MF_GRAYED);
+            add_sep(cfg);
+            let idle_flags = if crate::memory::cpu_idle_enabled() { MF_STRING | MF_CHECKED } else { MF_STRING };
+            add_item(cfg, ID_MEM_CPU_IDLE, &t("mem_cpu_idle"), idle_flags);
+            let clip_flags = if crate::memory::clipboard_enabled() { MF_STRING | MF_CHECKED } else { MF_STRING };
+            add_item(cfg, ID_MEM_CLIPBOARD, &t("mem_clipboard"), clip_flags);
+            AppendMenuW(mem, MF_POPUP, cfg as usize, winutil::wide(&t("mem_settings")).as_ptr());
+        }
+        AppendMenuW(menu, MF_POPUP, mem as usize, winutil::wide(&t("tray_memory")).as_ptr());
+    }
+
+    // 二级③：连接与修复——原 13 项里没进一级的全部收进来，逐项可达不丢。
     let conn = CreatePopupMenu();
     if conn != 0 {
         add_item(conn, ID_OPEN_DESKTOP, &t("tray_home"), MF_STRING);
@@ -717,6 +815,39 @@ unsafe fn show_menu(hwnd: HWND) {
         x if x == ID_WK_REMEMBER as i32 => wk_remember(),
         x if x == ID_WK_FORGET as i32 => wk_forget(),
         x if x == ID_WK_QUIT as i32 => wk_quit(),
+        // r0.43：内存清理工具。
+        x if x == ID_MEM_FREE as i32 => mem_free_click(),
+        x if x == ID_MEM_DEEP as i32 => mem_deep_click(),
+        x if x == ID_MEM_AUTO as i32 => {
+            let next = !crate::memory::auto_enabled();
+            set_mem_bool("mem_auto", next);
+            let label = if next { t("mem_auto_on") } else { t("mem_auto_off") };
+            notify(&label);
+        }
+        x if x == ID_MEM_THRESHOLD_UP as i32 => {
+            set_mem_num("mem_threshold", crate::memory::threshold_pct().saturating_add(5).min(80));
+            notify(&t("mem_tip_saved"));
+        }
+        x if x == ID_MEM_THRESHOLD_DOWN as i32 => {
+            set_mem_num("mem_threshold", crate::memory::threshold_pct().saturating_sub(5).max(5));
+            notify(&t("mem_tip_saved"));
+        }
+        x if x == ID_MEM_MIN_UP as i32 => {
+            set_mem_num("mem_min_release_mb", crate::memory::min_release_mb().saturating_add(50).min(4096));
+            notify(&t("mem_tip_saved"));
+        }
+        x if x == ID_MEM_MIN_DOWN as i32 => {
+            set_mem_num("mem_min_release_mb", crate::memory::min_release_mb().saturating_sub(50));
+            notify(&t("mem_tip_saved"));
+        }
+        x if x == ID_MEM_CPU_IDLE as i32 => {
+            set_mem_bool("mem_cpu_idle", !crate::memory::cpu_idle_enabled());
+            notify(&t("mem_tip_saved"));
+        }
+        x if x == ID_MEM_CLIPBOARD as i32 => {
+            set_mem_bool("mem_clear_clipboard", !crate::memory::clipboard_enabled());
+            notify(&t("mem_tip_saved"));
+        }
         // r0.37：三级菜单的软件名项（300+索引），点名只弹提示。
         x if x >= ID_WK_LIST_ITEM_BASE && x < ID_WK_LIST_ITEM_BASE + 100 => {
             wk_list_item((x - ID_WK_LIST_ITEM_BASE) as usize);

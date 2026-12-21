@@ -369,6 +369,14 @@
 - 新增 `tools/ensure_firewall.ps1`（随包）：检查 `AGENT-DASH-RUST-TCP`（18865,8868,8869）/ `AGENT-DASH-RUST-UDP`（8866）端口规则，缺失才 UAC 提权 `netsh` 删除重建；`package_rust.py` 打包该文件；`build_setup.py` `[Run]` 启动前调用。
 - 闸门 `tools/test_rust_v042.py`（e2e 就地更新 + 三份运行态哈希不变 + 无新目录 + stage 清理）；`test_rust_v028.py` 改为就地语义；`cargo test` 137 项。
 
+### r0.43（2026-12-21）：内存清理工具（替代 Wise Memory Cleaner 的安全子集）
+- LABOR `t_3693fef98ee4f352`：要求做 Wise 风格内存工具，但只做最安全的操作；默认关自动、深度清理才临时提权、跳过前台/系统进程、不写「加速/碎片整理」玄学文案，展示真实前后数值。
+- `rust/src/memory.rs`：`GlobalMemoryStatusEx` + `GetPerformanceInfo` 出真实快照；`EmptyWorkingSet` 只修剪后台进程工作集（<8MB、前台、自身、PID 0/4、系统/安全/Defender 白名单跳过）；`GetProcessMemoryInfo` 记录实际修剪量；可选清剪贴板；自动清理每 5 分钟检查，可用低于阈值且（可选）CPU <5% 才动作，释放不足 `mem_min_release_mb` 不通知。
+- 深度释放：`--memory-deep-free` 一次性子进程入口，`ShellExecuteW(...,"runas",...)` 临时提权，`NtSetSystemInformation(SystemMemoryListInformation/MemoryPurgeStandbyList)` 清 Standby 后再修剪后台工作集，写结果 JSON 后退出；主程序永不常驻管理员，用户取消 UAC 不阻塞。
+- 接入：`main.rs` 早处理 CLI + 后台线程；`api.rs` GET `/api/memory/status`、POST `/api/memory/free`、POST `/api/memory/deep`；`config_store.rs` 五个配置键 `mem_auto` / `mem_threshold` / `mem_min_release_mb` / `mem_cpu_idle` / `mem_clear_clipboard`（默认 false/20/100/true/false，后端 clamp）；`tray.rs` 新增「内存清理工具」二级 + 自动清理设置三级；`dashboard/index.html` 设置页同组控件；`i18n.py` 与 `rust/assets/ui_*.json` 同步中英 21 个 key。
+- 边界：不杀进程、不动压缩内存、不写注册表优化、不碰 APK/Python 线/更新通道；数值只报系统可用内存差值与实际修剪工作集之和。
+- 老坑：`EmptyWorkingSet` 句柄必须同时有 `PROCESS_QUERY_LIMITED_INFORMATION`（0x1000）与 `PROCESS_SET_QUOTA`（0x0100）；误用 `PROCESS_VM_OPERATION`（0x0008）会静默跳过所有进程。闸门 v043 已锁死该权限组合。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，
