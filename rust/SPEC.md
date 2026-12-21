@@ -358,6 +358,11 @@
   页面/托盘/配置回包三处一致。`Cargo.toml` 加 `Win32_Globalization` feature。
   闸门 `tools/test_rust_v040.py`；`cargo test` 134 项。
 
+### r0.41（2026-12-20）：自动更新循环对齐 Python v1.04
+- `dashboard/server.py` `_auto_update_loop()`：`auto_update` 开关打开时每小时检查一次，有新版且不忙就后台自动下载，安装仍需用户确认，默认关。
+- Rust `updater.rs` 新增 `auto_update_enabled()`（读 apps.json，默认 false）、`should_auto_download()` 纯函数、`start_auto_update()`（线程 `auto-update`，`auto_update_tick()` + 3600s 循环）；`auto_update_tick()` 在 `available` 且不忙时调 `start_download()`，**绝不调 `install_json()`**。`main.rs` 在后台线程启动区调用（`AGENTDASH_RUST_NO_WATCHDOG=1` 不启动）。
+- 闸门 `tools/test_rust_v041.py`；`cargo test` 136 项。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

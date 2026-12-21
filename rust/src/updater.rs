@@ -300,6 +300,44 @@ fn download_worker(m: JVal) {
     *busy().lock().unwrap() = false;
 }
 
+/// r0.41：读 apps.json 的 auto_update 开关（默认关，与 Python v1.04 一致）。
+pub fn auto_update_enabled() -> bool {
+    fs::read_to_string(config::apps_path()).ok()
+        .and_then(|s| json::parse(&s))
+        .and_then(|v| v.get("auto_update").and_then(|x| x.as_bool()))
+        .unwrap_or(false)
+}
+
+/// r0.41：自动下载判定（纯函数，单测用）：开关开 + 状态 available + 当前不忙。
+pub fn should_auto_download(auto_on: bool, available: bool, busy_now: bool) -> bool {
+    auto_on && available && !busy_now
+}
+
+/// r0.41：对齐 Python v1.04 `_auto_update_loop`——开关打开时每小时检查一次，
+/// 有新版就后台自动下载（校验后停在 downloaded），真正切换仍由用户在设置页确认。
+/// 开关默认关；每轮现读 apps.json，设置页改了开关下一轮生效。绝不自动 install。
+pub fn start_auto_update() {
+    let _ = std::thread::Builder::new().name("auto-update".into()).spawn(|| {
+        loop {
+            auto_update_tick();
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    });
+}
+
+/// 单次自动更新检查（线程与单测复用）：开关关 → 什么都不做；开 → check_json()，
+/// 状态为 available 且不忙 → start_download()。不调用 install_json()。
+fn auto_update_tick() {
+    if !auto_update_enabled() { return; }
+    let _ = check_json();
+    let st = load_state();
+    let status = st.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    let busy_now = busy().lock().map(|g| *g).unwrap_or(false);
+    if should_auto_download(true, status == "available", busy_now) {
+        let _ = start_download();
+    }
+}
+
 /// POST /api/update/download：用户确认后才启动；返回是否真的开始了。
 pub fn start_download() -> (bool, String) {
     let s = load_state();
@@ -476,5 +514,27 @@ mod tests {
         assert!(manifest_valid(&m));
         let bad = json::parse(r#"{"download_url":"https://evil.example/x.zip","sha256":"x","size":0,"filename":"../x.zip"}"#).unwrap();
         assert!(!manifest_valid(&bad));
+    }
+
+    #[test]
+    fn auto_update_enabled_reads_switch() {
+        let tmp = std::env::temp_dir().join("agentdash-auto-update-test.json");
+        std::env::set_var("AGENTDASH_RUST_CONFIG_PATH", &tmp);
+        std::fs::write(&tmp, r#"{"auto_update":true}"#).unwrap();
+        assert!(auto_update_enabled());
+        std::fs::write(&tmp, r#"{"auto_update":false}"#).unwrap();
+        assert!(!auto_update_enabled());
+        std::fs::write(&tmp, r#"{"token":"x"}"#).unwrap();
+        assert!(!auto_update_enabled());
+        std::env::remove_var("AGENTDASH_RUST_CONFIG_PATH");
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn auto_download_truth_table() {
+        assert!(should_auto_download(true, true, false));
+        assert!(!should_auto_download(false, true, false));
+        assert!(!should_auto_download(true, false, false));
+        assert!(!should_auto_download(true, true, true));
     }
 }

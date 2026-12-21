@@ -130,6 +130,9 @@ fn main() {
         audio_guard::start();
         // r0.35：记忆窗口位置小工具（并入独立版，单实例不双跑；AGENTDASH_RUST_WK=off 可关）。
         window_keeper::start();
+        // r0.41：对齐 Python v1.04 自动更新循环（auto_update 开时每小时检查 + 有新版自动下载，
+        // 安装仍需用户确认；默认关）。
+        updater::start_auto_update();
     }
 
     // UDP 发现线程

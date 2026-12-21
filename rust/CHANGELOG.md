@@ -1,5 +1,17 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.41 · 2026-12-20 · 自动更新循环对齐 Python v1.04（开关开时每小时检查 + 有新版自动下载）
+- **用户需求（2026-12-20）**：「按照以前 Python 的这种逻辑去做这个 Rust 版本」——Rust 的 `auto_update` 开关此前只存配置，没有后台定时检查/自动下载。
+- **对齐 Python**：`dashboard/server.py` 的 `_auto_update_loop()` 逻辑是「开关打开时每小时检查一次；有新版（available）且不忙就后台自动下载；真正切换/安装仍要用户确认；开关默认关」。Rust 按同样口径实现。
+- **改动**（`rust/src/updater.rs` + `rust/src/main.rs`）：
+  - `auto_update_enabled()`：读 `apps.json` 的 `auto_update`（默认 false，与 `config_store` 默认一致）。
+  - `should_auto_download(auto_on, available, busy_now)`：纯判定函数（单测用）。
+  - `start_auto_update()`：线程名 `auto-update`，循环 `auto_update_tick()` 后睡 3600 秒；在 `main.rs` 后台线程启动区调用（`AGENTDASH_RUST_NO_WATCHDOG=1` 隔离时不启动）。
+  - `auto_update_tick()`：开关关直接返回；开 → `check_json()` → 状态 `available` 且不忙 → `start_download()`；**不调用 `install_json()`**（安装仍由用户在设置页确认）。
+- **验证**：新增单测 2 项（`auto_update_enabled_reads_switch`、`auto_download_truth_table`），`cargo test` 136 项全过；闸门 `tools/test_rust_v041.py`（含「绝不自动 install」断言）。
+- **边界**：只补后台自动检查+自动下载；未改下载校验/安装脚本/清单格式，未发布 `latest-rust.json`。
+- **回滚**：`git reset --hard rv0.40`。
+
 ## r0.40 · 2026-12-20 · 托盘语言切换提到一级菜单 + 未设置时自动跟随系统语言
 - **用户需求（2026-12-20）**：托盘右键菜单「切换语言」放到一级菜单；并自动检测系统语言——系统英文默认英文、系统中文默认中文。
 - **托盘菜单**（`rust/src/tray.rs`）：`ID_LANG` 从二级「连接与修复」移到一级主菜单，排在「连接与修复▸」之后、「退出」之前（一级由 5 项变 6 项）；文案复用已有 `tray_lang_zh` / `tray_lang_en`，点击 `toggle_language()` 写 `apps.json.lang` 不变。
