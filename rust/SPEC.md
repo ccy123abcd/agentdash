@@ -394,6 +394,11 @@
 - `index.html` 的 `memResultTip()` 用 `delta_mb` 并补 `{used}` / `{used2}`，点击释放后立即 `tick()` 刷新顶部卡片；`memStatusLabel()` 补已用。`i18n.py` 与 `rust/assets/ui_*.json` 同步中英四键；`tray.rs` 托盘状态与通知同步补已用/带符号差值。
 - 边界：不改 `EmptyWorkingSet` 权限、白名单、阈值、提权链、更新链；安全修剪后内存回升属正常，文案如实标注，不承诺永久降低。闸门 `tools/test_rust_v046.py`。
 
+### r0.47（2026-12-21）：更新入口 403/失败明确提示 + 说明页 ips 契约修复
+- 更新前端：`postUpdate`/`getUpdateStatus` 返回 `http` 状态码；403（旧 token/过期）显示 `upd_err_auth` 刷新重试提示，不再被 `.catch(() => ({}))` 吞掉；下载/安装/网络/超时失败均有 `upd_err_*` 文案；更新按钮按 `available/downloaded/error` 换文案并脉冲高亮；仍两次 confirm、不自动安装。
+- 说明页：`pages.rs` 的 `ips` 改为纯 IP 字符串数组，对齐 `package_rust.py` 内嵌 `render_page.py`（下标 0=USB、其余 WiFi，由 Python 包装成 `[名称, IP]`）。修 `/setup` 带 token 抛 `AttributeError` 落兜底页、`/desktop` 出现 `http://['USB', '...']` 坏地址。
+- 运维：生产进程必须在沙箱外入口启动（任务计划/用户快捷方式）；工具命令里起的进程即使 breakaway，工具调用结束后子进程创建会被沙箱拒绝（exit 5），页面渲染全落兜底。闸门 `tools/test_rust_v047.py`。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

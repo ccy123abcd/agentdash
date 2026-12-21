@@ -1,5 +1,19 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.47 · 2026-12-21 · 更新入口 403/失败明确提示 + 按钮更醒目；修说明页 ips 契约
+- **用户真机反馈（2026-12-21）**：①看板点「检查更新」能看到有新版，点更新却没反应、不下载；②托盘「打开看板」打开的是只有 `AgentDash Rust · "desktop"` 和两行链接的裸兜底页。
+- **根因（两条独立证据）**：
+  - 更新：`/api/update/check` 免 token，所以能看到「有更新」；但 `/api/update/status` 与 `/api/update/download` 要 `X-Token`。旧浏览器标签 localStorage 里是过期 token 时，前端 `beginUpdateFlow()` 把 status 的 403 用 `.catch(() => ({}))` 吞成空对象直接静默 return，`postUpdate()` 也不看响应体，用户点完没有任何提示。另外更新按钮与「检查更新」同样式、体积小，普通用户容易只点检查没点下载。
+  - 兜底页：`pages.rs` 给 `render_page.py` 的 `ips` 传的是 `[名称, IP]` 二元组，而打包内嵌的 `render_page.py` 契约是纯 IP 字符串数组（自己按下标 0=USB、其余=WiFi 包装）。结果 `/setup` 带 token 时在 `setup_page._pair_body()` 里对 list 调 `startswith` 抛 `AttributeError` → 渲染失败落兜底；`/desktop` 的“手机打开地址”被格式化成 `http://['USB', '...']:端口/`。旧闸门 v033 只查 `/setup` 含「打开看板」，兜底页恰好也有这句，漏检。
+- **改动**：
+  - `dashboard/index.html`：`postUpdate`/`getUpdateStatus` 改为把 HTTP 状态码一起带回来；新增 `updParse`/`updIsAuthErr`/`updErr`/`updAuthErr`；403 在更新区显示 `upd_err_auth`（提示刷新本页 F5 或从托盘重开看板），下载/安装/网络/超时失败也各有明确文案，不再静默；更新按钮按状态换文案（下载并安装 / 立即安装更新 / 重试更新）并加脉冲高亮；仍保留两次 `confirm`、绝不自动安装。
+  - `rust/src/pages.rs`：`ips` 改为纯 IP 字符串数组（下标 0=USB 由 `render_page.py` 自己命名），修复 `/setup` 崩溃与 `/desktop` 坏地址。
+  - `dashboard/i18n.py` 与 `rust/assets/ui_zh.json` / `ui_en.json`：新增 8 个中英 key（`set_install_update_ready`、`set_install_update_retry`、`upd_err_auth`、`upd_err_net`、`upd_err_fail`、`upd_err_download`、`upd_err_install`、`upd_err_timeout`），`check_parity()` 四项全空。
+- **运维坑（重要）**：从 WorkBuddy 工具命令里起的 AgentDash 进程即使带 `CREATE_BREAKAWAY_FROM_JOB` 活下来，工具调用结束后其子进程创建仍被沙箱拒绝（任意子进程探测都返回 exit 5），导致 `render_page.py` 渲染失败全落兜底页。恢复生产必须通过任务计划/用户快捷方式等**沙箱外**入口启动，不能直接从工具命令起。
+- **边界**：未改清单 `latest-rust.json`、下载/校验/就地安装逻辑、内存模块、APK/Python 线；`/api/update/check` 仍免 token。
+- **验证**：`cargo test` 串行；闸门 `tools/test_rust_v047.py`（静态契约 + 隔离实例 /setup /desktop /homescreen 完整页 + 更新接口 403/200 + 包内复核）。
+- **回滚**：`git reset --hard rv0.46`。
+
 ## r0.46 · 2026-12-21 · 修内存释放提示「越释放越多」（显示口径 + 立即刷新）
 - **用户真机反馈**：一键释放内存后，提示里的数字看起来变大，以为越释放越多。
 - **根因（两条独立证据）**：生产 `/api/memory/free` 三轮实测 `avail 8.8→10.4 GB`、`已用 7.2→5.5 GB`，与 CIM/PDH 口径一致，说明**内存确实释放了**；但提示文案 `mem_tip_free` 写的是「内存已释放：{gb} → {gb2} GB」，没标「可用」，用户会当成已用内存上升。同时前端点击后只调 `renderMemory()` 刷新设置页文字，顶部内存卡片要等下一次 3 秒轮询才刷新。`released_mb` 还被 `saturating_sub` 把负值截断成 0，程序重新取回内存时会出现「+0 MB」但可用下降的假象。

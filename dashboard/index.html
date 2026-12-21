@@ -490,6 +490,9 @@ html[data-theme="light"] .qval{color:#111}
   font-size:11px;color:var(--tx);cursor:pointer;flex:0 0 auto;white-space:nowrap}
 .sbtn:active{background:#12161b}
 .sbtn.grn{background:#0e1c12;border-color:#1f6f3f;color:var(--grn)}
+/* r0.47：更新入口更醒目（有新版/已下载/失败重试时脉冲高亮），普通用户一眼能看到下一步点哪里 */
+#updInstall{font-weight:700;box-shadow:0 0 0 2px rgba(46,160,67,.35),0 0 10px rgba(46,160,67,.45);animation:updPulse 1.6s ease-in-out infinite}
+@keyframes updPulse{0%,100%{box-shadow:0 0 0 2px rgba(46,160,67,.25),0 0 6px rgba(46,160,67,.35)}50%{box-shadow:0 0 0 3px rgba(46,160,67,.55),0 0 14px rgba(46,160,67,.65)}}
 /* v1.16：窄屏（手机 WebView ≈ 412px）两列会把控件压到点不中，改成单列纵向滚动，
    可点区域再放大一档。电脑窗口宽 >720px 不受影响。 */
 @media (max-width: 720px){
@@ -1067,6 +1070,10 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
             <!-- v1.61：检查更新后显示本次更新说明（安全修复提示），由用户自己决定装不装 -->
             <div class="langRow" id="updNoteRow" style="display:none">
               <span class="lbl" id="updNote" style="margin:0;flex:1;color:var(--dim);font-size:10px;white-space:normal;line-height:1.5"></span>
+            </div>
+            <!-- r0.47：更新失败/授权失效时明确提示，不再静默吞掉 403 -->
+            <div class="langRow" id="updErrRow" style="display:none">
+              <span class="lbl" id="updErr" style="margin:0;flex:1;color:var(--red);font-size:10px;white-space:normal;line-height:1.5"></span>
             </div>
             <div class="langRow" data-i18n-title="set_auto_update_hint">
               <span class="lbl" style="margin:0;flex:1" data-i18n="set_auto_update">自动更新</span>
@@ -3009,52 +3016,91 @@ function updLabel(s){
   if (st === 'latest')      return cur + ' · ' + T('upd_msg_latest');
   return cur + ' · ' + T('upd_msg_unavailable');
 }
+// r0.47：把 HTTP 状态码一起带回来，403/网络错误不再被 catch 吞成空对象。
+function updParse(r){
+  return r.json().catch(() => ({})).then(j => Object.assign({http: r.status}, j || {}));
+}
+function updIsAuthErr(j){ return !!j && (j.http === 403 || j.error === 'forbidden'); }
+function updErr(msg){
+  const row = $('updErrRow'), el = $('updErr');
+  if (!row || !el) return;
+  el.textContent = msg || '';
+  row.style.display = msg ? '' : 'none';
+}
+function updAuthErr(){ updErr(T('upd_err_auth')); }
+function getUpdateStatus(){
+  return req('/api/update/status', {headers: HDR}, 6000)
+    .then(updParse)
+    .catch(() => ({http: 0, error: 'network'}));
+}
 function postUpdate(path){
   return req(path, {method:'POST',
     headers: Object.assign({}, HDR, {'Content-Type':'application/json'}),
-    body:'{}'}, 15000).then(r => r.json()).catch(() => ({}));
+    body:'{}'}, 15000)
+    .then(updParse)
+    .catch(() => ({http: 0, error: 'network'}));
 }
 // r0.44：发现更新后立刻给「是 / 否」确认；确认才下载，下载完再确认才安装。
 // 绝不静默安装；轮询下载状态，不让用户自己再点第二次按钮。
+// r0.47：status/download/install 的 403 明确报错并提示刷新重试；网络/服务异常同样有提示，不再点了没反应。
 async function beginUpdateFlow(){
-  let s = await req('/api/update/status', {headers: HDR}, 6000)
-    .then(r => r.json()).catch(() => ({}));
+  updErr('');
+  let s = await getUpdateStatus();
+  if (updIsAuthErr(s)) { updAuthErr(); return; }
+  if (s.http === 0) { updErr(T('upd_err_net')); return; }
+  if (s.http && s.http !== 200) { updErr(T('upd_err_fail')); return; }
   UPD_STATE = s;
   if (s.status === 'downloaded') {
     if (!confirm(T('upd_confirm_install', {v: s.latest || ''}))) return;
-    await postUpdate('/api/update/install');
+    const r = await postUpdate('/api/update/install');
+    if (updIsAuthErr(r)) { updAuthErr(); return; }
+    if (r.http !== 200 || r.ok === false) { updErr(T('upd_err_install')); renderUpdate(); return; }
     renderUpdate(); return;
   }
   if (s.status === 'available' || s.status === 'error') {
     const mb = ((s.manifest || {}).size || 0) / 1048576.0;
     if (!confirm(T('upd_confirm_download', {v: s.latest || '', mb: mb.toFixed(1)}))) return;
-    await postUpdate('/api/update/download');
+    const r = await postUpdate('/api/update/download');
+    if (updIsAuthErr(r)) { updAuthErr(); return; }
+    if (r.http !== 200 || r.ok === false) { updErr(T('upd_err_download')); renderUpdate(); return; }
     renderUpdate();
     for (let i = 0; i < 600; i++) {
-      await new Promise(r => setTimeout(r, 1000));
-      const st = await req('/api/update/status', {headers: HDR}, 6000)
-        .then(r => r.json()).catch(() => ({}));
+      await new Promise(res => setTimeout(res, 1000));
+      const st = await getUpdateStatus();
+      if (updIsAuthErr(st)) { updAuthErr(); return; }
+      if (st.http !== 200) continue;
       if (st.status === 'downloaded') {
         UPD_STATE = st; renderUpdate();
         if (confirm(T('upd_confirm_install', {v: st.latest || ''}))) {
-          await postUpdate('/api/update/install'); renderUpdate();
+          const ri = await postUpdate('/api/update/install');
+          if (updIsAuthErr(ri)) { updAuthErr(); return; }
+          if (ri.http !== 200 || ri.ok === false) { updErr(T('upd_err_install')); renderUpdate(); return; }
+          renderUpdate();
         }
         return;
       }
-      if (st.status === 'error') { UPD_STATE = st; renderUpdate(); return; }
+      if (st.status === 'error') { UPD_STATE = st; renderUpdate(); updErr(T('upd_err_download')); return; }
     }
+    updErr(T('upd_err_timeout'));
   }
 }
 function renderUpdate(){
-  req('/api/update/status', {headers: HDR}, 6000).then(r => r.json()).then(s => {
+  getUpdateStatus().then(s => {
+    if (updIsAuthErr(s)) { updAuthErr(); return; }
+    if (s.http && s.http !== 200) return;
     UPD_STATE = s;
     const vEl = $('appVersion'), sEl = $('updState'), bEl = $('updInstall');
     if (vEl) vEl.textContent = s.current || '--';
     if (sEl) sEl.textContent = updLabel(s);
     // r0.44：available / downloaded / error 都要给更新入口。
     // 旧逻辑只在 downloaded 显示，check 后有新版却点不到（旧包 100% 污染状态）。
-    if (bEl) bEl.style.display =
-      (s.status === 'available' || s.status === 'downloaded' || s.status === 'error') ? '' : 'none';
+    // r0.47：按钮按状态换文案并高亮，明确告诉用户下一步点哪里。
+    if (bEl) {
+      const show = (s.status === 'available' || s.status === 'downloaded' || s.status === 'error');
+      bEl.style.display = show ? '' : 'none';
+      if (show) bEl.textContent = T(s.status === 'downloaded' ? 'set_install_update_ready'
+        : s.status === 'error' ? 'set_install_update_retry' : 'set_install_update');
+    }
     document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
       el.classList.toggle('on', (el.dataset.auto === '1') === !!CFG.auto_update);
     });

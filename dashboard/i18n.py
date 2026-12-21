@@ -547,6 +547,15 @@ UI_ZH = {
     "usb_tether_hint_never":  "不自动开启；已连上的不会断开，麦克风不受影响。",
     "set_check_update":    "检查更新",
     "set_install_update":  "下载并安装",
+    # r0.47：更新入口按状态换文案 + 403/失败明确提示
+    "set_install_update_ready": "立即安装更新",
+    "set_install_update_retry": "重试更新",
+    "upd_err_auth":        "授权已失效，无法下载/安装更新：请刷新本页（F5）或从电脑托盘重新打开看板后再试。",
+    "upd_err_net":         "无法连接本机 AgentDash 服务，请确认服务在运行后重试。",
+    "upd_err_fail":        "更新服务返回异常，请稍后重试。",
+    "upd_err_download":    "下载未能启动，请稍后重试；若反复失败，请从托盘菜单查看日志或手动下载安装包。",
+    "upd_err_install":     "安装未能启动，请稍后重试；若反复失败，请手动下载安装包覆盖安装。",
+    "upd_err_timeout":     "等待下载超时，请稍后重新点击更新查看进度。",
     # v1.36：HERMES 通知接入（设置页卡片；没装 HERMES 时整张卡隐藏）
     "set_sec_hermes":      "HERMES 通知",
     "hermes_hook":         "审批 / 完成通知",
@@ -1090,6 +1099,15 @@ UI_EN = {
     "usb_tether_hint_never":  "Never turns it on automatically; existing connections stay up and the mic is unaffected.",
     "set_check_update":    "Check for updates",
     "set_install_update":  "Download & install",
+    # r0.47: state-specific update button labels + explicit 403/failure messages
+    "set_install_update_ready": "Install update now",
+    "set_install_update_retry": "Retry update",
+    "upd_err_auth":        "Authorization expired - cannot download/install the update. Please refresh this page (F5) or reopen the dashboard from the PC tray and try again.",
+    "upd_err_net":         "Cannot reach the local AgentDash service. Make sure it is running and try again.",
+    "upd_err_fail":        "The update service returned an error. Please try again later.",
+    "upd_err_download":    "Download could not start. Try again later; if it keeps failing, check the logs from the tray menu or download the installer manually.",
+    "upd_err_install":     "Install could not start. Try again later; if it keeps failing, download and install the package manually.",
+    "upd_err_timeout":     "Timed out waiting for the download. Click update again later to check progress.",
     # v1.36: HERMES notification hook (settings card; hidden when HERMES is absent)
     "set_sec_hermes":      "HERMES notifications",
     "hermes_hook":         "Approvals & completions",

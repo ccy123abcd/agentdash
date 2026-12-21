@@ -28,10 +28,12 @@ fn render_html(page: &str, lang: &str, token: &str, host: &str) -> Option<String
     if !script.is_file() { return None; }
 
     let info = crate::netinfo::info();
-    let ips: Vec<String> = info.order.iter().enumerate().map(|(i, ip)| {
-        let name = if i == 0 { "USB" } else { "WiFi" };
-        format!("[{},{}]", crate::json::escape(name), crate::json::escape(ip))
-    }).collect();
+    // render_page.py 的 ips 契约是纯 IP 字符串数组（下标 0 = USB，其余 = WiFi），
+    // 由它自己包装成 [名称, IP] 对；这里若传 [名称, IP] 二元组，/setup 会崩、
+    // /desktop 的手机关联地址会变成 "http://['USB', '...']:端口/"。
+    let ips: Vec<String> = info.order.iter()
+        .map(|ip| crate::json::escape(ip))
+        .collect();
     let req = format!(
         "{{\"page\":{},\"lang\":{},\"token\":{},\"port\":{},\"host\":{},\"ips\":[{}]}}",
         crate::json::escape(page),
