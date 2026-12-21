@@ -46,7 +46,11 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
+; r0.45：每次安装都显示「选择安装位置」页，让用户自己选盘符/目录，不再默认塞 C 盘。
+; DisableDirPage=no 强制出页；保留 UsePreviousAppDir 默认值，升级时预填上次目录但仍可读改。
+; 就地更新走 {app} 变量，会跟随用户选的目录；防火墙规则按端口不按路径，不受影响。
 DefaultDirName={localappdata}\AgentDashRust\AgentDash-Rust
+DisableDirPage=no
 DefaultGroupName={#MyAppNameZh}
 UninstallDisplayIcon={app}\dashboard\agent.ico
 UninstallDisplayName={#MyAppNameZh} {#MyAppVersion}

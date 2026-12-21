@@ -1,5 +1,16 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.45 · 2026-12-21 · 修启动黑窗 + 安装器强制显示目录选择页
+- **用户真机反馈（2026-12-21）**：①「之前不是说静默，现在又弹黑窗」——截图是 `启动AgentDash.bat` 的控制台窗口；②「安装包不能默认装 C 盘，要让用户选」。用户点名只改这两处，其余不动；检测更新改用户手动点，不再由我自动触发。
+- **黑窗根因**：桌面快捷方式、Setup `[Run]`、开机自启三项都指向无窗口的 `wscript + start-hidden.vbs`（r0.30 起修好、包内文件完好），本身不弹窗；但留在安装目录供排查的 `启动AgentDash.bat` / `start-rust-test.bat` 从 r0.30 起就没有自隐藏逻辑，**双击它就会开可见控制台窗口**。版本没有回退，是这条一直存在的入口被触发。
+- **安装目录根因**：Inno Setup 的 `DisableDirPage` 默认 `auto`，检测到之前装过就跳过「选择安装位置」页 → 本机升级直接落 C 盘 `%LOCALAPPDATA%`，用户没机会选。
+- **改动（仅两处功能点）**：
+  - `rust/tools/package_rust.py` 的 launch bat 模板：开头加 `if /i "%~1"=="hidden" goto :agentdash_main`，非 hidden 入口先 `start "" wscript.exe "%~dp0start-hidden.vbs"` 再 `exit /b 0`；只有 vbs 传来的 hidden 参数才真正执行原启动流程。两个 bat（`启动AgentDash.bat` / `start-rust-test.bat`）由同一模板生成，都生效。
+  - `rust/tools/build_setup.py` 的 ISS 模板：`DefaultDirName` 下加 `DisableDirPage=no`，每次安装都显示目录选择页；保留 `UsePreviousAppDir` 默认值（升级预填上次目录但仍可改）。就地更新走 `{app}` 变量跟随所选目录，防火墙规则按端口不按路径，不受影响。
+- **边界**：只改启动脚本模板与安装器模板；未改 Rust 源码、未改更新链/清单格式/内存模块/APK/Python 线；exe 逻辑零改动（版本号运行时读 `rust/VERSION`）。
+- **验证**：`cargo test` 串行；闸门 `tools/test_rust_v045.py`（自隐藏逻辑位置/转发/vbs 未变/目录页强制/隐私/包内 bat 复核）；生成 ISS 与 zip 复核。
+- **回滚**：`git reset --hard rv0.44`。
+
 ## r0.44 · 2026-12-21 · 修「查到 r0.43 却点不到更新」（旧包状态污染 + 按钮条件）
 - **用户真机反馈（2026-12-21）**：看板点「检查更新」能识别线上 r0.43，但没有可点的更新入口；按原设计应在发现新版时弹「是否更新」，点「是」再走下载/安装。
 - **根因（两条独立证据）**：

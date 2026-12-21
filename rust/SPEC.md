@@ -383,6 +383,11 @@
 - `dashboard/index.html`：更新按钮在 `available / downloaded / error` 都显示；新增 `beginUpdateFlow()`，检查发现新版立即弹「是否下载」确认，确认后下载并轮询，下载完再弹「是否安装」确认；绝不静默安装。
 - 闸门 `tools/test_rust_v044.py`（旧包污染 e2e：check 清零 → 下载校验 → 确认安装 → 就地覆盖 + 运行态哈希不变）。
 
+### r0.45（2026-12-21）：双击 bat 自隐藏 + 安装器强制显示目录选择页
+- 黑窗：r0.30 起快捷方式/Setup `[Run]`/自启都指向 `wscript + start-hidden.vbs`（无窗口），但 `启动AgentDash.bat`/`start-rust-test.bat` 双击仍开可见控制台。launch 模板开头加 hidden 判定：非 hidden 入口转发 vbs 后 `exit /b 0`，只有 vbs 传来的 hidden 才跑原流程。原末尾 `if /i not "%~1"=="hidden" pause` 保留。
+- 安装目录：Inno `DisableDirPage` 默认 `auto`，检测到旧安装就跳过选择页 → 强制 `DisableDirPage=no`，每次都让用户选；`UsePreviousAppDir` 保持默认以预填上次目录；就地更新走 `{app}` 变量跟随所选目录，防火墙规则按端口不按路径。
+- 闸门 `tools/test_rust_v045.py`。只改两个脚本模板，Rust 源码与 exe 逻辑未动。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

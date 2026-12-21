@@ -263,6 +263,14 @@ def build_stage(stage, version):
 
     launch = """@echo off
 chcp 65001 >nul
+rem r0.45: 双击 bat 时转给无窗口启动器，避免留在桌面/安装目录的黑色命令行窗口。
+rem 只有 start-hidden.vbs 传来的 "hidden" 参数才真正跑本脚本；其余入口一律转发。
+if /i "%~1"=="hidden" goto :agentdash_main
+if exist "%~dp0start-hidden.vbs" (
+  start "" wscript.exe "%~dp0start-hidden.vbs"
+  exit /b 0
+)
+:agentdash_main
 cd /d "%~dp0"
 for /f "usebackq delims=" %%v in ("%~dp0VERSION") do set VER=%%v
 title AgentDash Rust %VER%
