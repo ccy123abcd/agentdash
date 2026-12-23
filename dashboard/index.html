@@ -3154,7 +3154,11 @@ function memResultTip(j, deep){
   const ds = (d > 0 ? '+' : '') + Math.round(d);
   return T(deep ? 'mem_tip_deep' : 'mem_tip_free', {
     gb: b.avail_gb || 0, gb2: a.avail_gb || 0, mb: ds,
-    used: b.in_use_gb || 0, used2: a.in_use_gb || 0
+    used: b.in_use_gb || 0, used2: a.in_use_gb || 0,
+    total: b.total_gb || a.total_gb || 0,
+    trimmed: Math.round(Number(j.trimmed_mb || 0)),
+    processed: Number(j.processed || 0),
+    skipped: Number(j.skipped || 0)
   });
 }
 function renderMemory(){

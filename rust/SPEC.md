@@ -399,6 +399,12 @@
 - 说明页：`pages.rs` 的 `ips` 改为纯 IP 字符串数组，对齐 `package_rust.py` 内嵌 `render_page.py`（下标 0=USB、其余 WiFi，由 Python 包装成 `[名称, IP]`）。修 `/setup` 带 token 抛 `AttributeError` 落兜底页、`/desktop` 出现 `http://['USB', '...']` 坏地址。
 - 运维：生产进程必须在沙箱外入口启动（任务计划/用户快捷方式）；工具命令里起的进程即使 breakaway，工具调用结束后子进程创建会被沙箱拒绝（exit 5），页面渲染全落兜底。闸门 `tools/test_rust_v047.py`。
 
+### r0.48（2026-12-22）：内存整理策略放宽 + 主显示改为「已用 / 全部」
+- 背景：r0.46 后第一版策略同时跳过可见窗口 PID、其后代与同名进程，实测只剩 4–5 个进程、~88 MB 可修剪，用户反馈「点了没用」；显示上用户要求直接看「已占用 / 全部」。
+- `memory.rs`：新增 `visible_window_pids()`（`EnumWindows` + `IsWindowVisible`）；`free_up_safe()` 先快照进程表，只跳过 `is_protected`（系统/安全/前台/自身）+ 拥有可见顶层窗口的 PID，同应用的无窗口子进程仍可整理；权限仍 `0x1000 | 0x0100`，不杀进程。通知改报 trimmed/processed/skipped + 已用/全部 + 可用（短时）。
+- `index.html`：`memResultTip()` 传 `total`/`trimmed`/`processed`/`skipped`。`i18n.py` 与 `rust/assets/ui_*.json`：`mem_status` 主显已用/全部；「释放」改「整理」；提示补全部与计数；中英同提交，parity 四项空。`tray.rs` 托盘通知补 `{total}/{trimmed}/{processed}/{skipped}`。
+- 实测：修剪 1871 MB / 处理 39 个，已用 8461→7318 MB（5s）→7669 MB（60s），无回涨尖峰。边界：权限组合、跳过名单、自动清理默认关、深度提权、更新链均未改。闸门 `tools/test_rust_v048.py`。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

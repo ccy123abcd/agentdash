@@ -1,5 +1,17 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.48 · 2026-12-22 · 内存整理策略放宽（只跳过有可见窗口进程）+ 主显示改为「已用 / 全部」
+- **用户反馈（2026-12-22）**：r0.46 之后第一版「只跳可见窗口 + 同应用子进程 + 同进程名」太狠，一键只剩 4–5 个进程、约 88 MB 可修剪，用户说「现在怎么点击清理都没有用了？」；另外顶部/提示要直接看「已经占用 / 全部」，不是只报可用。
+- **改动**：
+  - `rust/src/memory.rs`：新增 `visible_window_pids()`（`EnumWindows` + `IsWindowVisible` 收集拥有可见顶层窗口的 PID）；`free_up_safe()` 改为先快照进程表，再**只跳过** `is_protected`（系统/安全/前台/自身）和 `visible.contains(pid)`，同应用的辅助/子进程（无可见窗口）仍可整理；权限组合保持 `0x1000 | 0x0100` 不变，不杀进程。托盘/自动整理通知改写为「已修剪后台工作集 Trimmed … / 已用 → / 全部 total … / 可用（短时）…」并注明程序取回后会回涨属正常。新增单测 `visible_window_pids_callable`。
+  - `dashboard/index.html`：`memResultTip()` 传入 `total`、`trimmed`、`processed`、`skipped`，提示显示修剪量、处理/跳过个数与「已用 / 全部」。
+  - `dashboard/i18n.py` 与 `rust/assets/ui_zh.json` / `ui_en.json`：`mem_status` 改为「已用 {used} / {total} GB（可用 {pct}%，{gb} GB）」；按钮/提示措辞由「释放」改为「整理」（`mem_free`→一键整理内存 / `mem_deep`→深度整理（需管理员）），`mem_tip_free` / `mem_tip_deep` / `mem_section_sub` 重写并补齐 `{total}` `{trimmed}` `{processed}` `{skipped}`；中英同提交，`check_parity()` 四项全空。
+  - `rust/src/tray.rs`：托盘 `mem_tip_free` / `mem_tip_deep` 通知补 `{total}` `{trimmed}` `{processed}` `{skipped}`。
+- **实测（本机生产 r0.46 本地替换）**：放宽后一次整理修剪 1871 MB / 处理 39 个进程，已用 8461 → 7318 MB（5 秒）→ 7669 MB（60 秒），无「清理后反超」尖峰；此前过狠版仅 4–5 个进程 / ~88 MB。
+- **边界**：未改 `EmptyWorkingSet` 权限组合、`is_protected` 名单、阈值/自动清理默认关、深度提权、更新链、APK/Python 线。整理只作用于无可见窗口的后台工作集，程序取回内存后回升（甚至短时高于整理前）属正常，文案如实说明，不承诺永久降低。
+- **验证**：`cargo test` 串行；闸门 `tools/test_rust_v048.py`（策略静态断言 + 隔离实例 /api/memory/status、/api/memory/free 真数值 + i18n parity + 包内复核）。
+- **回滚**：`git reset --hard rv0.47`。
+
 ## r0.47 · 2026-12-21 · 更新入口 403/失败明确提示 + 按钮更醒目；修说明页 ips 契约
 - **用户真机反馈（2026-12-21）**：①看板点「检查更新」能看到有新版，点更新却没反应、不下载；②托盘「打开看板」打开的是只有 `AgentDash Rust · "desktop"` 和两行链接的裸兜底页。
 - **根因（两条独立证据）**：

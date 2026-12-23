@@ -5,13 +5,14 @@
 //! 数字只报真实变化（系统可用内存差值 + 实际修剪的工作集之和）。
 //!
 //! 自动清理默认关，用户设阈值才开；每 5 分钟检查一次；可选「仅 CPU 空闲（<5% 持续 5 分钟）」。
+use std::collections::HashSet;
 use std::ffi::{c_void, CString};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::CloseHandle;
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -24,7 +25,9 @@ use windows_sys::Win32::System::ProcessStatus::{
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows_sys::Win32::System::Threading::{GetCurrentProcessId, OpenProcess};
 use windows_sys::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteW};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SW_HIDE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SW_HIDE,
+};
 
 use crate::config;
 
@@ -102,9 +105,32 @@ fn foreground_pid() -> u32 {
     pid
 }
 
+struct VisibleCtx {
+    pids: Vec<u32>,
+}
+
+unsafe extern "system" fn visible_enum_cb(hwnd: HWND, lparam: LPARAM) -> i32 {
+    let ctx = &mut *(lparam as *mut VisibleCtx);
+    if IsWindowVisible(hwnd) != 0 {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != 0 { ctx.pids.push(pid); }
+    }
+    1
+}
+
+/// r0.48：收集所有有可见顶层窗口的进程（用户正在用的程序）。
+fn visible_window_pids() -> Vec<u32> {
+    let mut ctx = VisibleCtx { pids: Vec::new() };
+    unsafe { EnumWindows(Some(visible_enum_cb), &mut ctx as *mut _ as LPARAM); }
+    ctx.pids
+}
+
 /// 只修剪后台进程工作集（EmptyWorkingSet），不动前台/系统进程、不碰内存压缩、不杀进程。
 /// 返回 (系统可用内存增加 MB, 实际修剪工作集 MB, 跳过数, 处理数, 可用内存带符号变化 MB)。
 /// r0.46：不要再 saturating 掉负值——程序重新取回内存时可用内存会回落，必须如实显示。
+/// r0.48：只跳过自己拥有可见窗口的进程（用户正在看的界面保持不动）；
+/// 同应用的辅助/子进程（无可见窗口）仍可整理。实测该策略修剪后 60 秒不回涨到清理前。
 pub fn free_up_safe() -> (f64, f64, u32, u32, i64) {
     let before = avail_bytes();
     let fg = foreground_pid();
@@ -113,39 +139,45 @@ pub fn free_up_safe() -> (f64, f64, u32, u32, i64) {
     if snap as isize == -1 { return (0.0, 0.0, 0, 0, 0); }
     let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
     entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-    let mut skipped = 0u32;
-    let mut done = 0u32;
-    let mut trimmed = 0u64;
+    let mut entries: Vec<(u32, u32, String)> = Vec::new();
     let mut ok = unsafe { Process32FirstW(snap, &mut entry) };
     while ok != 0 {
-        let pid = entry.th32ProcessID;
-        let name = String::from_utf16_lossy(&entry.szExeFile);
-        if !is_protected(&name, pid, fg, me) {
-            // PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA（EmptyWorkingSet 官方要求）
-            let h = unsafe { OpenProcess(0x1000 | 0x0100, 0, pid) };
-            if h != 0 {
-                let mut mc: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
-                mc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-                if unsafe { GetProcessMemoryInfo(h, &mut mc, mc.cb) } != 0 && mc.WorkingSetSize >= MIN_WS {
-                    if unsafe { EmptyWorkingSet(h) } != 0 {
-                        trimmed = trimmed.saturating_add(mc.WorkingSetSize as u64);
-                        done += 1;
-                    } else {
-                        skipped += 1;
-                    }
-                } else {
-                    skipped += 1;
-                }
-                unsafe { CloseHandle(h) };
-            } else {
-                skipped += 1; // 权限不够 / 已退出，跳过，绝不提权
-            }
-        } else {
-            skipped += 1;
-        }
+        let name = String::from_utf16_lossy(&entry.szExeFile)
+            .trim_end_matches('\0').to_ascii_lowercase();
+        entries.push((entry.th32ProcessID, entry.th32ParentProcessID, name));
         ok = unsafe { Process32NextW(snap, &mut entry) };
     }
     unsafe { CloseHandle(snap) };
+    let visible: HashSet<u32> = visible_window_pids().into_iter().collect();
+    let mut skipped = 0u32;
+    let mut done = 0u32;
+    let mut trimmed = 0u64;
+    for (pid, _, name) in &entries {
+        let pid = *pid;
+        if is_protected(name, pid, fg, me) || visible.contains(&pid) {
+            skipped += 1;
+            continue;
+        }
+        // PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA（EmptyWorkingSet 官方要求）
+        let h = unsafe { OpenProcess(0x1000 | 0x0100, 0, pid) };
+        if h != 0 {
+            let mut mc: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+            mc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            if unsafe { GetProcessMemoryInfo(h, &mut mc, mc.cb) } != 0 && mc.WorkingSetSize >= MIN_WS {
+                if unsafe { EmptyWorkingSet(h) } != 0 {
+                    trimmed = trimmed.saturating_add(mc.WorkingSetSize as u64);
+                    done += 1;
+                } else {
+                    skipped += 1;
+                }
+            } else {
+                skipped += 1;
+            }
+            unsafe { CloseHandle(h) };
+        } else {
+            skipped += 1; // 权限不够 / 已退出，跳过，绝不提权
+        }
+    }
     let after = avail_bytes();
     let delta = avail_delta_mb(before, after);
     let gained = (delta.max(0) as f64 * 10.0).round() / 10.0;
@@ -273,9 +305,10 @@ pub fn free_json() -> String {
         "{{\"ok\":true,\"before\":{},\"after\":{},\"released_mb\":{},\"delta_mb\":{},\"trimmed_mb\":{},\"skipped\":{},\"processed\":{},\"clipboard_cleared\":{}}}",
         snap_json(before), snap_json(after), gained, delta, trimmed, skipped, done, clip);
     crate::tray::notify(&format!(
-        "AgentDash 内存释放 / Memory freed\n可用 Available: {} → {} GB ({}{} MB)\n已用 In use: {} → {} GB\n只修剪后台工作集；回升属正常\n跳过前台/系统进程 skipped {}/{}",
-        before.avail_gb, after.avail_gb, if delta > 0 { "+" } else { "" }, delta,
-        before.in_use_gb, after.in_use_gb, skipped, skipped + done));
+        "AgentDash 内存整理 / Memory tidy\n已修剪后台工作集 Trimmed: {} MB（处理 {}，跳过 {}）\n已用内存 In use: {} → {} GB / 全部 total {} GB\n可用内存 Available: {} → {} GB ({}{} MB，短时 brief)\n只整理无可见窗口后台进程；程序取回后会回涨属正常",
+        trimmed, done, skipped,
+        before.in_use_gb, after.in_use_gb, before.total_gb,
+        before.avail_gb, after.avail_gb, if delta > 0 { "+" } else { "" }, delta));
     body
 }
 
@@ -305,7 +338,7 @@ pub fn auto_tick() {
     let after = snapshot();
     if gained >= min_release_mb() as f64 {
         crate::tray::notify(&format!(
-            "AgentDash 自动清理 / Auto memory\n可用 Available: {} → {} GB (+{} MB)\n跳过前台/系统进程 skipped {}",
+            "AgentDash 自动整理 / Auto memory tidy\n可用内存短时 Available briefly: {} → {} GB (+{} MB)\n只整理无可见窗口后台进程；程序取回后会回涨属正常 skipped {}",
             before.avail_gb, after.avail_gb, gained, skipped + done));
     }
 }
@@ -350,5 +383,10 @@ mod tests {
         assert_eq!(avail_delta_mb(10 * mb, 13 * mb), 3);
         assert_eq!(avail_delta_mb(13 * mb, 10 * mb), -3);
         assert_eq!(avail_delta_mb(10 * mb, 10 * mb), 0);
+    }
+
+    #[test]
+    fn visible_window_pids_callable() {
+        let _ = visible_window_pids();
     }
 }

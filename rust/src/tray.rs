@@ -525,11 +525,19 @@ fn mem_free_click() {
         let after = j.get("after").and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
         let used = j.get("before").and_then(|v| v.get("in_use_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
         let used2 = j.get("after").and_then(|v| v.get("in_use_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let total = j.get("before").and_then(|v| v.get("total_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let trimmed = mem_json_num(&j, "trimmed_mb").round() as i64;
+        let processed = mem_json_num(&j, "processed").round() as i64;
+        let skipped = mem_json_num(&j, "skipped").round() as i64;
         notify(&t("mem_tip_free").replace("{gb}", &before.to_string())
             .replace("{gb2}", &after.to_string())
             .replace("{mb}", &mem_result_delta(&j))
             .replace("{used}", &used.to_string())
-            .replace("{used2}", &used2.to_string()));
+            .replace("{used2}", &used2.to_string())
+            .replace("{total}", &total.to_string())
+            .replace("{trimmed}", &trimmed.to_string())
+            .replace("{processed}", &processed.to_string())
+            .replace("{skipped}", &skipped.to_string()));
     }
 }
 
@@ -544,12 +552,20 @@ fn mem_deep_click() {
             let after = parsed.as_ref().and_then(|v| v.get("after")).and_then(|v| v.get("avail_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
             let used = parsed.as_ref().and_then(|v| v.get("before")).and_then(|v| v.get("in_use_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
             let used2 = parsed.as_ref().and_then(|v| v.get("after")).and_then(|v| v.get("in_use_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let total = parsed.as_ref().and_then(|v| v.get("before")).and_then(|v| v.get("total_gb")).and_then(|v| v.as_f64()).unwrap_or(0.0);
             let delta = parsed.as_ref().map(mem_result_delta).unwrap_or_else(|| "0".into());
+            let trimmed = parsed.as_ref().map(|v| mem_json_num(v, "trimmed_mb").round() as i64).unwrap_or(0);
+            let processed = parsed.as_ref().map(|v| mem_json_num(v, "processed").round() as i64).unwrap_or(0);
+            let skipped = parsed.as_ref().map(|v| mem_json_num(v, "skipped").round() as i64).unwrap_or(0);
             notify(&t("mem_tip_deep").replace("{gb}", &before.to_string())
                 .replace("{gb2}", &after.to_string())
                 .replace("{mb}", &delta)
                 .replace("{used}", &used.to_string())
-                .replace("{used2}", &used2.to_string()));
+                .replace("{used2}", &used2.to_string())
+                .replace("{total}", &total.to_string())
+                .replace("{trimmed}", &trimmed.to_string())
+                .replace("{processed}", &processed.to_string())
+                .replace("{skipped}", &skipped.to_string()));
         } else {
             notify(&t("mem_tip_deep_fail"));
         }
