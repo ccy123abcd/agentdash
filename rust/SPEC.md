@@ -399,6 +399,13 @@
 - 说明页：`pages.rs` 的 `ips` 改为纯 IP 字符串数组，对齐 `package_rust.py` 内嵌 `render_page.py`（下标 0=USB、其余 WiFi，由 Python 包装成 `[名称, IP]`）。修 `/setup` 带 token 抛 `AttributeError` 落兜底页、`/desktop` 出现 `http://['USB', '...']` 坏地址。
 - 运维：生产进程必须在沙箱外入口启动（任务计划/用户快捷方式）；工具命令里起的进程即使 breakaway，工具调用结束后子进程创建会被沙箱拒绝（exit 5），页面渲染全落兜底。闸门 `tools/test_rust_v047.py`。
 
+### r0.49（2026-12-23）：更新三档模式 + 一次确认静默安装 + 托盘更新行改为打开看板
+- 根因：托盘更新行点击只 `check_json()` + 托盘气泡（常被折叠），不打开看板也不安装；看板流程要两次确认。
+- `updater.rs`：`update_mode()` 三档 manual/download/full（旧 `auto_update=true` 兼容为 download）；自动线程 60 秒轮询、非手动每小时检查一次；download 只下载校验，full 下载完成后自动 `install_json()` 静默就地安装重启。
+- `config_store.rs`：`update_mode` 字段 clamp + 同步 `auto_update`，回包带 `update_mode`。`tray.rs`：`update_click()` → `open_dashboard()`，去托盘气泡。
+- `index.html`：设置页三档「更新方式」；`beginUpdateFlow()` 确认一次（`upd_confirm_update`）后静默下载安装重启，不再二次确认。`i18n.py` + `rust/assets/ui_*.json` 同步新增/改写键，parity 四项空。
+- 边界：就地覆盖安装、校验、运行态保留、回滚机制未改；手动模式不后台联网。闸门 `tools/test_rust_v049.py`。
+
 ### r0.48（2026-12-22）：内存整理策略放宽 + 主显示改为「已用 / 全部」
 - 背景：r0.46 后第一版策略同时跳过可见窗口 PID、其后代与同名进程，实测只剩 4–5 个进程、~88 MB 可修剪，用户反馈「点了没用」；显示上用户要求直接看「已占用 / 全部」。
 - `memory.rs`：新增 `visible_window_pids()`（`EnumWindows` + `IsWindowVisible`）；`free_up_safe()` 先快照进程表，只跳过 `is_protected`（系统/安全/前台/自身）+ 拥有可见顶层窗口的 PID，同应用的无窗口子进程仍可整理；权限仍 `0x1000 | 0x0100`，不杀进程。通知改报 trimmed/processed/skipped + 已用/全部 + 可用（短时）。

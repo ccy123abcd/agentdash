@@ -137,10 +137,13 @@ fn main() {
         window_keeper::start();
         // r0.41：对齐 Python v1.04 自动更新循环（auto_update 开时每小时检查 + 有新版自动下载，
         // 安装仍需用户确认；默认关）。
-        updater::start_auto_update();
         // r0.43：内存自动清理（默认关；每 5 分钟检查，阈值/空闲条件由用户设置）。
         memory::start();
     }
+
+    // r0.49：自动更新线程与看门狗无关，放在 no_watchdog 判断之外（闸门隔离实例也能验证三档模式）。
+    // 默认 manual 不后台联网；download/full 才按设置自动检查下载。
+    updater::start_auto_update();
 
     // UDP 发现线程
     let udp = std::thread::Builder::new()

@@ -206,6 +206,10 @@ pub fn patch(raw: &str, body_text: &str) -> Result<(String, String, bool), Strin
     if cfg.get("auto_update").is_none() {
         cfg.set("auto_update", JVal::Bool(false));
     }
+    if cfg.get("update_mode").is_none() {
+        let legacy = matches!(cfg.get("auto_update"), Some(JVal::Bool(true)));
+        cfg.set("update_mode", JVal::Str(if legacy { "download" } else { "manual" }.into()));
+    }
     if cfg.get("diag_enabled").is_none() {
         cfg.set("diag_enabled", JVal::Bool(false));
     }
@@ -317,6 +321,16 @@ pub fn patch(raw: &str, body_text: &str) -> Result<(String, String, bool), Strin
         "mem_auto", "mem_cpu_idle", "mem_clear_clipboard"] {
         bool_field(&body, key, &mut cfg);
     }
+    // r0.49：三档更新方式 manual / download / full；同步旧 auto_update 布尔键。
+    if let Some(v) = body.get("update_mode").and_then(as_str) {
+        let m = if matches!(v.as_str(), "manual" | "download" | "full") { v } else { "manual".to_string() };
+        let non_manual = m != "manual";
+        cfg.set("update_mode", JVal::Str(m));
+        cfg.set("auto_update", JVal::Bool(non_manual));
+    } else if body.get("auto_update").is_some() {
+        let on = matches!(cfg.get("auto_update"), Some(JVal::Bool(true)));
+        cfg.set("update_mode", JVal::Str(if on { "download" } else { "manual" }.into()));
+    }
     // r0.43：内存自动清理阈值 / 最小释放量，默认 20% / 100MB，范围写死在后端。
     num_field(&body, "mem_threshold", &mut cfg, 5, 80);
     num_field(&body, "mem_min_release_mb", &mut cfg, 0, 4096);
@@ -360,6 +374,14 @@ pub fn summary_of(cfg: &JVal) -> String {
     let refresh = if matches!(refresh, 1500 | 3000 | 5000) { refresh } else { 3000 };
     let diag_ep = cfg.get("diag_endpoint").and_then(as_str)
         .unwrap_or_else(|| DEFAULT_DIAG_ENDPOINT.to_string());
+    let update_mode = match cfg.get("update_mode").and_then(as_str) {
+        Some(s) if matches!(s.as_str(), "manual" | "download" | "full") => s,
+        _ => if matches!(cfg.get("auto_update"), Some(JVal::Bool(true))) {
+            "download".to_string()
+        } else {
+            "manual".to_string()
+        },
+    };
     let msg = if lang == "en" { "Saved" } else { "已保存" };
     let items = vec![
         ("ok".to_string(), JVal::Bool(true)),
@@ -375,6 +397,7 @@ pub fn summary_of(cfg: &JVal) -> String {
         ("mic_auto".to_string(), pick(cfg, "mic_auto", JVal::Bool(true))),
         ("keep_screen".to_string(), pick(cfg, "keep_screen", JVal::Bool(true))),
         ("auto_update".to_string(), pick(cfg, "auto_update", JVal::Bool(false))),
+        ("update_mode".to_string(), JVal::Str(update_mode)),
         ("mem_auto".to_string(), pick(cfg, "mem_auto", JVal::Bool(false))),
         ("mem_threshold".to_string(), cfg_num(cfg, "mem_threshold", 20, 5, 80)),
         ("mem_min_release_mb".to_string(), cfg_num(cfg, "mem_min_release_mb", 100, 0, 4096)),
@@ -474,5 +497,32 @@ mod tests {
         assert_eq!(parsed.get("default_folder").and_then(|v| v.as_str()).is_some(), true);
         assert_eq!(parsed.get("api_keys_configured").and_then(|v| v.get("deepseek"))
             .and_then(|v| v.as_bool()), Some(false));
+    }
+
+    #[test]
+    fn update_mode_clamped_and_syncs_legacy_bool() {
+        let raw = r#"{"token":"t"}"#;
+        for (body, want, legacy) in [
+            (r#"{"update_mode":"manual"}"#, "manual", false),
+            (r#"{"update_mode":"download"}"#, "download", true),
+            (r#"{"update_mode":"full"}"#, "full", true),
+            (r#"{"update_mode":"bogus"}"#, "manual", false),
+            (r#"{"auto_update":true}"#, "download", true),
+            (r#"{"auto_update":false}"#, "manual", false),
+        ] {
+            let (next, summary, _) = patch(raw, body).unwrap();
+            let cfg = json::parse(&next).unwrap();
+            assert_eq!(cfg.get("update_mode").and_then(|v| v.as_str()), Some(want), "body={}", body);
+            assert_eq!(cfg.get("auto_update").and_then(|v| v.as_bool()), Some(legacy), "body={}", body);
+            let parsed = json::parse(&summary).unwrap();
+            assert_eq!(parsed.get("update_mode").and_then(|v| v.as_str()), Some(want), "body={}", body);
+        }
+        // 旧配置只有 auto_update=true：读摘要按 download 返回，patch 时补 update_mode。
+        let raw_old = r#"{"token":"t","auto_update":true}"#;
+        let (next, summary, _) = patch(raw_old, r#"{"haptic":true}"#).unwrap();
+        let cfg = json::parse(&next).unwrap();
+        assert_eq!(cfg.get("update_mode").and_then(|v| v.as_str()), Some("download"));
+        let parsed = json::parse(&summary).unwrap();
+        assert_eq!(parsed.get("update_mode").and_then(|v| v.as_str()), Some("download"));
     }
 }

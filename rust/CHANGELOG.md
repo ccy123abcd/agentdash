@@ -1,5 +1,18 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.49 · 2026-12-23 · 更新三档模式（手动/自动下载/全自动）+ 一次确认静默安装；托盘更新行改为打开看板
+- **用户反馈（2026-12-23）**：①托盘菜单那行「r0.46 · 有更新可用 r0.48」点了没反应；②想要常见软件的三档更新方式（点击安装 / 自动下载但不自动安装 / 全自动下载并安装）；③点了问一次就静默装完，不要二次确认；④托盘气泡不要做，打开界面能看到更新状态就行。
+- **根因**：托盘 `ID_UPDATE` 点击只调 `check_json()` 再 `notify("发现新版本，请到看板设置页更新")`，不打开看板、不下载也不安装，气泡在 Win11 常被折叠/忽略 → 看起来完全没反应；看板流程还要两次确认（下载确认 + 安装确认）。
+- **改动**：
+  - `rust/src/updater.rs`：新增 `update_mode()` 三档（`manual` / `download` / `full`，兼容旧 `auto_update=true` → `download`）；自动线程每 60 秒看一次状态、非手动模式每小时最多联网检查一次；`download` 模式自动下载校验后停在 downloaded，`full` 模式下载校验完成后自动调 `install_json()` 静默就地安装并重启；新增单测 `update_mode_reads_three_modes`。
+  - `rust/src/config_store.rs`：新增 `update_mode` 字段（非法值回落 `manual`），写入时同步 `auto_update` 布尔；`/api/config` 回包带 `update_mode`；新增单测 `update_mode_clamped_and_syncs_legacy_bool`。
+  - `rust/src/tray.rs`：`update_click()` 改为 `open_dashboard()`，不再发托盘气泡；托盘那行仍显示版本与更新状态。
+  - `dashboard/index.html`：设置页「更新方式」三档（手动 / 自动下载 / 全自动）；`beginUpdateFlow()` 改为确认一次（`upd_confirm_update`）→ 静默下载校验 → 就地安装重启，不再二次确认；按钮文案「立即更新」。
+  - `dashboard/i18n.py` 与 `rust/assets/ui_zh.json` / `ui_en.json`：新增 `set_update_mode`、`upd_mode_manual`、`upd_mode_download`、`upd_mode_full`、`set_update_mode_hint`、`upd_confirm_update`，更新 `set_install_update` 与 `upd_confirm_install` 文案；中英同提交，`check_parity()` 四项全空。
+- **边界**：仍沿用既有就地覆盖安装（校验 size/sha256、保留 `apps.json`/`license_state.json`/`window-keeper.json`、失败回滚）；手动模式不后台联网；只有「全自动」才自动安装。手机端 USB 优先重连另发 APK v1.70。
+- **验证**：`cargo test` 串行 145 passed / 1 ignored；闸门 `tools/test_rust_v049.py`（静态契约 + 隔离实例三档 e2e：manual 不联网 / download 只下载不安装 / full 自动下载并安装 + 运行态保留 + config 回读 + 包内复核）。
+- **回滚**：`git reset --hard rv0.48`。
+
 ## r0.48 · 2026-12-22 · 内存整理策略放宽（只跳过有可见窗口进程）+ 主显示改为「已用 / 全部」
 - **用户反馈（2026-12-22）**：r0.46 之后第一版「只跳可见窗口 + 同应用子进程 + 同进程名」太狠，一键只剩 4–5 个进程、约 88 MB 可修剪，用户说「现在怎么点击清理都没有用了？」；另外顶部/提示要直接看「已经占用 / 全部」，不是只报可用。
 - **改动**：

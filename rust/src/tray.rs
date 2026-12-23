@@ -590,15 +590,10 @@ fn update_line() -> String {
     }
 }
 
+/// r0.49：托盘里的版本/更新行只作为状态显示，点击直接打开看板；
+/// 不再发托盘气泡（用户 2026-12-23：气泡没必要，打开界面能看到就行）。
 fn update_click() {
-    thread::spawn(|| {
-        let out = crate::updater::check_json();
-        if out.contains("\"has_update\":true") {
-            notify("发现新版本，请到看板设置页更新 / Update available");
-        } else {
-            notify("已是最新版本或网络不可用 / Up to date or offline");
-        }
-    });
+    open_dashboard();
 }
 
 // ---- r0.35：记忆窗口位置小工具（Window Keeper）动作 ----

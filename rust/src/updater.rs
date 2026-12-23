@@ -292,6 +292,7 @@ fn download_worker(m: JVal) {
         fs::rename(&part_path, &final_path).map_err(|e| e.to_string())?;
         Ok(())
     })();
+    let mut auto_install = false;
     match result {
         Ok(()) => {
             patch_state(vec![
@@ -302,6 +303,8 @@ fn download_worker(m: JVal) {
                 ("size", JVal::Num(want_size as f64)),
                 ("error", JVal::Str("".into())),
             ]);
+            // r0.49：全自动模式下载校验完成后直接静默安装（就地覆盖 + 自动重启）。
+            auto_install = update_mode() == "full";
         }
         Err(e) => {
             let _ = fs::remove_file(&part_path);
@@ -313,14 +316,32 @@ fn download_worker(m: JVal) {
         }
     }
     *busy().lock().unwrap() = false;
+    if auto_install {
+        let _ = install_json();
+    }
 }
 
-/// r0.41：读 apps.json 的 auto_update 开关（默认关，与 Python v1.04 一致）。
+/// r0.49：三档更新方式（与常见桌面软件一致）：
+/// - "manual"   手动：不后台检查，用户点「检查更新 / 立即更新」，确认一次后静默下载安装；
+/// - "download" 自动下载：后台每小时检查并自动下载校验，装之前问用户；
+/// - "full"     全自动：后台自动下载、校验后静默安装并自动重启。
+/// 兼容旧配置：只有 auto_update=true 时按 "download" 处理。
+pub fn update_mode() -> String {
+    let cfg = fs::read_to_string(config::apps_path()).ok()
+        .and_then(|s| json::parse(&s));
+    if let Some(m) = cfg.as_ref().and_then(|v| v.get("update_mode").and_then(|x| x.as_str())) {
+        if matches!(m, "manual" | "download" | "full") { return m.to_string(); }
+    }
+    if cfg.as_ref().and_then(|v| v.get("auto_update").and_then(|x| x.as_bool())).unwrap_or(false) {
+        "download".into()
+    } else {
+        "manual".into()
+    }
+}
+
+/// r0.41/r0.49：非手动模式才后台检查（与 Python v1.04 的 auto_update 开关兼容）。
 pub fn auto_update_enabled() -> bool {
-    fs::read_to_string(config::apps_path()).ok()
-        .and_then(|s| json::parse(&s))
-        .and_then(|v| v.get("auto_update").and_then(|x| x.as_bool()))
-        .unwrap_or(false)
+    update_mode() != "manual"
 }
 
 /// r0.41：自动下载判定（纯函数，单测用）：开关开 + 状态 available + 当前不忙。
@@ -328,27 +349,38 @@ pub fn should_auto_download(auto_on: bool, available: bool, busy_now: bool) -> b
     auto_on && available && !busy_now
 }
 
-/// r0.41：对齐 Python v1.04 `_auto_update_loop`——开关打开时每小时检查一次，
-/// 有新版就后台自动下载（校验后停在 downloaded），真正切换仍由用户在设置页确认。
-/// 开关默认关；每轮现读 apps.json，设置页改了开关下一轮生效。绝不自动 install。
+/// r0.49：自动更新线程每 60 秒看一次状态：非手动模式每小时最多联网检查一次；
+/// 有新版就后台下载；download 模式停在「已下载」等用户确认；full 模式下载完自动静默安装。
+/// 不发托盘气泡——状态只在用户打开看板时可见（用户 2026-12-23 要求）。
 pub fn start_auto_update() {
     let _ = std::thread::Builder::new().name("auto-update".into()).spawn(|| {
         loop {
             auto_update_tick();
-            std::thread::sleep(std::time::Duration::from_secs(3600));
+            std::thread::sleep(std::time::Duration::from_secs(60));
         }
     });
 }
 
-/// 单次自动更新检查（线程与单测复用）：开关关 → 什么都不做；开 → check_json()，
-/// 状态为 available 且不忙 → start_download()。不调用 install_json()。
+/// 单次自动更新检查（线程与单测复用）。
 fn auto_update_tick() {
-    if !auto_update_enabled() { return; }
-    let _ = check_json();
+    let mode = update_mode();
+    if mode == "manual" { return; }
     let st = load_state();
-    let status = st.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    let status = st.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let busy_now = busy().lock().map(|g| *g).unwrap_or(false);
-    if should_auto_download(true, status == "available", busy_now) {
+    if status == "downloaded" {
+        if mode == "full" && !busy_now {
+            let _ = install_json();
+        }
+        return;
+    }
+    if busy_now || matches!(status.as_str(), "downloading" | "installing") { return; }
+    let checked_at = st.get("checked_at").and_then(|v| v.as_f64()).unwrap_or(0.0) as u64;
+    if checked_at != 0 && now().saturating_sub(checked_at) < 3600 { return; }
+    let _ = check_json();
+    let st2 = load_state();
+    let status2 = st2.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    if status2 == "available" {
         let _ = start_download();
     }
 }
@@ -561,6 +593,26 @@ mod tests {
         assert_eq!(s.get("file").and_then(|v| v.as_str()), Some(""));
         assert_eq!(s.get("downloaded").and_then(|v| v.as_f64()), Some(0.0));
         assert_eq!(s.get("size").and_then(|v| v.as_f64()), Some(0.0));
+    }
+
+    #[test]
+    fn update_mode_reads_three_modes() {
+        let tmp = std::env::temp_dir().join("agentdash-update-mode-test.json");
+        std::env::set_var("AGENTDASH_RUST_CONFIG_PATH", &tmp);
+        for (body, want) in [
+            (r#"{"update_mode":"manual"}"#, "manual"),
+            (r#"{"update_mode":"download"}"#, "download"),
+            (r#"{"update_mode":"full"}"#, "full"),
+            (r#"{"update_mode":"bogus"}"#, "manual"),
+            (r#"{"auto_update":true}"#, "download"),
+            (r#"{"auto_update":false}"#, "manual"),
+            (r#"{"token":"x"}"#, "manual"),
+        ] {
+            std::fs::write(&tmp, body).unwrap();
+            assert_eq!(update_mode(), want, "body={}", body);
+        }
+        std::env::remove_var("AGENTDASH_RUST_CONFIG_PATH");
+        let _ = std::fs::remove_file(&tmp);
     }
 
     #[test]

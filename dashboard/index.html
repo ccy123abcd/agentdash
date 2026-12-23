@@ -1075,13 +1075,15 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
             <div class="langRow" id="updErrRow" style="display:none">
               <span class="lbl" id="updErr" style="margin:0;flex:1;color:var(--red);font-size:10px;white-space:normal;line-height:1.5"></span>
             </div>
-            <div class="langRow" data-i18n-title="set_auto_update_hint">
-              <span class="lbl" style="margin:0;flex:1" data-i18n="set_auto_update">自动更新</span>
+            <div class="langRow" data-i18n-title="set_update_mode_hint">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="set_update_mode">更新方式</span>
               <div class="langSeg" id="autoUpdateGrid">
-                <span class="lseg" data-auto="0" data-i18n="st_disabled">停用</span>
-                <span class="lseg" data-auto="1" data-i18n="st_enabled">启用</span>
+                <span class="lseg" data-mode="manual" data-i18n="upd_mode_manual">手动</span>
+                <span class="lseg" data-mode="download" data-i18n="upd_mode_download">自动下载</span>
+                <span class="lseg" data-mode="full" data-i18n="upd_mode_full">全自动</span>
               </div>
             </div>
+            <div class="setSecHint" data-i18n="set_update_mode_hint">手动：点检查更新后自己点立即更新；自动下载：后台自动下载，安装前询问；全自动：后台自动下载并静默安装、自动重启。</div>
           </div>
           <!-- r0.43：内存清理工具。只修剪后台工作集，默认关自动，深度释放需用户确认提权。 -->
           <div class="setSec">
@@ -2971,6 +2973,8 @@ function saveCfg(patch){
           if (j.haptic !== undefined) CFG.haptic = j.haptic;
           if (j.mic_auto !== undefined) CFG.mic_auto = j.mic_auto;
           if (j.keep_screen !== undefined) CFG.keep_screen = j.keep_screen;
+          if (j.update_mode !== undefined) CFG.update_mode = j.update_mode;
+          if (j.auto_update !== undefined) CFG.auto_update = j.auto_update;
           if (j.usb_tether !== undefined) CFG.usb_tether = j.usb_tether;
           if (j.api_keys_configured) CFG.api_keys_configured = j.api_keys_configured;
           applyBlocks();
@@ -3043,6 +3047,8 @@ function postUpdate(path){
 // r0.44：发现更新后立刻给「是 / 否」确认；确认才下载，下载完再确认才安装。
 // 绝不静默安装；轮询下载状态，不让用户自己再点第二次按钮。
 // r0.47：status/download/install 的 403 明确报错并提示刷新重试；网络/服务异常同样有提示，不再点了没反应。
+// r0.49：改为「确认一次 → 静默下载校验 → 就地安装并自动重启」，不再二次确认；
+// 无确认自动安装只由设置里的「全自动」模式负责。
 async function beginUpdateFlow(){
   updErr('');
   let s = await getUpdateStatus();
@@ -3058,8 +3064,7 @@ async function beginUpdateFlow(){
     renderUpdate(); return;
   }
   if (s.status === 'available' || s.status === 'error') {
-    const mb = ((s.manifest || {}).size || 0) / 1048576.0;
-    if (!confirm(T('upd_confirm_download', {v: s.latest || '', mb: mb.toFixed(1)}))) return;
+    if (!confirm(T('upd_confirm_update', {v: s.latest || ''}))) return;
     const r = await postUpdate('/api/update/download');
     if (updIsAuthErr(r)) { updAuthErr(); return; }
     if (r.http !== 200 || r.ok === false) { updErr(T('upd_err_download')); renderUpdate(); return; }
@@ -3071,15 +3076,14 @@ async function beginUpdateFlow(){
       if (st.http !== 200) continue;
       if (st.status === 'downloaded') {
         UPD_STATE = st; renderUpdate();
-        if (confirm(T('upd_confirm_install', {v: st.latest || ''}))) {
-          const ri = await postUpdate('/api/update/install');
-          if (updIsAuthErr(ri)) { updAuthErr(); return; }
-          if (ri.http !== 200 || ri.ok === false) { updErr(T('upd_err_install')); renderUpdate(); return; }
-          renderUpdate();
-        }
+        const ri = await postUpdate('/api/update/install');
+        if (updIsAuthErr(ri)) { updAuthErr(); return; }
+        if (ri.http !== 200 || ri.ok === false) { updErr(T('upd_err_install')); renderUpdate(); return; }
+        renderUpdate();
         return;
       }
       if (st.status === 'error') { UPD_STATE = st; renderUpdate(); updErr(T('upd_err_download')); return; }
+      if (i % 3 === 0) renderUpdate();
     }
     updErr(T('upd_err_timeout'));
   }
@@ -3101,8 +3105,9 @@ function renderUpdate(){
       if (show) bEl.textContent = T(s.status === 'downloaded' ? 'set_install_update_ready'
         : s.status === 'error' ? 'set_install_update_retry' : 'set_install_update');
     }
+    const mode = CFG.update_mode === 'full' ? 'full' : (CFG.update_mode === 'download' ? 'download' : 'manual');
     document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
-      el.classList.toggle('on', (el.dataset.auto === '1') === !!CFG.auto_update);
+      el.classList.toggle('on', el.dataset.mode === mode);
     });
   }).catch(() => {});
   if (UPD_WIRED) return;
@@ -3132,8 +3137,8 @@ function renderUpdate(){
   if (ins) ins.addEventListener('click', async () => { await beginUpdateFlow(); });
   document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
     el.addEventListener('click', async () => {
-      CFG.auto_update = el.dataset.auto === '1';
-      await saveCfg({auto_update: CFG.auto_update});
+      CFG.update_mode = el.dataset.mode;
+      await saveCfg({update_mode: CFG.update_mode});
       renderUpdate();
     });
   });
