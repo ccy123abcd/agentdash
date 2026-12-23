@@ -74,6 +74,8 @@ public class MainActivity extends Activity {
 
     private static final String PREF = "agentdash";
     private static final String KEY_IP = "last_ip";
+    /** v1.70：上次走 USB 网络共享时连上的电脑地址，UDP 广播不通时 TCP 兜底优先试它。 */
+    private static final String KEY_USB_IP = "last_usb_ip";
     /** v0.27：是否成功连上过电脑端。从没连上过 → 显示「还差电脑端」引导页；
      *  连过又断 → 才是真网络问题，显示原来的「正在寻找电脑」。 */
     private static final String KEY_EVER = "ever_connected";
@@ -1014,6 +1016,9 @@ public class MainActivity extends Activity {
             if (pcOffline) {
                 pcOffline = false;
                 applyKeepScreenFlag("pc-online:" + reason);
+                // v1.70：电脑重启/服务重连后，即使页面先经 WiFi 连回来，也马上重新按
+                // USB 优先选一次路（USB 可达就切回 USB，不再一直挂在 WiFi 上）。
+                preferUsbAsync();
             }
             return;
         }
@@ -1112,6 +1117,12 @@ public class MainActivity extends Activity {
         base = "http://" + addr;
         getSharedPreferences(PREF, MODE_PRIVATE)
                 .edit().putString(KEY_IP, ip).apply();
+        // v1.70：走 USB 共享网段时记住电脑地址，下次广播不通时 TCP 兜底优先试它。
+        String usbPrefix = usbTetherPrefix();
+        if (!usbPrefix.isEmpty() && ip.startsWith(usbPrefix)) {
+            getSharedPreferences(PREF, MODE_PRIVATE)
+                    .edit().putString(KEY_USB_IP, ip).apply();
+        }
         // 这里**不重置 healAttempt**：额度只在真正连上（markConnected）或来事件时重置，
         // 否则「发现到地址但页面打不开」会变成 8 秒一轮的死循环。
         retrying = false;
@@ -1391,11 +1402,12 @@ public class MainActivity extends Activity {
                 + "</div></body></html>";
     }
 
-    /** 启动后后台跑一遍：按 USB 优先的顺序找电脑，找到的比当前更优先就切过去。
+    /** 启动/重连后后台跑一遍：按 USB 优先的顺序找电脑，找到的比当前更优先就切过去。
      *
      *  为什么要这一步：上次记下的地址可能是 WiFi（比如上次 USB 没开），
-     *  而 WiFi 会被路由器跨频段隔离，时通时不通。candidateIps() 里 USB 排第一，
-     *  所以这里只要能通就切到 USB；USB 不通就什么都不做，继续用原来的地址（WiFi 兜底）。
+     *  而 WiFi 会被路由器跨频段隔离，时通时不通。
+     *  v1.70：以前只 TCP 试各网段 .1/.168，找不到 DHCP 分到 .65 这类电脑地址，
+     *  等于没生效；现在直接走 discover()（USB 共享网段响应优先），找到更优地址就切换。
      */
     private void preferUsbAsync() {
         if (preferring) return;
@@ -1405,43 +1417,60 @@ public class MainActivity extends Activity {
             public void run() {
                 String best = null;
                 try {
-                    List<String> cands = candidateIps();
-                    for (int k = 0; k < cands.size(); k++) {
-                        if (tcpAlive(cands.get(k))) {
-                            best = cands.get(k);
-                            break;
-                        }
-                    }
+                    best = discover();
+                } catch (Throwable t) {
+                    Log.w(TAG_NET, "prefer usb discover crashed", t);
                 } finally {
                     preferring = false;
                 }
-                if (best == null) return;
-                final String ip = best;
+                if (best == null || best.indexOf(':') <= 0) return;
+                final String addr = best;
+                final String ip = addr.substring(0, addr.indexOf(':'));
                 if (base != null && base.contains(ip + ":")) return;   // 已经是最优地址
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
-                        base = "http://" + ip + ":" + PORT;
-                        getSharedPreferences(PREF, MODE_PRIVATE)
-                                .edit().putString(KEY_IP, ip).apply();
-                        load();
-                        // 麦克风在跑（含省电待机）的话，让它改用新的（USB）地址
-                        micHost = ip;
-                        if ((MicService.running || MicService.standby) && micAutoStartEnabled())
-                            startMicService();
-                        // v1.03：摄像头以前只在这里没收到通知，仍挂在旧 WiFi 上，
-                        // 看板链路就一直写 WiFi。只推首选地址，不重启推流服务。
-                        if (CamService.running) CamService.preferHost(ip);
+                        applyFound(addr);
                     }
                 });
             }
         }).start();
     }
 
+    /** v1.70：USB 网络共享网卡所在子网的地址前缀（如 "10.157.26."）；没有则返回空串。
+     *  用于 discover() 优先采用 USB 共享网段返回的电脑地址，以及记住上次 USB 电脑 IP。 */
+    private String usbTetherPrefix() {
+        try {
+            Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+            while (ifs != null && ifs.hasMoreElements()) {
+                NetworkInterface ni = ifs.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String name = ni.getName() == null ? "" : ni.getName().toLowerCase();
+                String dn = ni.getDisplayName() == null ? "" : ni.getDisplayName().toLowerCase();
+                boolean usb = name.startsWith("rndis") || name.startsWith("usb")
+                        || dn.contains("rndis") || dn.contains("usb");
+                if (!usb) continue;
+                Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (!(a instanceof Inet4Address)) continue;
+                    String ip = a.getHostAddress();
+                    int i = ip.lastIndexOf('.');
+                    if (i > 0) return ip.substring(0, i + 1);
+                }
+            }
+        } catch (Exception e) {
+            // 拿不到就按没有 USB 共享处理
+        }
+        return "";
+    }
+
     /** 广播一轮 + TCP 候选兜底。**只负责找**，不碰 base / UI / 定时器（v1.62 重构）：
      *  返回 "ip:port"，找不到返回 null，由 reconnectAsync 统一收尾。 */
     private String discover() {
-        String found = null;
+        String first = null;       // 第一个响应（可能是 WiFi）
+        String usbBest = null;     // USB 网络共享网段返回的电脑地址（优先）
+        String usbPrefix = usbTetherPrefix();
         DatagramSocket sock = null;
         try {
             sock = new DatagramSocket();
@@ -1470,11 +1499,19 @@ public class MainActivity extends Activity {
                     }
                     String resp = new String(r.getData(), 0, r.getLength(), "UTF-8").trim();
                     if (resp.startsWith("AGENTDASH!")) {
-                        found = resp.substring(10).trim();
-                        break;
+                        String addr = resp.substring(10).trim();
+                        if (first == null) first = addr;
+                        // v1.70：USB 共享网段回来的地址优先；收到 WiFi 响应不马上返回，
+                        // 同一轮里再等一会儿 USB 那条（电脑重连后不再被 WiFi 抢走）。
+                        if (!usbPrefix.isEmpty() && addr.startsWith(usbPrefix)) {
+                            usbBest = addr;
+                            break;
+                        }
+                        if (usbPrefix.isEmpty()) break;   // 没有 USB 共享可优先，取首个
                     }
                 }
-                if (found != null) break;
+                if (usbBest != null) break;
+                if (first != null) break;   // 本轮没有 USB 响应：用第一个（WiFi 兜底），不空等 4 秒
             }
         } catch (Exception e) {
             // 忽略，下面统一当没找到处理
@@ -1482,6 +1519,7 @@ public class MainActivity extends Activity {
             if (sock != null) sock.close();
         }
 
+        String found = usbBest != null ? usbBest : first;
         // 广播没回应（路由器隔离 / USB 那条路广播不通）→ 直接 TCP 试几个固定地址。
         // 只要插着 USB 线、开了 USB 网络共享，这条路一定能通。
         if (found == null) {
@@ -1537,6 +1575,12 @@ public class MainActivity extends Activity {
     private List<String> candidateIps() {
         Set<String> out = new LinkedHashSet<String>();
         for (int k = 0; k < USB_FALLBACK.length; k++) out.add(USB_FALLBACK[k]);
+        // v1.70：上次走 USB 共享连上的电脑地址排最前（广播被挡时的兜底）。
+        try {
+            String lastUsb = getSharedPreferences(PREF, MODE_PRIVATE).getString(KEY_USB_IP, "");
+            if (lastUsb != null && lastUsb.length() > 0) out.add(lastUsb);
+        } catch (Throwable ignored) {
+        }
         try {
             Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
             while (ifs != null && ifs.hasMoreElements()) {

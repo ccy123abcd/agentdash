@@ -1897,3 +1897,16 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
   没有新增文案，`st_closed` / `st_error` 中英键都在，`check_parity()` 四项全空。
 - 闸门 `tools/test_cam_rail_closed_v169.py` 11/11（含关闭后 `peer_closed` 的真实状态回放）。
   本版只提交共享看板，不重打 Python 五件；Rust 线同步发 r0.32 让手机端拿到该修复。
+
+## v1.69 → v1.70 · 2026-12-23
+
+- **手机端重连后优先 USB 网络共享**（用户 2026-12-23：电脑重启/重连后手机一直挂在 WiFi，USB 明明插着）：
+  - `discover()` 以前取 UDP 第一个响应，`255.255.255.255` 走默认路由 WiFi 往往先回 → 一直选 WiFi。
+    现在收集响应时**优先采用 USB 共享网段（rndis/usb 网卡前缀）返回的电脑地址**，同一轮里再等一会儿 USB 那条；
+    没有 USB 响应才用第一个（WiFi 兜底），没有 USB 共享网卡时行为与原来一致。
+  - `preferUsbAsync()` 改走 `discover()`：原来 TCP 只试各网段 `.1/.168`，找不到 DHCP 分配的电脑地址（如 `.65`），等于没生效。
+  - 页面从离线恢复在线（`pcState(true)` 翻转）时也重新选路；`applyFound()` 记住走 USB 时的电脑地址（`last_usb_ip`）给 TCP 兜底优先试。
+  - 启动、重连、点亮屏幕都会走同一套 USB 优先逻辑。
+- 真机实测：v1.70 安装后启动时 `last_ip=192.168.1.103`（WiFi），logcat `found 10.157.26.65:18865` 立即切到 USB，
+  电脑端 `/api/stats` 麦克风 `client=10.157.26.111, link=usb`。
+- 闸门 `tools/test_v170_usb_prefer.py`；`tools/test_v162_heal.py` 35/35、`tools/test_v160_discover.py` 15/15。

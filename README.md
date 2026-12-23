@@ -91,6 +91,7 @@
 | v1.67 | fix(server): 图标请求 ?k= 优先于 _authed，修 v1.66 未覆盖的 pair_auth fail 自锁（v1.67） | 已提交 + tag；详见 CHANGELOG |
 | v1.68 | fix(phone): 「正在寻找电脑」页按系统语言单语显示（中文/英文不再混排）（v1.68） | 已提交 + tag；详见 CHANGELOG |
 | v1.69 | fix(rail): 摄像头关闭显示黄色关闭态而非异常 | 已提交 + tag；详见 CHANGELOG |
+| v1.70 | fix(phone): 重连后优先 USB 网络共享（discover 优先 USB 网段响应 + 恢复在线重新选路） | 已提交 + tag；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
