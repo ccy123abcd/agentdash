@@ -126,6 +126,11 @@ fn dispatch_post(req: &Request) -> Response {
     if p == "/api/pair/confirm" {
         return pair_confirm(req);
     }
+    // r0.50：窗口管家（记忆 / 不再记忆 / 恢复 / 忘记某个软件），桌面窗口「窗口管家」页调用。
+    if p.starts_with("/api/wk/") {
+        if !authed(req) { return forbidden(); }
+        return wk_post(req);
+    }
     // r0.43：内存释放接口。深度释放会临时提权，普通一键释放永远普通权限。
     if p == "/api/memory/free" {
         if !authed(req) { return forbidden(); }
@@ -280,6 +285,47 @@ fn dispatch_post(req: &Request) -> Response {
     Response::json(404, "{\"error\":\"not found\"}")
 }
 
+/// r0.50：窗口管家写入类接口。返回统一 `{"ok":...}`，错误用短码交给前端映射文案，
+/// 不暴露本机路径。remember/forget 用的是 window_keeper 的「最近前台窗口」快照，
+/// 所以用户在桌面窗口里点按钮时，目标仍是刚才点过的那个软件窗口。
+fn wk_post(req: &Request) -> Response {
+    let p = req.path.as_str();
+    use crate::window_keeper::{forget_current, remember_current, restore_all, ForgetErr, RememberErr};
+    if p == "/api/wk/remember" {
+        return match remember_current() {
+            Ok(proc) => Response::json(200, &format!(
+                "{{\"ok\":true,\"process\":{}}}", crate::json::escape(&proc))),
+            Err(RememberErr::NoTarget) => Response::json(200, "{\"ok\":false,\"error\":\"no_target\"}"),
+            Err(RememberErr::SaveFailed) => Response::json(200, "{\"ok\":false,\"error\":\"save_failed\"}"),
+        };
+    }
+    if p == "/api/wk/forget" {
+        return match forget_current() {
+            Ok(proc) => Response::json(200, &format!(
+                "{{\"ok\":true,\"process\":{}}}", crate::json::escape(&proc))),
+            Err(ForgetErr::NoTarget) => Response::json(200, "{\"ok\":false,\"error\":\"no_target\"}"),
+            Err(ForgetErr::NotMemorized) => Response::json(200, "{\"ok\":false,\"error\":\"not_memorized\"}"),
+            Err(ForgetErr::SaveFailed) => Response::json(200, "{\"ok\":false,\"error\":\"save_failed\"}"),
+        };
+    }
+    if p == "/api/wk/restore" {
+        let n = restore_all();
+        return Response::json(200, &format!("{{\"ok\":true,\"count\":{}}}", n));
+    }
+    if p == "/api/wk/forget-one" {
+        let proc = crate::json::parse(&req.body)
+            .and_then(|v| v.get("process").and_then(|x| x.as_str()).map(|s| s.to_string()))
+            .unwrap_or_default();
+        if proc.is_empty() {
+            return Response::json(200, "{\"ok\":false,\"error\":\"no_target\"}");
+        }
+        let ok = crate::window_keeper::forget(&proc);
+        return Response::json(200, &format!(
+            "{{\"ok\":{},\"process\":{}}}", ok, crate::json::escape(&proc)));
+    }
+    Response::json(404, "{\"error\":\"not found\"}")
+}
+
 pub fn dispatch(req: &Request) -> Response {
     let p = req.path.as_str();
 
@@ -411,6 +457,8 @@ pub fn dispatch(req: &Request) -> Response {
         "/api/hermes/hook" => Response::json(200, &crate::hermes_hook::status_json()),
         "/api/update/status" => Response::json(200, &crate::updater::state_json()),
         "/api/memory/status" => Response::json(200, &crate::memory::status_json()),
+        // r0.50：窗口管家状态（已记忆列表 + 最近可记忆窗口），桌面窗口「窗口管家」页用。
+        "/api/wk/status" => Response::json(200, &crate::window_keeper::status_json()),
         "/api/diag/preview" => Response::json(200, &crate::diagnostics::preview()),
         "/api/folder" => {
             let (code, body) = crate::launcher::folder_json(req.query_param("path"));
@@ -467,9 +515,12 @@ fn serve_index(req: &Request) -> Response {
 
     // 和 Python server.py 一样的占位符注入
     let ua = req.header("User-Agent").unwrap_or("").to_ascii_lowercase();
-    let desktop = !["android", "iphone", "ipad", "windows phone", "mobile"]
+    let mut desktop = !["android", "iphone", "ipad", "windows phone", "mobile"]
         .iter().any(|x| ua.contains(x));
     let play = ua.contains("play/1");
+    // r0.50：桌面 APP 窗口（--desktop-app 加载 /?app=1）注入外壳开关 __AGENT_APP__。
+    let app_mode = req.query_param("app").map(|v| v == "1").unwrap_or(false);
+    if app_mode { desktop = true; }
     let default_loc = config::locale();
     let loc = req.query_param("lang").unwrap_or(&default_loc);
     let strings = config::ui_strings(loc);
@@ -478,6 +529,7 @@ fn serve_index(req: &Request) -> Response {
     html = html.replace("__AGENT_HOSTS__", &config::hosts_csv());
     html = html.replace("__AGENT_DESKTOP__", if desktop { "true" } else { "false" });
     html = html.replace("__AGENT_PLAY__", if play { "true" } else { "false" });
+    html = html.replace("__AGENT_APP__", if app_mode { "true" } else { "false" });
     html = html.replace("__I18N__", &strings);
 
     // r0.29：电脑浏览器直接打开 http://127.0.0.1:<端口>/ 时 URL 没有 ?k=token，

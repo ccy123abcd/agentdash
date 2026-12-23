@@ -293,7 +293,23 @@ fn phone_url() -> String {
     }
 }
 
-fn open_desktop() { unsafe { shell_open("open", &local_url("/desktop")); } }
+/// r0.50：打开桌面 APP 窗口（`--desktop-app` 子进程），不再用浏览器打开 /desktop。
+/// 托盘左键双击 / 托盘「电脑端主界面」走这里；右键「打开看板」仍走 open_dashboard() 浏览器。
+fn open_desktop() {
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+    let mut cmd = Command::new(exe);
+    cmd.arg("--desktop-app");
+    #[cfg(windows)]
+    {
+        // DETACHED_PROCESS(0x8) | CREATE_NEW_PROCESS_GROUP(0x200)：不弹控制台、独立于托盘进程。
+        cmd.creation_flags(0x0000_0008 | 0x0000_0200);
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    }
+    let _ = cmd.spawn();
+}
 fn open_dashboard() { unsafe { shell_open("open", &local_url("/")); } }
 fn open_setup() { unsafe { shell_open("open", &local_url("/setup")); } }
 fn open_license() {

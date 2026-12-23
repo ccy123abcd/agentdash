@@ -14,6 +14,7 @@ mod bridge_service;
 mod claude_l0;
 mod config;
 mod config_store;
+mod desktop;
 mod diagnostics;
 mod discovery;
 mod events;
@@ -61,6 +62,11 @@ fn main() {
     }
     if let Some(code) = workbuddy_hook::run_cli(&args) {
         std::process::exit(code);
+    }
+    // r0.50：桌面 APP 窗口子进程（托盘左键双击 / 「电脑端主界面」拉起）。
+    // 只开窗口，不起 HTTP/托盘/看门狗；关闭窗口即退出本进程，主进程服务不受影响。
+    if args.iter().any(|a| a == "--desktop-app") {
+        std::process::exit(desktop::run());
     }
     // r0.16：USB 共享自动开启单次巡检（闸门/排查用），不启动任何服务/线程。
     if args.iter().any(|a| a == "--tether-once") {

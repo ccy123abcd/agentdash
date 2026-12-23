@@ -10,6 +10,9 @@ description = "AgentDash 电脑端 Rust 移植版（独立版本线 r0.xx）"
 cpal = "0.15"
 # r0.10：兑换码清单验签（只验签，无私钥），与 Python voucher_core 同一套 Ed25519
 ed25519-dalek = { version = "2", default-features = false, features = ["alloc"] }
+# r0.50：桌面窗口（tao 事件循环 + wry/WebView2 承载看板页面），让电脑端有正式 APP 窗口
+tao = "0.37"
+wry = { version = "0.57", default-features = false }
 sha2 = "0.10"
 windows-sys = { version = "0.52", features = [
     "Win32_Foundation",

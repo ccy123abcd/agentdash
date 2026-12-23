@@ -1,5 +1,21 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.50 · 2026-12-23 · 桌面 APP 窗口：看板 + 设置 + 窗口管家 + 一键整理内存 + 更新合进同一个原生窗口
+- **用户需求（2026-12-23）**：电脑端不能再靠浏览器凑合——托盘左键双击要打开一个正式的桌面窗口（Rust 版），把看板卡片、设置页、记忆窗口位置小工具、一键整理内存、版本更新放在同一个窗口里；托盘右键「打开看板」可以保留（浏览器打开手机风格看板）。
+- **改动**：
+  - `rust/Cargo.toml`：新增 `tao = "0.37"`、`wry = { version = "0.57", default-features = false }`（Windows 走系统自带 WebView2 运行时，不额外捆绑浏览器内核）。
+  - `rust/src/desktop.rs`（新增）：`--desktop-app` 子进程入口。tao 创建 1280×820（最小 980×640）原生窗口，wry/WebView2 加载 `http://127.0.0.1:<端口>/?app=1&_=<时间戳>&k=<token>`；命名事件 `Local\AgentDashDesktopFocus` 做单实例（再次双击托盘只把已有窗口提到前台并退出）；WebView2 用户数据目录放 `%LOCALAPPDATA%\AgentDashRust\WebView2`（装到 Program Files 也可写，闸门可用 `AGENTDASH_RUST_WEBVIEW_DIR` 覆盖）；站外链接交给系统默认浏览器；关闭窗口只退出该子进程，HTTP/托盘/窗口管家仍在主进程运行；WebView2 不可用时退回默认浏览器打开同一地址。
+  - `rust/src/main.rs`：新增 `mod desktop` 与 `--desktop-app` 早退分支（不起服务/托盘/看门狗）。
+  - `rust/src/tray.rs`：`open_desktop()` 改为 `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` 拉起 `agentdash-rust.exe --desktop-app`；托盘左键双击（`WM_LBUTTONDBLCLK`）与「连接与修复 → 打开桌面窗口」都走它；右键「打开看板」仍走浏览器 `/`，`update_click()` 未改。
+  - `rust/src/api.rs`：`serve_index` 注入 `__AGENT_APP__`（仅 `?app=1` 为 true，普通浏览器/手机为 false）；新增 `GET /api/wk/status` 与 `POST /api/wk/remember`、`/api/wk/forget`、`/api/wk/restore`、`/api/wk/forget-one`（全部要 token；只回进程名与矩形，不回路径）。
+  - `rust/src/window_keeper.rs`：新增 `enabled()`、`status_json()`（空表时按需从配置加载）；`forget()` 去掉 dead_code 标注供「忘记某个软件」用。
+  - `rust/src/icon.rs`：新增 `window_icon_rgba()`（从随包 `agent.ico` 取 64px 图标给窗口）。
+  - `dashboard/index.html`：`APP = __AGENT_APP__`；`html[data-app="1"]` 桌面外壳——宽侧栏带文字标签（看板/启动/系统/日志/媒体/窗口管家/设置）+ 顶部快捷条（当前页名、版本、内存状态、一键整理内存、更新状态/更新按钮）+ 新增「窗口管家」页（记忆当前窗口位置 / 不再记忆 / 恢复全部 / 已记忆列表 + 逐个忘记）；APP 模式不自动全屏；设置页与窗口管家页按钮在 APP 模式略放大；手机端与电脑浏览器原看板不受影响。
+  - `dashboard/i18n.py` 与 `rust/assets/ui_zh.json` / `ui_en.json`：新增 17 个中英 key（`app_brand`、`tab_*`、`wk_page_*`、`wk_last_target`、`wk_no_target`、`wk_forget_one`、`wk_count`、`wk_none_restored`），`tray_home` 文案改为「打开桌面窗口 / Open desktop window」；`check_parity()` 四项全空。
+- **边界**：未改更新链/内存算法/APK/Python 线；窗口是独立子进程，自动更新就地安装时 `taskkill /IM agentdash-rust.exe` 会一并关掉已打开的桌面窗口，装完重启后需再双击托盘打开（服务与运行态不受影响）。
+- **验证**：`cargo test` 串行 148 passed / 1 ignored；闸门 `tools/test_rust_v050.py`（静态契约 + 隔离实例 `?app=1` 注入/`/api/wk/*` 实测）；真实开窗截图核对中英文/看板/设置/窗口管家/最小尺寸 + 单实例 + WM_CLOSE 退出已在沙箱外用任务计划手动完成（WebView2 渲染器在工具沙箱内无法起子进程会白屏，闸门不重复开窗）。
+- **回滚**：`git reset --hard rv0.49`。
+
 ## r0.49 · 2026-12-23 · 更新三档模式（手动/自动下载/全自动）+ 一次确认静默安装；托盘更新行改为打开看板
 - **用户反馈（2026-12-23）**：①托盘菜单那行「r0.46 · 有更新可用 r0.48」点了没反应；②想要常见软件的三档更新方式（点击安装 / 自动下载但不自动安装 / 全自动下载并安装）；③点了问一次就静默装完，不要二次确认；④托盘气泡不要做，打开界面能看到更新状态就行。
 - **根因**：托盘 `ID_UPDATE` 点击只调 `check_json()` 再 `notify("发现新版本，请到看板设置页更新")`，不打开看板、不下载也不安装，气泡在 Win11 常被折叠/忽略 → 看起来完全没反应；看板流程还要两次确认（下载确认 + 安装确认）。

@@ -386,6 +386,32 @@ fn build_png(path: &str) -> Option<Vec<u8>> {
     Some(png_encode(px.w as u32, px.h as u32, &px.rgba))
 }
 
+/// r0.50：桌面 APP 窗口图标（从随包 agent.ico / 托盘图标取 64px RGBA）。
+/// 返回 (rgba, width, height)；拿不到返回 None（窗口用系统默认图标，不阻塞打开）。
+pub fn window_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
+    let dash = crate::config::dashboard_dir();
+    let root = crate::config::repo_root();
+    let candidates = [
+        dash.join("agent.ico"),
+        dash.join("icons").join("tray.ico"),
+        root.join("dashboard").join("agent.ico"),
+        crate::config::assets_dir().join("tray.ico"),
+    ];
+    for p in &candidates {
+        if !p.is_file() {
+            continue;
+        }
+        if let Some(px) = icon_from_path(&p.to_string_lossy(), 64) {
+            if px.w > 0 && px.h > 0
+                && px.rgba.len() == (px.w as usize) * (px.h as usize) * 4
+            {
+                return Some((px.rgba, px.w as u32, px.h as u32));
+            }
+        }
+    }
+    None
+}
+
 /// 返回 PNG 字节；拿不到就返回 None。
 pub fn icon_png(path: &str) -> Option<Vec<u8>> {
     let st = fs::metadata(path).ok()?;

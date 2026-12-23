@@ -412,6 +412,13 @@
 - `index.html`：`memResultTip()` 传 `total`/`trimmed`/`processed`/`skipped`。`i18n.py` 与 `rust/assets/ui_*.json`：`mem_status` 主显已用/全部；「释放」改「整理」；提示补全部与计数；中英同提交，parity 四项空。`tray.rs` 托盘通知补 `{total}/{trimmed}/{processed}/{skipped}`。
 - 实测：修剪 1871 MB / 处理 39 个，已用 8461→7318 MB（5s）→7669 MB（60s），无回涨尖峰。边界：权限组合、跳过名单、自动清理默认关、深度提权、更新链均未改。闸门 `tools/test_rust_v048.py`。
 
+### r0.50（2026-12-23）：桌面 APP 窗口（看板 + 设置 + 窗口管家 + 一键整理内存 + 更新合一）
+- 用户拍板：电脑端要有正式桌面窗口，不再用浏览器凑合；托盘左键双击打开新窗口，右键「打开看板」保留浏览器。
+- `src/desktop.rs`：`--desktop-app` 子进程（tao + wry/WebView2），加载 `/?app=1&_=<ts>&k=<token>`；命名事件单实例；数据目录 `%LOCALAPPDATA%\AgentDashRust\WebView2`（`AGENTDASH_RUST_WEBVIEW_DIR` 可覆盖）；站外链接走系统浏览器；WebView2 失败退回浏览器；关闭窗口只退子进程。
+- `tray.rs open_desktop()` 改为拉起 `--desktop-app`；`WM_LBUTTONDBLCLK` 表达式不变。`api.rs` 注入 `__AGENT_APP__` + `/api/wk/*` 五个接口（status/remember/forget/restore/forget-one，均要 token）。
+- `index.html`：`html[data-app="1"]` 宽侧栏 + 顶部快捷条 + 窗口管家页；APP 模式禁自动全屏。`i18n.py` 新增 17 个中英 key，`tray_home` 改为「打开桌面窗口」。
+- 注意：WebView2 渲染器在 WorkBuddy 工具沙箱内无法正常创建子进程（页面白屏、JS 不执行），真机开窗验证要在沙箱外（任务计划 + explorer 拉起）跑；闸门 `tools/test_rust_v050.py`。
+
 ### 与 Hermes 原型的关系（2026-12-14 用户拍板：一条线融合）
 - 用户此前让 Hermes 写过一份 Rust 音视频桥原型（`agentdash-rust-hermes-20261214.zip`，
   风险调研收录在 `rust/HERMES-RISK.md`）。用户定方向：**以本 rust/ 为主线融合，

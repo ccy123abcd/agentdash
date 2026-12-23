@@ -153,6 +153,41 @@ pub fn list_memorized() -> Vec<String> {
     names
 }
 
+/// r0.50：窗口管家当前是否在自动恢复（没被托盘「退出窗口管家」停掉，也没被闸门关掉）。
+pub fn enabled() -> bool {
+    env::var("AGENTDASH_RUST_WK").ok().as_deref() != Some("off") && !STOP.load(Ordering::Relaxed)
+}
+
+/// r0.50：窗口管家状态 JSON（桌面窗口「窗口管家」页用）：
+/// `{"enabled":true,"last":{"process":"patina","x":..,"y":..,"w":..,"h":..}|null,"items":[...]}`。
+/// 只暴露进程名与矩形，不暴露配置文件路径等本机绝对路径。
+pub fn status_json() -> String {
+    // 闸门隔离实例没跑 start() 时内存表是空的：这里按需从配置读一次。
+    let empty = store().lock().map(|s| s.is_empty()).unwrap_or(true);
+    if empty {
+        load();
+    }
+    let mut items: Vec<(String, Rect)> = match store().lock() {
+        Ok(s) => s.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+        Err(_) => Vec::new(),
+    };
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    let arr = items
+        .iter()
+        .map(|(p, r)| format!(
+            "{{\"process\":{},\"x\":{},\"y\":{},\"w\":{},\"h\":{}}}",
+            crate::json::escape(p), r.x, r.y, r.w, r.h))
+        .collect::<Vec<_>>()
+        .join(",");
+    let last = match last_target() {
+        Some((p, r)) => format!(
+            "{{\"process\":{},\"x\":{},\"y\":{},\"w\":{},\"h\":{}}}",
+            crate::json::escape(&p), r.x, r.y, r.w, r.h),
+        None => "null".to_string(),
+    };
+    format!("{{\"enabled\":{},\"last\":{},\"items\":[{}]}}", enabled(), last, arr)
+}
+
 /// 写回配置文件（原子替换，避免半截 JSON）。
 pub fn save() -> bool {
     let snapshot = {
@@ -514,6 +549,24 @@ mod tests {
             *s = parse_config(txt);
         }
         assert_eq!(list_memorized(), vec!["patina".to_string(), "weixin".to_string()]);
+        std::env::remove_var("AGENTDASH_RUST_WK_CONFIG");
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn status_json_lists_items_and_hides_paths() {
+        let tmp = std::env::temp_dir().join("wk-status-json-test.json");
+        std::env::set_var("AGENTDASH_RUST_WK_CONFIG", &tmp);
+        let _ = std::fs::remove_file(&tmp);
+        std::fs::write(&tmp, r#"{"apps":[{"process":"weixin","x":15,"y":196,"w":1103,"h":986}]}"#).unwrap();
+        load();
+        let s = status_json();
+        assert!(s.contains("\"process\":\"weixin\""), "{}", s);
+        assert!(s.contains("\"enabled\":true"), "{}", s);
+        assert!(s.contains("\"items\":["), "{}", s);
+        // 不暴露配置文件路径 / 本机绝对路径。
+        assert!(!s.contains("wk-status-json-test"), "{}", s);
+        assert!(!s.contains(":\\\\"), "{}", s);
         std::env::remove_var("AGENTDASH_RUST_WK_CONFIG");
         let _ = std::fs::remove_file(&tmp);
     }

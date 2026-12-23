@@ -654,19 +654,73 @@ html[data-theme="light"] .pill.off,
 html[data-theme="light"] .cbtn.on,
 html[data-theme="light"] .micBar.on .micBtn{background:#fdecec;border-color:#e8b4b6;color:var(--red)}
 html[data-theme="light"] .app.dead{border-color:#e8b4b6}
+
+/* ---- r0.50：桌面 APP 窗口（--desktop-app 加载 /?app=1，服务端注入 __AGENT_APP__）------
+   只在桌面窗口里生效（html[data-app="1"]）：宽侧栏带文字标签、顶部快捷条（内存 / 更新）、
+   窗口管家页。手机端与电脑浏览器打开的原看板完全不受影响。 */
+#appBar{display:none}
+.tab .tlab{display:none}
+.railBrand{display:none}
+html[data-app="1"] #rail{width:178px;flex:0 0 178px;align-items:stretch;padding:12px 10px 10px;gap:8px}
+html[data-app="1"] .railBrand{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;
+  letter-spacing:.4px;padding:2px 6px 10px;color:var(--tx);white-space:nowrap}
+html[data-app="1"] .railBrand i{width:8px;height:8px;border-radius:50%;background:var(--grn);display:block;
+  box-shadow:0 0 8px rgba(46,160,67,.7)}
+html[data-app="1"] #rail .tabs{gap:4px;align-items:stretch}
+html[data-app="1"] .tab{width:100%;height:38px;justify-content:flex-start;gap:10px;padding:0 10px;
+  border-radius:9px;background:transparent;border:1px solid transparent}
+html[data-app="1"] .tab:hover{background:#0c0f13}
+html[data-app="1"] .tab.on{background:#0e1c12;border-color:#1f6f3f}
+html[data-app="1"] .tab .tlab{display:block;font-size:12.5px;color:var(--mu);letter-spacing:.3px;white-space:nowrap}
+html[data-app="1"] .tab.on .tlab{color:var(--tx)}
+html[data-app="1"] .tab svg{width:16px;height:16px}
+html[data-app="1"] #rail .rstat{align-items:flex-start;gap:4px;padding:0 6px}
+html[data-app="1"] #rail .rhost{font-size:11px;max-width:100%}
+html[data-app="1"] #rail .rconn{font-size:10px}
+html[data-app="1"] #rail .rup{font-size:10px}
+html[data-app="1"] #rail .riows{flex-direction:row;flex-wrap:wrap;justify-content:flex-start;gap:8px}
+html[data-app="1"] #rail .ri{width:auto;font-size:10px;gap:4px}
+html[data-app="1"] #rail .ri svg{width:14px;height:14px}
+html[data-app="1"] #appBar{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  height:46px;flex:0 0 46px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--rail);
+  position:relative;z-index:3}
+#appBar .abL{display:flex;align-items:center;gap:8px;min-width:0}
+#appBar .abTitle{font-size:13px;font-weight:600;letter-spacing:.3px;white-space:nowrap}
+#appBar .abVer{font-size:10.5px;color:var(--mu);border:1px solid var(--line);border-radius:10px;padding:1px 8px;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+#appBar .abR{display:flex;align-items:center;gap:8px;min-width:0}
+#appBar .abMem{font-size:11px;color:var(--mu);white-space:nowrap;font-variant-numeric:tabular-nums}
+#appBar .abUpd{font-size:11px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+#appBar .sbtn{font-size:11px;padding:5px 10px;flex:0 0 auto}
+#appBar .sbtn.hot{font-weight:700;box-shadow:0 0 0 2px rgba(46,160,67,.35),0 0 10px rgba(46,160,67,.45);
+  animation:updPulse 1.6s ease-in-out infinite}
+html[data-app="1"] .page{top:46px;padding:14px 16px}
+/* 窗口管家页 */
+.wkList{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.wkRow{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);
+  border-radius:9px;background:var(--card2)}
+.wkRow .wkn{font-size:12px;color:var(--tx);min-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wkRow .wkp{font-size:10.5px;color:var(--mu);flex:1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wkRow .sbtn{font-size:10.5px;padding:4px 9px;flex:0 0 auto}
+.wkEmpty{font-size:11px;color:var(--dim);padding:8px 2px}
+#wkMsg{min-height:16px}
+html[data-app="1"] #appBar .sbtn{font-size:11.5px;padding:6px 12px}
+html[data-app="1"] .setSec .sbtn{font-size:11.5px;padding:6px 12px}
 </style>
 </head>
 <body>
 <div id="app">
 
   <nav id="rail">
+    <div class="railBrand"><i></i><span data-i18n="app_brand">AgentDash 灵枢</span></div>
     <div class="tabs">
-      <div class="tab on" data-p="status"><div class="bars"><i style="height:5px"></i><i style="height:9px"></i><i style="height:12px"></i></div></div>
-      <div class="tab" data-p="launch"><div class="grid"><i></i><i></i><i></i><i></i></div></div>
-      <div class="tab" data-p="system"><div class="chip"><i></i></div></div>
-      <div class="tab" data-p="log"><div class="lines"><i></i><i></i><i></i></div></div>
-      <div class="tab" data-p="media"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>
-      <div class="tab" data-p="settings"><svg viewBox="0 0 24 24"><path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64l-2.11-1.65zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></div>
+      <div class="tab on" data-p="status"><div class="bars"><i style="height:5px"></i><i style="height:9px"></i><i style="height:12px"></i></div><span class="tlab" data-i18n="tab_status">看板</span></div>
+      <div class="tab" data-p="launch"><div class="grid"><i></i><i></i><i></i><i></i></div><span class="tlab" data-i18n="tab_launch">启动</span></div>
+      <div class="tab" data-p="system"><div class="chip"><i></i></div><span class="tlab" data-i18n="tab_system">系统</span></div>
+      <div class="tab" data-p="log"><div class="lines"><i></i><i></i><i></i></div><span class="tlab" data-i18n="tab_log">日志</span></div>
+      <div class="tab" data-p="media"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg><span class="tlab" data-i18n="tab_media">媒体</span></div>
+      <div class="tab" data-p="wk"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3V5zm2 2v2h14V7H5zm0 4v6h6v-6H5zm8 0v6h6v-6h-6z"/></svg><span class="tlab" data-i18n="tab_wk">窗口管家</span></div>
+      <div class="tab" data-p="settings"><svg viewBox="0 0 24 24"><path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64l-2.11-1.65zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg><span class="tlab" data-i18n="tab_settings">设置</span></div>
     </div>
     <div class="spacer"></div>
     <div class="rstat">
@@ -692,6 +746,20 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
   </nav>
 
   <main>
+    <!-- r0.50：桌面 APP 窗口顶部快捷条（只在 html[data-app="1"] 显示）：当前页名 + 版本 +
+         内存状态 / 一键整理内存 + 更新状态 / 更新按钮。 -->
+    <header id="appBar">
+      <div class="abL">
+        <span class="abTitle" id="abTitle" data-i18n="tab_status">看板</span>
+        <span class="abVer" id="abVer">--</span>
+      </div>
+      <div class="abR">
+        <span class="abMem" id="abMem">--</span>
+        <span class="sbtn grn" id="abMemFree" data-i18n="mem_free">一键整理内存</span>
+        <span class="abUpd" id="abUpd">--</span>
+        <span class="sbtn" id="abUpdBtn" data-i18n="set_check_update">检查更新</span>
+      </div>
+    </header>
     <section class="page on" id="p-status">
       <div class="board" id="board">
           <div class="card" data-blk="mem">
@@ -932,6 +1000,33 @@ html[data-theme="light"] .app.dead{border-color:#e8b4b6}
           <div class="vbtn" id="muteBtn">
             <svg viewBox="0 0 24 24" id="muteIco"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
           </div>
+        </div>
+      </div>
+    </section>
+    <!-- r0.50：窗口管家页（桌面 APP 窗口内）。接口 /api/wk/* 读写同一份 window-keeper.json，
+         与托盘「记忆窗口位置小工具」菜单共用配置，不另起一套。 -->
+    <section class="page" id="p-wk">
+      <div class="hd">
+        <div><h1 data-i18n="wk_page_title">窗口管家</h1>
+          <div class="sub" data-i18n="wk_page_sub">记住每个软件摆好的窗口位置，下次打开自动还原</div></div>
+      </div>
+      <div class="setcol" style="overflow-y:auto;gap:12px">
+        <div class="setSec">
+          <div class="setSecHd"><span data-i18n="wk_page_ops">操作</span>
+            <span class="setSecTip" id="wkState"></span></div>
+          <div class="setSecHint" data-i18n="wk_page_hint">先点一下目标软件窗口，再回到这里点「记忆当前窗口位置」；以后它每次打开都会自动回到这个位置。</div>
+          <div class="langRow" style="flex-wrap:wrap">
+            <span class="sbtn grn" id="wkRemember" data-i18n="wk_remember">记忆当前窗口位置</span>
+            <span class="sbtn" id="wkForget" data-i18n="wk_forget">不再记忆这个窗口位置</span>
+            <span class="sbtn" id="wkRestore" data-i18n="wk_restore">恢复记忆的窗口位置</span>
+          </div>
+          <div class="setSecHint" id="wkLast">--</div>
+          <div class="setSecHint" id="wkMsg"></div>
+        </div>
+        <div class="setSec">
+          <div class="setSecHd"><span data-i18n="wk_list">当前记忆位置的软件</span>
+            <span class="setSecTip" id="wkCount"></span></div>
+          <div class="wkList" id="wkList"></div>
         </div>
       </div>
     </section>
@@ -1257,6 +1352,11 @@ try { DESKTOP = __AGENT_DESKTOP__; } catch(_) { DESKTOP = false; }
 // 其余功能、界面、兑换码、试用全部一致。禁止改两份代码 —— 只认这个开关。
 let PLAY = false;
 try { PLAY = __AGENT_PLAY__; } catch(_) { PLAY = false; }
+// r0.50：桌面 APP 窗口开关。Rust 端 --desktop-app 加载 /?app=1，服务端注入 __AGENT_APP__=true；
+// 浏览器 / 手机 / file:// 一律 false。开启后切到宽侧栏 + 顶部快捷条 + 窗口管家页。
+let APP = false;
+try { APP = __AGENT_APP__; } catch(_) { APP = false; }
+if (APP) document.documentElement.setAttribute('data-app', '1');
 if (!DESKTOP) {
   // 只隐藏电脑专属项，不删整个面板（手机要能输码）
   ['licBuy', 'licRebind', 'licCopy'].forEach(function(id){
@@ -1364,6 +1464,7 @@ document.addEventListener('visibilitychange', () => {
 // 浏览器直开（未安装成 PWA）时，第一次点击尝试进全屏 + 锁横屏
 let fsTried = false;
 async function goFullscreen(){
+  if (APP) return;               // r0.50：桌面 APP 窗口保持窗口模式，不自动全屏
   if (fsTried) return;
   fsTried = true;
   if (window.matchMedia('(display-mode: fullscreen)').matches) return;
@@ -1394,6 +1495,9 @@ function showPage(name){
   // v0.19：状态页从隐藏变可见之后宽度才量得到，切回来必须重算一次网格。
   // 否则在设置页改过模块/尺寸后，会一直沿用隐藏时算错的列数和行数。
   if (name === 'status') applyBoard();
+  if (name === 'wk') renderWk();       // r0.50：窗口管家页切进来就刷新
+  const abt = $('abTitle');            // r0.50：APP 顶部快捷条显示当前页名
+  if (abt && tab) { const tl = tab.querySelector('.tlab'); if (tl) abt.textContent = tl.textContent; }
   if (location.hash !== '#' + name) history.replaceState({}, '', '#' + name);
 }
 
@@ -3088,6 +3192,27 @@ async function beginUpdateFlow(){
     updErr(T('upd_err_timeout'));
   }
 }
+// r0.50：检查更新（设置页「检查更新」与 APP 顶部快捷条共用）。
+function checkUpdateNow(){
+  req('/api/update/check', {headers: HDR}, 10000)
+    .then(r => r.json()).then(c => {
+      // v1.61：把本次更新说明显示给用户（含安全修复提示），装不装由用户自己定。
+      const row = $('updNoteRow'), el = $('updNote');
+      if (row && el) {
+        const note = (c && c.note) ? String(c.note).trim() : '';
+        const sec = T('update_security');
+        if (c && c.has_update) {
+          el.textContent = (note ? note + '\n' : '') + sec;
+          row.style.display = '';
+        } else {
+          row.style.display = 'none';
+        }
+      }
+      renderUpdate();
+      // r0.44：检测到新版立刻弹「是否更新」，点「是」后走静默更新流程。
+      if (c && c.has_update) beginUpdateFlow();
+    }).catch(() => {});
+}
 function renderUpdate(){
   getUpdateStatus().then(s => {
     if (updIsAuthErr(s)) { updAuthErr(); return; }
@@ -3096,6 +3221,11 @@ function renderUpdate(){
     const vEl = $('appVersion'), sEl = $('updState'), bEl = $('updInstall');
     if (vEl) vEl.textContent = s.current || '--';
     if (sEl) sEl.textContent = updLabel(s);
+    // r0.50：APP 顶部快捷条同步版本 / 更新状态。
+    const abv = $('abVer');
+    if (abv) abv.textContent = s.current || '--';
+    const abu = $('abUpd');
+    if (abu) abu.textContent = updLabel(s);
     // r0.44：available / downloaded / error 都要给更新入口。
     // 旧逻辑只在 downloaded 显示，check 后有新版却点不到（旧包 100% 污染状态）。
     // r0.47：按钮按状态换文案并高亮，明确告诉用户下一步点哪里。
@@ -3105,6 +3235,15 @@ function renderUpdate(){
       if (show) bEl.textContent = T(s.status === 'downloaded' ? 'set_install_update_ready'
         : s.status === 'error' ? 'set_install_update_retry' : 'set_install_update');
     }
+    const abbtn = $('abUpdBtn');
+    if (abbtn) {
+      const show = (s.status === 'available' || s.status === 'downloaded' || s.status === 'error');
+      abbtn.textContent = show ? T(s.status === 'downloaded' ? 'set_install_update_ready'
+        : s.status === 'error' ? 'set_install_update_retry' : 'set_install_update')
+        : T('set_check_update');
+      abbtn.classList.toggle('hot', show);
+      abbtn.classList.toggle('grn', show);
+    }
     const mode = CFG.update_mode === 'full' ? 'full' : (CFG.update_mode === 'download' ? 'download' : 'manual');
     document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
       el.classList.toggle('on', el.dataset.mode === mode);
@@ -3113,28 +3252,16 @@ function renderUpdate(){
   if (UPD_WIRED) return;
   UPD_WIRED = true;
   const chk = $('updCheck');
-  if (chk) chk.addEventListener('click', () => {
-    req('/api/update/check', {headers: HDR}, 10000)
-      .then(r => r.json()).then(c => {
-        // v1.61：把本次更新说明显示给用户（含安全修复提示），装不装由用户自己定。
-        const row = $('updNoteRow'), el = $('updNote');
-        if (row && el) {
-          const note = (c && c.note) ? String(c.note).trim() : '';
-          const sec = T('update_security');
-          if (c && c.has_update) {
-            el.textContent = (note ? note + '\n' : '') + sec;
-            row.style.display = '';
-          } else {
-            row.style.display = 'none';
-          }
-        }
-        renderUpdate();
-        // r0.44：检测到新版立刻弹「是否更新」，点「是」后下载→再确认安装。
-        if (c && c.has_update) beginUpdateFlow();
-      }).catch(() => {});
-  });
+  if (chk) chk.addEventListener('click', () => checkUpdateNow());
   const ins = $('updInstall');
   if (ins) ins.addEventListener('click', async () => { await beginUpdateFlow(); });
+  // r0.50：APP 顶部快捷条的更新按钮：有新版/已下载/失败时直接走更新流程，否则先检查。
+  const abBtn = $('abUpdBtn');
+  if (abBtn) abBtn.addEventListener('click', async () => {
+    const st = UPD_STATE && UPD_STATE.status;
+    if (st === 'available' || st === 'downloaded' || st === 'error') { await beginUpdateFlow(); return; }
+    checkUpdateNow();
+  });
   document.querySelectorAll('#autoUpdateGrid .lseg').forEach(el => {
     el.addEventListener('click', async () => {
       CFG.update_mode = el.dataset.mode;
@@ -3176,6 +3303,8 @@ function renderMemory(){
     CFG.mem_clear_clipboard = !!c.mem_clear_clipboard;
     const st = $('memState');
     if (st) st.textContent = memStatusLabel(s);
+    const am = $('abMem');                // r0.50：顶部快捷条同步内存状态
+    if (am) am.textContent = memStatusLabel(s);
     const th = $('memThresholdLabel');
     if (th) th.textContent = T('mem_threshold', {pct: CFG.mem_threshold});
     const mn = $('memMinLabel');
@@ -3195,13 +3324,17 @@ function renderMemory(){
   const postMem = (path, ms) => req(path, {method:'POST',
     headers: Object.assign({}, HDR, {'Content-Type':'application/json'}),
     body:'{}'}, ms).then(r => r.json()).catch(() => ({}));
-  const free = $('memFreeBtn');
-  if (free) free.addEventListener('click', async () => {
+  // r0.50：一键整理抽出来，设置页按钮和 APP 顶部快捷条共用同一套流程。
+  const doFree = async () => {
     const j = await postMem('/api/memory/free', 15000);
     alert(memResultTip(j, false));
     renderMemory();
     tick();  // r0.46：立刻刷新顶部内存卡片，别等下一次 3 秒轮询
-  });
+  };
+  const free = $('memFreeBtn');
+  if (free) free.addEventListener('click', doFree);
+  const abFree = $('abMemFree');
+  if (abFree) abFree.addEventListener('click', doFree);
   const deep = $('memDeepBtn');
   if (deep) deep.addEventListener('click', async () => {
     if (!confirm(T('mem_deep'))) return;
@@ -3656,6 +3789,91 @@ async function tick(){
     setOnline(true);
   } catch(e){ setOnline(false); }
 }
+// ---- r0.50：桌面 APP 窗口：窗口管家页 + 顶部快捷条轮询 ----------------------
+let WK_WIRED = false;
+function wkErrText(code){
+  if (code === 'no_target') return T('wk_tip_nofocus');
+  if (code === 'not_memorized') return T('wk_tip_notmemorized');
+  return T('wk_tip_savefail');
+}
+function wkMsg(msg, ok){
+  const el = $('wkMsg');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.color = ok ? 'var(--grn)' : 'var(--amb)';
+}
+function wkEsc(s){
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function wkPost(path, body){
+  return req(path, {method:'POST',
+    headers: Object.assign({}, HDR, {'Content-Type':'application/json'}),
+    body: JSON.stringify(body || {})}, 15000).then(r => r.json()).catch(() => ({}));
+}
+async function renderWk(){
+  if (!APP) return;
+  try {
+    const r = await req('/api/wk/status', {headers: HDR, cache: 'no-store'}, 6000);
+    if (!r.ok) return;
+    const d = await r.json();
+    const items = d.items || [];
+    const cnt = $('wkCount');
+    if (cnt) cnt.textContent = T('wk_count', {n: items.length});
+    const st = $('wkState');
+    if (st) st.textContent = T(d.enabled ? 'st_enabled' : 'st_disabled');
+    const last = $('wkLast');
+    if (last) last.textContent = d.last
+      ? T('wk_last_target', {p: d.last.process, w: d.last.w, h: d.last.h})
+      : T('wk_no_target');
+    const box = $('wkList');
+    if (!box) return;
+    if (!items.length) {
+      box.innerHTML = `<div class="wkEmpty">${wkEsc(T('wk_list_empty'))}</div>`;
+      return;
+    }
+    box.innerHTML = items.map(it =>
+      `<div class="wkRow"><span class="wkn">${wkEsc(it.process)}</span>` +
+      `<span class="wkp">${it.x}, ${it.y} · ${it.w}×${it.h}</span>` +
+      `<span class="sbtn" data-wkforget="${wkEsc(it.process)}">${wkEsc(T('wk_forget_one'))}</span></div>`
+    ).join('');
+    box.querySelectorAll('[data-wkforget]').forEach(b => {
+      b.addEventListener('click', async () => {
+        const p = b.getAttribute('data-wkforget');
+        const j = await wkPost('/api/wk/forget-one', {process: p});
+        if (j.ok) { wkMsg(T('wk_tip_forgot', {p: p}), true); renderWk(); }
+        else wkMsg(wkErrText(j.error), false);
+      });
+    });
+  } catch(e){}
+}
+function wireWk(){
+  if (WK_WIRED) return;
+  WK_WIRED = true;
+  const bind = (id, path, okMsg) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('click', async () => {
+      const j = await wkPost(path, {});
+      if (j.ok) { wkMsg(okMsg(j), true); renderWk(); }
+      else wkMsg(wkErrText(j.error), false);
+    });
+  };
+  bind('wkRemember', '/api/wk/remember', j => T('wk_tip_saved', {p: j.process || ''}));
+  bind('wkForget', '/api/wk/forget', j => T('wk_tip_forgot', {p: j.process || ''}));
+  bind('wkRestore', '/api/wk/restore', j => (j.count > 0 ? T('wk_tip_restored') : T('wk_none_restored')));
+}
+if (APP) {
+  wireWk();
+  renderWk();
+  // 顶部快捷条的内存状态定时刷新（设置页里操作后也会立即刷新）
+  setInterval(() => { if (APP) renderMemory(); }, 15000);
+  // 窗口管家页可见时每 5 秒刷新已记忆列表
+  setInterval(() => {
+    const p = $('p-wk');
+    if (APP && p && p.classList.contains('on')) renderWk();
+  }, 5000);
+}
+
 tick();
 loadConfig();
 armTick();                     // v0.26：先用默认 3000，配置回来后 loadConfig() 再重设
