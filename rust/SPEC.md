@@ -377,6 +377,12 @@
 - 边界：不杀进程、不动压缩内存、不写注册表优化、不碰 APK/Python 线/更新通道；数值只报系统可用内存差值与实际修剪工作集之和。
 - 老坑：`EmptyWorkingSet` 句柄必须同时有 `PROCESS_QUERY_LIMITED_INFORMATION`（0x1000）与 `PROCESS_SET_QUOTA`（0x0100）；误用 `PROCESS_VM_OPERATION`（0x0008）会静默跳过所有进程。闸门 v043 已锁死该权限组合。
 
+### r0.54（2026-12-24）：出厂默认看板排版对齐用户本机最美观的 8 块
+- 用户要求新装用户一上来就是本机这套最美观的排版：`mem, net, top, cpu, gpu, quad, procs, log`（8 块）。
+- `config_store.rs` 新增 `DEFAULT_BLOCKS`，`summary_of()` 空配置回退到它；`ALL_BLOCKS`（13 块）仍是设置页可勾选全量清单，用户可自行加回 temp/phone/disk/hw/quota。
+- `dashboard/server.py` 同步 `DEFAULT_BLOCKS` 与 `BLOCKS` 空配置回退，Python/Rust 两端一致。
+- 版本线统一 +0.01：`VERSION` / `rust/VERSION` / APK `versionName` = r0.54，`versionCode=173`；闸门 `tools/test_rust_v054.py`。「小管家与连接页」规划顺延到 r0.55。
+
 ### r0.53（2026-12-24）：版本线统一 + 手机开机后 USB 优先重连
 - 版本线统一：根 `VERSION` = `rust/VERSION` = APK `versionName` = `r0.53`；弃用 1.xx；APK `versionCode` 单调递增 172；tag `rv0.53`。
 - 手机端 `MainActivity.java`：`preferUsbAsync()` 有界重试 10×3s + `hasUsbTetherIface()` + `discovering` 保护，`applyFound()` 非 USB 补触发；修电脑开机后停留 WiFi。

@@ -13,6 +13,12 @@ pub const ALL_BLOCKS: &[&str] = &[
     "mem", "net", "top", "cpu", "gpu", "temp", "phone", "disk",
     "quad", "procs", "log", "hw", "quota",
 ];
+/// r0.54：出厂默认看板排版（对齐用户本机最美观的排法）。
+/// 仅决定首次安装、apps.json 未显式配 blocks 时显示哪些块与顺序；
+/// ALL_BLOCKS 仍是设置页可勾选的全量清单，用户可自行加回 temp/phone/disk/hw/quota。
+pub const DEFAULT_BLOCKS: &[&str] = &[
+    "mem", "net", "top", "cpu", "gpu", "quad", "procs", "log",
+];
 pub const DEFAULT_DIAG_ENDPOINT: &str = "https://aivaultpro.com/api/agentdash/diag";
 
 fn as_str(v: &JVal) -> Option<String> {
@@ -356,7 +362,7 @@ pub fn summary_of(cfg: &JVal) -> String {
             .filter(|s| ALL_BLOCKS.contains(s)).map(|s| s.to_string()).collect()), _ => None })
         .unwrap_or_default();
     let blocks: Vec<JVal> = if saved_blocks.is_empty() {
-        ALL_BLOCKS.iter().map(|s| JVal::Str(s.to_string())).collect()
+        DEFAULT_BLOCKS.iter().map(|s| JVal::Str(s.to_string())).collect()
     } else {
         saved_blocks.iter().map(|s| JVal::Str(s.clone())).collect()
     };
@@ -497,6 +503,23 @@ mod tests {
         assert_eq!(parsed.get("default_folder").and_then(|v| v.as_str()).is_some(), true);
         assert_eq!(parsed.get("api_keys_configured").and_then(|v| v.get("deepseek"))
             .and_then(|v| v.as_bool()), Some(false));
+    }
+
+    #[test]
+    fn default_blocks_match_user_layout_when_unset() {
+        // r0.54：出厂默认看板排版 = 用户本机最美观的 8 块，ALL_BLOCKS 仍保留全量可选项
+        let summary = summary_of(&json::parse(r#"{"token":"t"}"#).unwrap());
+        let parsed = json::parse(&summary).unwrap();
+        let blocks: Vec<String> = match parsed.get("blocks") {
+            Some(JVal::Arr(xs)) => xs.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect(),
+            _ => Vec::new(),
+        };
+        assert_eq!(blocks, vec!["mem", "net", "top", "cpu", "gpu", "quad", "procs", "log"]);
+        let all: Vec<String> = match parsed.get("all_blocks") {
+            Some(JVal::Arr(xs)) => xs.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect(),
+            _ => Vec::new(),
+        };
+        assert!(all.contains(&"temp".to_string()) && all.contains(&"quota".to_string()));
     }
 
     #[test]

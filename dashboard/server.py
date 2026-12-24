@@ -99,6 +99,8 @@ APPS = CONFIG.get("apps", [])
 ALL_BLOCKS = ["mem", "net", "top", "cpu", "gpu", "temp", "phone", "disk", "quad", "procs", "log",
               "hw",     # v1.13：硬件详情（温度/风扇/刷新率/链路 ping/CPU 频率/电池）
               "quota"]  # v1.13：AI 额度面板（自己填 key 查余额，默认关）
+# r0.54：出厂默认看板排版（对齐用户本机最美观的 8 块），ALL_BLOCKS 仍为设置页全量可选项。
+DEFAULT_BLOCKS = ["mem", "net", "top", "cpu", "gpu", "quad", "procs", "log"]
 # v0.20：状态页形态口径，存的是 [占几列, 占几行]，用户按「行×列」说。
 # 只允许四种：1×1=[1,1]、1×2=[2,1]、2×2=[2,2]、2×6=[6,2]。
 # 1×6 / 1×4 这类整行扁条一律不要：太扁，信息装不下。
@@ -165,7 +167,7 @@ CONFIG["usb_tether"] = (CONFIG.get("usb_tether")
                         else "auto")
 
 FOLDER = CONFIG.get("folder") or DEFAULT_FOLDER
-BLOCKS = [b for b in (CONFIG.get("blocks") or ALL_BLOCKS) if b in ALL_BLOCKS]
+BLOCKS = [b for b in (CONFIG.get("blocks") or DEFAULT_BLOCKS) if b in ALL_BLOCKS]
 
 
 def current_locale():

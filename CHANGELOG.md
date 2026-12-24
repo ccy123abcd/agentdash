@@ -1924,3 +1924,13 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
   - 真机验证（v1.71 安装后）：① 正常启动走 USB（logcat `found 10.157.26.65:18865`、`/api/mic/status` `client=10.157.26.111, link=usb`、手机左下角 USB）；② 临时给 rndis0 加副 IP `10.200.0.1/24` 让 `usbTetherPrefix()` 不匹配电脑 USB 地址，触发重试路径：logcat `prefer usb retry 1..10` 每约 4 秒一次、第 10 次后停止（有界），删除副 IP 重启恢复 USB；③ 说明：未真重启电脑复现「WiFi→USB 晚就绪」（当时本机 WLAN 已断开），修复基于现场状态、真机日志与代码路径。
   - 生产 `apk/dist/agent-dash.apk` 与 `apk/AndroidManifest.xml` 同步到 1.71，`/api/apk/latest` 返回 `171 / 1.71`。
 - 闸门 `tools/test_v171_usb_retry.py` 11/11（静态契约 + APK 隐私扫描）；本版只改 APK 与生产分发 APK，未动共享前端 / Rust / Python 服务。
+
+## r0.54 · 2026-12-24 · 出厂默认看板排版对齐用户本机最美观的 8 块
+- **用户需求（2026-12-24）**：「看板的默认，就按照我自己现在排的这个排版来，内存 GPU 然后四合一这些的，按照我现在的排版来作为默认，最美观」。
+- 本机生产 `apps.json` 的 `blocks` 是 `["mem","net","top","cpu","gpu","quad","procs","log"]`（8 块，去掉了 temp/phone/disk/hw/quota），但出厂默认（空配置回退）此前是 `ALL_BLOCKS` 全部 13 块。
+- **改动**：
+  - `rust/src/config_store.rs` 新增 `DEFAULT_BLOCKS`（8 块），`summary_of()` 在 `blocks` 未配置时回退到 `DEFAULT_BLOCKS`；`ALL_BLOCKS` 仍是设置页可勾选的全量清单，用户可自行加回 temp/phone/disk/hw/quota；新增单测 `default_blocks_match_user_layout_when_unset`。
+  - `dashboard/server.py` 新增 `DEFAULT_BLOCKS`，`BLOCKS` 空配置回退到 `DEFAULT_BLOCKS`；`apply_config` 与 `/api/config` 返回 `all_blocks` 不变（两端一致）。
+  - 版本线同步 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.54`，`versionCode=173` 单调递增；规划文档 `docs/规划-r0.54-小管家与连接页.md` 顺延为 `r0.55`（r0.54 由默认排版占用）。
+- 闸门 `tools/test_rust_v054.py`（静态契约 + 隔离实例 e2e：空配置默认 8 块 / all_blocks 13 块 / 自定义持久化 / 空 blocks 拒绝不污染）；`tools/test_v171_usb_retry.py` 跟随 r0.54 / versionCode 173；`cargo test` 串行全过。
+- 边界：只改出厂默认排版回退，不动本机已保存配置、不动设置页全量可选项、不动前端与内存/更新/APK 逻辑；本机生产与手机已是这套排版，无需改动。

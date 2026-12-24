@@ -1,5 +1,13 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.54 · 2026-12-24 · 出厂默认看板排版对齐用户本机最美观的 8 块
+- **用户需求（2026-12-24）**：「看板的默认，就按照我自己现在排的这个排版来，内存 GPU 然后四合一这些的，按照我现在的排版来作为默认，最美观」。
+- 本机生产 apps.json blocks = mem/net/top/cpu/gpu/quad/procs/log（8 块），但出厂默认（空配置回退）此前是 ALL_BLOCKS 全部 13 块。
+- **改动**：config_store.rs 新增 DEFAULT_BLOCKS（8 块），summary_of() 在 blocks 未配置时回退到 DEFAULT_BLOCKS；ALL_BLOCKS 仍是设置页可勾选全量清单（用户可自行加回 temp/phone/disk/hw/quota）；新增单测 default_blocks_match_user_layout_when_unset。dashboard/server.py 同步新增 DEFAULT_BLOCKS 与 BLOCKS 回退，两端一致。
+- 版本线整体 +0.01：根 VERSION / rust/VERSION / APK versionName = r0.54，versionCode=173；规划文档「小管家与连接页」顺延到 r0.55。
+- 闸门 tools/test_rust_v054.py（静态契约 + 隔离实例 e2e：空配置默认 8 块 / all_blocks 13 块 / 自定义持久化 / 空 blocks 拒绝不污染）；cargo test 串行全过。
+- 边界：只改出厂默认排版回退，不动本机已保存配置、不动设置页全量可选项、不动前端与内存/更新/APK 逻辑；本机生产与手机已是这套排版。
+
 ## r0.53 · 2026-12-24 · 版本线统一 + 手机开机后 USB 优先重连
 - **版本线统一（用户拍板）**：后续只维护 Rust 线，弃用旧 1.xx；根 `VERSION`、`rust/VERSION`、手机 APK `versionName` 全统一为 `r0.53`，一次改动整体 +0.01、手机与桌面同步发版；APK `versionCode` 单调递增到 172（Android 覆盖安装要求，不回退）。
 - **手机端 USB 重连修复**（原 1.71 代码改动，随本版合并）：`preferUsbAsync()` 增加有界重试（10 次 × 3 秒）+ `hasUsbTetherIface()` + `discovering` 并发保护；`applyFound()` 落在非 USB 地址时补触发。修电脑开机后 WiFi 先通、RNDIS 晚就绪导致手机一直停在 WiFi。

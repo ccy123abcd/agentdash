@@ -21,8 +21,8 @@
 
 - 版本号从 v1.00 起连续递增（`v1.01`、`v1.02`…），**不再有 F 后缀**
 - **2026-12-24 起全项目统一 Rust 线 `r0.xx`**：弃用旧 1.xx（Python/APK 号），
-  根 `VERSION` = `rust/VERSION` = APK `versionName` = `r0.53`，每次改动整体 +0.01、两端同步发版；
-  APK `versionCode` 仍单调递增（172）仅供 Android 覆盖安装，不与 r0.xx 数字对应。
+  根 `VERSION` = `rust/VERSION` = APK `versionName` = `r0.54`，每次改动整体 +0.01、两端同步发版；
+  APK `versionCode` 仍单调递增（173）仅供 Android 覆盖安装，不与 r0.xx 数字对应。
 - 日常运行 = 本仓库源码；对外发布 = `package_pc.py` 打出的干净 zip
 - 发版纪律见 [`RELEASE.md`](RELEASE.md)，改动记录见 [`CHANGELOG.md`](CHANGELOG.md)
 
@@ -96,6 +96,7 @@
 | v1.69 | fix(rail): 摄像头关闭显示黄色关闭态而非异常 | 已提交 + tag；详见 CHANGELOG |
 | v1.70 | fix(phone): 重连后优先 USB 网络共享（discover 优先 USB 网段响应 + 恢复在线重新选路） | 已提交 + tag；详见 CHANGELOG |
 | r0.53 | 版本线统一到 r0.xx（弃用 1.xx）+ 修电脑开机后手机停留 WiFi（preferUsbAsync 有限重试 + applyFound 补触发） | 已提交 + tag rv0.53；详见 CHANGELOG |
+| r0.54 | 出厂默认看板排版对齐用户本机最美观的 8 块（mem/net/top/cpu/gpu/quad/procs/log），ALL_BLOCKS 仍为设置页全量可选项 | 已提交 + tag rv0.54；详见 CHANGELOG |
 
 | v1.31 | 🚨 **红线清理**：`FALLBACK_IP` 从开发机 WLAN 地址改成通用占位、`USB_FALLBACK` 清空；`aapt2` 改相对路径编译（原来把 `<项目根>\...` 记进 `resources.pb`）；新增 `tools/scan_private.py` 并接成构建闸门（命中不出包） | 已提交 + tag；APK 与 Play AAB 同为 **1.31 / 131**、扫描零命中；zip/exe 仍 v1.29（未重打包） |
 
