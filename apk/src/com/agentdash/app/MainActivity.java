@@ -116,6 +116,12 @@ public class MainActivity extends Activity {
     // v1.59：**不再有常驻轮询**。状态由页面现有的 3 秒 tick 桥接 + 解锁时一次性探活驱动。
     private volatile boolean pcOffline = false;
     private boolean preferring = false;
+    // v1.71：电脑刚开机时 RNDIS 网卡比 WiFi 晚十几秒才通，单次 preferUsb 发现 WiFi 就返回，
+    // 之后又没有事件触发 → 手机一直挂在 WiFi（用户 2026-12-24 开机后复现）。
+    // USB 共享网卡在、但 discover 拿到的还不是 USB 地址时，后台有限重试几次；
+    // 已是 USB 地址 / 没开 USB 共享 / 电脑不可达立刻退出，不是常驻轮询。
+    private static final int USB_PREFER_TRIES = 10;
+    private static final int USB_PREFER_GAP_MS = 3000;
     // v0.26：首屏加载超时兜底。开机后 USB 网络共享还没起来时，
     // WebView 会一直停在纯黑空白、不回调 onReceivedError，得自己计时给提示页。
     private boolean pageLoaded = false;
@@ -1140,6 +1146,10 @@ public class MainActivity extends Activity {
         // v1.03：摄像头同步切到刚发现的地址（USB 共享会被电脑排在第一）。
         // 地址相同也无害：CamService 会去重并保留原有 WiFi 兜底。
         if (CamService.running) CamService.preferHost(ip);
+        // v1.71：重连先落在 WiFi 时，后台有限重试等 USB 就绪再切过去（USB 共享没开时立即返回）。
+        if (usbPrefix.isEmpty() || !ip.startsWith(usbPrefix)) {
+            preferUsbAsync();
+        }
     }
 
     /** v0.44：/api/pair 的结果。ok=拿到 token；oldPc=旧电脑端(404)。 */
@@ -1408,16 +1418,28 @@ public class MainActivity extends Activity {
      *  而 WiFi 会被路由器跨频段隔离，时通时不通。
      *  v1.70：以前只 TCP 试各网段 .1/.168，找不到 DHCP 分到 .65 这类电脑地址，
      *  等于没生效；现在直接走 discover()（USB 共享网段响应优先），找到更优地址就切换。
+     *  v1.71：电脑重启后 USB RNDIS 往往比 WiFi 晚就绪，一次 discover 拿到 WiFi 就
+     *  返回会永远停在 WiFi；USB 共享网卡在但拿到的不是 USB 地址时有限重试（3 秒 × 10）。
      */
     private void preferUsbAsync() {
-        if (preferring) return;
+        if (preferring || discovering) return;
         preferring = true;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 String best = null;
                 try {
-                    best = discover();
+                    for (int i = 0; i < USB_PREFER_TRIES; i++) {
+                        best = discover();
+                        if (best == null || best.indexOf(':') <= 0) break;   // 电脑不可达，交给重连链
+                        String pre = usbTetherPrefix();
+                        if (!pre.isEmpty() && best.startsWith(pre)) break;   // 已是 USB
+                        // v1.71：tether 广播刚到时 rndis0 可能还没拿到 IPv4（prefix 为空），
+                        // 只要 USB 共享网卡已启用就继续等它就绪；没开共享才退出。
+                        if (pre.isEmpty() && !hasUsbTetherIface()) break;
+                        Log.i(TAG_NET, "prefer usb retry " + (i + 1) + " best=" + best);
+                        if (i + 1 < USB_PREFER_TRIES) Thread.sleep(USB_PREFER_GAP_MS);
+                    }
                 } catch (Throwable t) {
                     Log.w(TAG_NET, "prefer usb discover crashed", t);
                 } finally {
@@ -1435,6 +1457,28 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    /** v1.71：是否存在已启用的 USB 网络共享网卡（rndis/usb，可能还没拿到 IPv4）。
+     *  tether 广播刚到时 rndis0 往往还没有地址，usbTetherPrefix() 返回空串；
+     *  用它区分「USB 共享正在就绪」和「根本没开 USB 共享」。 */
+    private boolean hasUsbTetherIface() {
+        try {
+            Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+            while (ifs != null && ifs.hasMoreElements()) {
+                NetworkInterface ni = ifs.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String name = ni.getName() == null ? "" : ni.getName().toLowerCase();
+                String dn = ni.getDisplayName() == null ? "" : ni.getDisplayName().toLowerCase();
+                if (name.startsWith("rndis") || name.startsWith("usb")
+                        || dn.contains("rndis") || dn.contains("usb")) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            // 拿不到就按没有 USB 共享处理
+        }
+        return false;
     }
 
     /** v1.70：USB 网络共享网卡所在子网的地址前缀（如 "10.157.26."）；没有则返回空串。

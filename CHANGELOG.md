@@ -1910,3 +1910,14 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 - 真机实测：v1.70 安装后启动时 `last_ip=192.168.1.103`（WiFi），logcat `found 10.157.26.65:18865` 立即切到 USB，
   电脑端 `/api/stats` 麦克风 `client=10.157.26.111, link=usb`。
 - 闸门 `tools/test_v170_usb_prefer.py`；`tools/test_v162_heal.py` 35/35、`tools/test_v160_discover.py` 15/15。
+
+## v1.70 → v1.71 · 2026-12-24
+
+- **修电脑开机后手机一直显示 WiFi（用户 2026-12-24：今天开机完 USB 明明插着，连接还是 WiFi）**：
+  - 现场：手机左下角 WiFi；电脑端 `/api/mic/status` `client=192.168.1.83, link=wifi`；手机 `rndis0=10.157.26.111`、电脑 `以太网 3=10.157.26.65`，USB 侧 HTTP 从手机实测 200。重开 App 后 logcat `found 10.157.26.65:18865`、`mic client=10.157.26.111, link=usb`，说明发现逻辑没问题，是「晚就绪没有后续触发」。
+  - 根因：v1.70 的 `preferUsbAsync()` 只跑一次 `discover()`。电脑重启 / USB 共享刚开时 WiFi 先通、RNDIS 晚十几秒才就绪，这一次拿到 WiFi 就返回且不再重试；之后没有 tether 事件也没有离线翻转，手机就一直停在 WiFi。
+  - `preferUsbAsync()`：USB 共享网卡在但 discover 拿到的不是 USB 地址时，后台**有限重试** `USB_PREFER_TRIES=10` 次、间隔 `USB_PREFER_GAP_MS=3000`（约 30 秒）；已是 USB 地址 / 没开 USB 共享 / 电脑不可达立即退出，不是常驻轮询。新增 `hasUsbTetherIface()` 覆盖 tether 广播刚到时 rndis0 还没拿到 IPv4 的窗口；并发保护加上 `discovering`。
+  - `applyFound()`：重连先落在 WiFi 时补一次 `preferUsbAsync()`（tether 广播 / 点亮屏幕 / 页面离线恢复后经 reconnectAsync 落到 WiFi 的路径都能进重试）。
+  - 真机验证（v1.71 安装后）：① 正常启动走 USB（logcat `found 10.157.26.65:18865`、`/api/mic/status` `client=10.157.26.111, link=usb`、手机左下角 USB）；② 临时给 rndis0 加副 IP `10.200.0.1/24` 让 `usbTetherPrefix()` 不匹配电脑 USB 地址，触发重试路径：logcat `prefer usb retry 1..10` 每约 4 秒一次、第 10 次后停止（有界），删除副 IP 重启恢复 USB；③ 说明：未真重启电脑复现「WiFi→USB 晚就绪」（当时本机 WLAN 已断开），修复基于现场状态、真机日志与代码路径。
+  - 生产 `apk/dist/agent-dash.apk` 与 `apk/AndroidManifest.xml` 同步到 1.71，`/api/apk/latest` 返回 `171 / 1.71`。
+- 闸门 `tools/test_v171_usb_retry.py` 11/11（静态契约 + APK 隐私扫描）；本版只改 APK 与生产分发 APK，未动共享前端 / Rust / Python 服务。
