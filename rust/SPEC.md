@@ -377,6 +377,11 @@
 - 边界：不杀进程、不动压缩内存、不写注册表优化、不碰 APK/Python 线/更新通道；数值只报系统可用内存差值与实际修剪工作集之和。
 - 老坑：`EmptyWorkingSet` 句柄必须同时有 `PROCESS_QUERY_LIMITED_INFORMATION`（0x1000）与 `PROCESS_SET_QUOTA`（0x0100）；误用 `PROCESS_VM_OPERATION`（0x0008）会静默跳过所有进程。闸门 v043 已锁死该权限组合。
 
+### r0.53（2026-12-24）：版本线统一 + 手机开机后 USB 优先重连
+- 版本线统一：根 `VERSION` = `rust/VERSION` = APK `versionName` = `r0.53`；弃用 1.xx；APK `versionCode` 单调递增 172；tag `rv0.53`。
+- 手机端 `MainActivity.java`：`preferUsbAsync()` 有界重试 10×3s + `hasUsbTetherIface()` + `discovering` 保护，`applyFound()` 非 USB 补触发；修电脑开机后停留 WiFi。
+- 闸门 `tools/test_v171_usb_retry.py` 跟随 r0.53。
+
 ### r0.52（2026-12-23）：修 /api/icon 404（query 参数解码 + ANSI/GBK lnk 扫描）
 - `hardware.rs`：新增 `url_decode()`（percent-decode，含 UTF-8 多字节与 `%3A`），单测 `url_decode_restores_quote_url_output`。
 - `api.rs`：`/api/icon` 先 `url_decode(p_raw)` 再 `icon_png`（之前直接拿编码后的 p 做 metadata → 全部 404 no icon）。

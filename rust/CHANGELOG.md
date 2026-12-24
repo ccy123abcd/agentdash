@@ -1,5 +1,10 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.53 · 2026-12-24 · 版本线统一 + 手机开机后 USB 优先重连
+- **版本线统一（用户拍板）**：后续只维护 Rust 线，弃用旧 1.xx；根 `VERSION`、`rust/VERSION`、手机 APK `versionName` 全统一为 `r0.53`，一次改动整体 +0.01、手机与桌面同步发版；APK `versionCode` 单调递增到 172（Android 覆盖安装要求，不回退）。
+- **手机端 USB 重连修复**（原 1.71 代码改动，随本版合并）：`preferUsbAsync()` 增加有界重试（10 次 × 3 秒）+ `hasUsbTetherIface()` + `discovering` 并发保护；`applyFound()` 落在非 USB 地址时补触发。修电脑开机后 WiFi 先通、RNDIS 晚就绪导致手机一直停在 WiFi。
+- 闸门 `tools/test_v171_usb_retry.py`（跟随 r0.53 / versionCode 172）；APK 隐私扫描零命中。
+
 ## r0.52 · 2026-12-23 · 修 Rust 线 /api/icon 404（快捷方式只显示首字、没图标）
 - **用户反馈（2026-12-23）**：本机启动页 YouTube / Reddit / X / 抖音 / 夸克等快捷方式只显示首字，没有图标；Hermes / OBS / Zoom 正常。
 - **根因**：`/api/icon` 的 `p` 由前端 `quote_url` 编码（`%3A`、中文 `%XX`），`http::query_param` 不做 percent-decode，`icon_png` 拿编码后的路径 `fs::metadata` 失败 → 全部 404 `no icon`；apps.json 里带 `icon` 静态字段的 exe 走 `/icons/*.png` 所以正常。另外部分 .lnk（夸克）目标路径只存在 ANSI/GBK 分支，`lnk_candidates` 只扫 UTF-16LE 会漏。

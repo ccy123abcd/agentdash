@@ -1911,7 +1911,10 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
   电脑端 `/api/stats` 麦克风 `client=10.157.26.111, link=usb`。
 - 闸门 `tools/test_v170_usb_prefer.py`；`tools/test_v162_heal.py` 35/35、`tools/test_v160_discover.py` 15/15。
 
-## v1.70 → v1.71 · 2026-12-24
+## r0.53 · 2026-12-24 · 全项目版本线统一到 r0.xx + 修电脑开机后手机停留 WiFi
+- **版本线统一（用户 2026-12-24 拍板）**：后续只维护 Rust 线，弃用旧 1.xx 版本号；
+  根 `VERSION`、`rust/VERSION`、手机 APK `versionName` 全部统一为 `r0.53`，
+  整体进度一次 +0.01、两端同步发版；`versionCode` 保持单调递增（172，Android 不允许回退）。
 
 - **修电脑开机后手机一直显示 WiFi（用户 2026-12-24：今天开机完 USB 明明插着，连接还是 WiFi）**：
   - 现场：手机左下角 WiFi；电脑端 `/api/mic/status` `client=192.168.1.83, link=wifi`；手机 `rndis0=10.157.26.111`、电脑 `以太网 3=10.157.26.65`，USB 侧 HTTP 从手机实测 200。重开 App 后 logcat `found 10.157.26.65:18865`、`mic client=10.157.26.111, link=usb`，说明发现逻辑没问题，是「晚就绪没有后续触发」。
