@@ -139,7 +139,7 @@ pub fn autostart_value() -> String {
     format!("\"{}\" --server", exe.to_string_lossy())
 }
 
-fn autostart_read() -> Option<String> {
+pub(crate) fn autostart_read() -> Option<String> {
     unsafe {
         let key = winutil::wide(RUN_KEY);
         let name = winutil::wide(RUN_NAME);
@@ -165,7 +165,7 @@ fn autostart_read() -> Option<String> {
     }
 }
 
-fn autostart_set(on: bool) -> bool {
+pub(crate) fn autostart_set(on: bool) -> bool {
     unsafe {
         let key = winutil::wide(RUN_KEY);
         let name = winutil::wide(RUN_NAME);
@@ -277,7 +277,7 @@ fn local_url(path: &str) -> String {
     }
 }
 
-fn phone_url() -> String {
+pub(crate) fn phone_url() -> String {
     let host = crate::netinfo::info().hosts
         .split(',')
         .next()
@@ -311,7 +311,7 @@ fn open_desktop() {
     let _ = cmd.spawn();
 }
 fn open_dashboard() { unsafe { shell_open("open", &local_url("/")); } }
-fn open_setup() { unsafe { shell_open("open", &local_url("/setup")); } }
+pub(crate) fn open_setup() { unsafe { shell_open("open", &local_url("/setup")); } }
 fn open_license() {
     let url = format!("{}#settings", local_url("/"));
     unsafe { shell_open("open", &url); }
@@ -321,12 +321,13 @@ fn open_buy() {
     unsafe { shell_open("open", &url); }
 }
 
-fn open_pair_window() {
+pub(crate) fn open_pair_window() {
     pair_auth::open_window_default();
     notify("配对窗口已开启 2 分钟 / Pair window open for 2 min");
 }
 
-fn copy_phone_url() {
+/// r0.55：只做复制并返回是否成功，供托盘菜单与 /api/conn/copy-url 共用（行为不变）。
+pub(crate) fn copy_phone_url_quiet() -> bool {
     let text = phone_url();
     let mut cmd = Command::new("cmd");
     cmd.args(["/c", "clip"]);
@@ -335,7 +336,7 @@ fn copy_phone_url() {
     cmd.stderr(Stdio::null());
     #[cfg(windows)]
     cmd.creation_flags(NO_WINDOW);
-    let ok = match cmd.spawn() {
+    match cmd.spawn() {
         Ok(mut child) => {
             if let Some(mut stdin) = child.stdin.take() {
                 let data: Vec<u8> = text.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
@@ -344,11 +345,15 @@ fn copy_phone_url() {
             child.wait().is_ok()
         }
         Err(_) => false,
-    };
+    }
+}
+
+pub(crate) fn copy_phone_url() {
+    let ok = copy_phone_url_quiet();
     notify(if ok { "已复制手机地址 / Phone URL copied" } else { "复制失败 / Copy failed" });
 }
 
-fn usb_tether() {
+pub(crate) fn usb_tether() {
     thread::spawn(|| {
         let adb = match crate::tether::adb_path() {
             Some(p) => p,
@@ -374,7 +379,7 @@ fn usb_tether() {
     });
 }
 
-fn retry_install_apk() {
+pub(crate) fn retry_install_apk() {
     thread::spawn(|| {
         let adb = match crate::tether::adb_path() {
             Some(p) => p,
@@ -409,13 +414,13 @@ fn retry_install_apk() {
     });
 }
 
-fn open_logs() {
+pub(crate) fn open_logs() {
     let dir = config::logs_dir();
     let _ = fs::create_dir_all(&dir);
     unsafe { shell_open("open", &dir.to_string_lossy()); }
 }
 
-fn audio_fix() {
+pub(crate) fn audio_fix() {
     thread::spawn(|| {
         let py = match python_exe() {
             Some(p) => p,
@@ -440,7 +445,7 @@ fn audio_fix() {
     });
 }
 
-fn firewall_fix() {
+pub(crate) fn firewall_fix() {
     let cmd = concat!(
         "/c netsh advfirewall firewall delete rule name=\"AGENT-DASH-RUST-TCP\" >nul 2>&1 & ",
         "netsh advfirewall firewall add rule name=\"AGENT-DASH-RUST-TCP\" dir=in action=allow ",
@@ -461,7 +466,7 @@ fn firewall_fix() {
     }
 }
 
-fn port_fix() {
+pub(crate) fn port_fix() {
     let bat = config::repo_root().join("rust").join("tools").join("fix_port_reserve_rust.bat");
     if !bat.is_file() {
         notify("端口修复脚本缺失 / port-fix script missing");
@@ -470,7 +475,7 @@ fn port_fix() {
     unsafe { shell_open("runas", &bat.to_string_lossy()); }
 }
 
-fn restart_service() {
+pub(crate) fn restart_service() {
     notify("服务重启中… / Restarting service");
     let hwnd = HWND.load(Ordering::Relaxed) as HWND;
     unsafe { delete_icon(hwnd); }

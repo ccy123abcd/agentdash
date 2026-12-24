@@ -131,6 +131,11 @@ fn dispatch_post(req: &Request) -> Response {
         if !authed(req) { return forbidden(); }
         return wk_post(req);
     }
+    // r0.55：桌面「连接」页动作（全部要 token，复用 tray.rs 已有函数，不改其行为）。
+    if p.starts_with("/api/conn/") {
+        if !authed(req) { return forbidden(); }
+        return Response::json(200, &crate::conn_ops::post(p, &req.body));
+    }
     // r0.43：内存释放接口。深度释放会临时提权，普通一键释放永远普通权限。
     if p == "/api/memory/free" {
         if !authed(req) { return forbidden(); }
@@ -459,6 +464,10 @@ pub fn dispatch(req: &Request) -> Response {
         "/api/memory/status" => Response::json(200, &crate::memory::status_json()),
         // r0.50：窗口管家状态（已记忆列表 + 最近可记忆窗口），桌面窗口「窗口管家」页用。
         "/api/wk/status" => Response::json(200, &crate::window_keeper::status_json()),
+        // r0.55：桌面「连接」页状态（端口 / 版本 / 手机地址 / 开机自启），同样要 token。
+        "/api/conn/status" => if authed(req) {
+            Response::json(200, &crate::conn_ops::status_json())
+        } else { forbidden() },
         "/api/diag/preview" => Response::json(200, &crate::diagnostics::preview()),
         "/api/folder" => {
             let (code, body) = crate::launcher::folder_json(req.query_param("path"));

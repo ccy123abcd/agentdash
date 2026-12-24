@@ -14,6 +14,7 @@ mod bridge_service;
 mod claude_l0;
 mod config;
 mod config_store;
+mod conn_ops;
 mod desktop;
 mod diagnostics;
 mod discovery;

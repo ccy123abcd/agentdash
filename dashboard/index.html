@@ -850,6 +850,76 @@ html[data-app="1"] .umeta{font-size:11px;margin-top:8px}
 html[data-app="1"] .mmCard{max-width:380px;padding:22px}
 html[data-app="1"] .mmTitle{font-size:14px}
 html[data-app="1"] .mmBig{font-size:26px}
+
+/* ---- r0.55：桌面「小管家」+「连接」页、设置页瘦身、手机内存页一屏重排 ---- */
+html[data-app="1"] .tab.appOnly{display:flex}
+html[data-app="1"] #wkDesk,html:not([data-app="1"]) #wkPhone{display:block}
+html[data-app="1"] #wkPhone,html:not([data-app="1"]) #wkDesk{display:none}
+/* 桌面小管家：内存 + 自动整理并排两列，窗口管家整行在下面，限宽居中 */
+html[data-app="1"] #p-wk .setcol{gap:12px}
+html[data-app="1"] #wkDesk{max-width:1040px;width:100%;margin:0 auto;display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-content:start}
+html[data-app="1"] #wkDesk .btWk{grid-column:1/-1}
+html[data-app="1"] #wkDesk .setSec{padding:14px 16px}
+html[data-app="1"] #wkDesk .setSec .sbtn{min-height:36px;font-size:12px;padding:7px 12px}
+.btMemTop{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.btRing{position:relative;width:116px;height:116px;flex:0 0 auto}
+.btRing svg{width:116px;height:116px;transform:rotate(-90deg)}
+.btRing .btTrack{fill:none;stroke:#14181e;stroke-width:8}
+.btRing .btArc{fill:none;stroke:var(--grn);stroke-width:8;stroke-linecap:round;
+  stroke-dasharray:339.3;stroke-dashoffset:339.3;transition:stroke-dashoffset .4s ease}
+.btRingIn{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.btRingIn b{font-size:21px;font-weight:600;color:var(--tx);font-variant-numeric:tabular-nums}
+.btRingIn small{font-size:9px;color:var(--dim)}
+.btMemInfo{flex:1;min-width:140px;display:flex;flex-direction:column;gap:7px}
+.btMemBig{font-size:17px;font-weight:600;color:var(--tx);font-variant-numeric:tabular-nums}
+.btMemBig small{font-size:11px;color:var(--mu);font-weight:400}
+.btMemOps{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.btMemOps .sbtn{flex:1;min-width:100px;text-align:center}
+.btAutoState{font-size:11px;color:var(--mu);line-height:1.5;margin:6px 0}
+.btAutoState b{color:var(--grn);font-weight:600}
+.btSliderRow{display:flex;flex-direction:column;gap:3px;margin:8px 0}
+.btSliderRow .lbl{font-size:11px;color:var(--mu);display:flex;justify-content:space-between}
+.btSliderRow .lbl b{color:var(--tx);font-variant-numeric:tabular-nums}
+.btSliderRow input[type=range]{width:100%;accent-color:var(--grn2);height:24px;margin:0;cursor:pointer}
+/* 桌面设置页瘦身：隐藏手机端偏好组与 VB-CABLE 自装指引（手机端保持原样） */
+html[data-app="1"] #prefSec{display:none}
+html[data-app="1"] #memSec{display:none}
+/* 桌面连接页（仅 .on 时显示，避免 .appOnly 覆盖 .page{display:none}） */
+html[data-app="1"] #p-conn{display:none}
+html[data-app="1"] #p-conn.on{display:flex}
+#p-conn .setcol{max-width:1040px;width:100%;margin:0 auto;display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-content:start;overflow-x:hidden}
+html[data-app="1"] #p-conn .setSec{padding:14px 16px;min-width:0}
+#p-conn .setSec .sbtn{min-height:36px;font-size:12px;padding:7px 12px}
+#p-conn .connOps .sbtn{white-space:normal;line-height:1.3;text-align:center;flex:1 1 130px;min-width:0}
+.connLine{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--mu);
+  padding:6px 0;border-bottom:1px solid var(--line)}
+.connLine .lbl{flex:0 0 84px;margin:0;color:var(--dim)}
+.connLine .v{flex:1;min-width:0;color:var(--tx);font-variant-numeric:tabular-nums;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.connLine .v.mono{font-family:ui-monospace,Consolas,monospace;font-size:10.5px}
+.connOps{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.connOps .sbtn{flex:1;min-width:104px;text-align:center}
+#connMsg{font-size:11px;color:var(--grn);min-height:16px;margin-top:6px}
+/* 手机内存页：两栏一屏不滚动，按钮加大；隐藏已记忆列表与自动设置 */
+html:not([data-app="1"]) #p-wk{overflow:hidden}
+html:not([data-app="1"]) #p-wk #wkPhone{display:grid;
+  grid-template-columns:minmax(0,1.05fr) minmax(0,0.95fr);gap:10px;flex:1;min-height:0}
+html:not([data-app="1"]) #p-wk #wkDesk,
+html:not([data-app="1"]) #p-wk #btList{display:none}
+html:not([data-app="1"]) #p-wk #wkMemSec,
+html:not([data-app="1"]) #p-wk .wkPhoneWk{display:flex;flex-direction:column;min-height:0;
+  padding:10px 12px;gap:7px}
+html:not([data-app="1"]) #p-wk #wkMemSec .wkMemOps{margin-top:auto}
+html:not([data-app="1"]) #p-wk .wkMemOps .sbtn{flex:1;min-height:46px;font-size:13px;text-align:center}
+html:not([data-app="1"]) #p-wk .wkPhoneWk .langRow{flex-direction:column;align-items:stretch;
+  flex:1;gap:6px;min-height:0}
+html:not([data-app="1"]) #p-wk .wkPhoneWk .sbtn{flex:1;min-height:44px;font-size:12.5px;text-align:center}
+html:not([data-app="1"]) #p-wk .wkPhoneWk .setSecHint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html:not([data-app="1"]) #p-wk .wkPhoneList{display:none}
+html:not([data-app="1"]) #p-wk .hd{padding:6px 10px 4px}
+html:not([data-app="1"]) #p-wk .hd .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -863,7 +933,8 @@ html[data-app="1"] .mmBig{font-size:26px}
       <div class="tab" data-p="system"><div class="chip"><i></i></div><span class="tlab" data-i18n="tab_system">系统</span></div>
       <div class="tab" data-p="log"><div class="lines"><i></i><i></i><i></i></div><span class="tlab" data-i18n="tab_log">日志</span></div>
       <div class="tab" data-p="media"><svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg><span class="tlab" data-i18n="tab_media">媒体</span></div>
-      <div class="tab" data-p="wk"><svg class="appOnly" viewBox="0 0 24 24"><path d="M3 5h18v14H3V5zm2 2v2h14V7H5zm0 4v6h6v-6H5zm8 0v6h6v-6h-6z"/></svg><svg class="phoneOnly" viewBox="0 0 24 24"><path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 2v12h12V6H6zm2 2h2v2H8V8zm4 0h2v2h-2V8zm4 0h2v2h-2V8zM8 12h2v2H8v-2zm4 0h2v2h-2v-2zm4 0h2v2h-2v-2zM8 16h2v2H8v-2zm4 0h2v2h-2v-2zm4 0h2v2h-2v-2z"/></svg><span class="tlab" data-i18n="tab_wk">窗口管家</span></div>
+      <div class="tab" data-p="wk"><svg class="appOnly" viewBox="0 0 24 24"><path d="M3 5h18v14H3V5zm2 2v2h14V7H5zm0 4v6h6v-6H5zm8 0v6h6v-6h-6z"/></svg><svg class="phoneOnly" viewBox="0 0 24 24"><path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zm0 2v12h12V6H6zm2 2h2v2H8V8zm4 0h2v2h-2V8zm4 0h2v2h-2V8zM8 12h2v2H8v-2zm4 0h2v2h-2v-2zm4 0h2v2h-2v-2zM8 16h2v2H8v-2zm4 0h2v2h-2v-2zm4 0h2v2h-2v-2z"/></svg><span class="tlab"><span class="appOnly" data-i18n="tab_butler">小管家</span><span class="phoneOnly" data-i18n="tab_wk">窗口管家</span></span></div>
+      <div class="tab appOnly" data-p="conn"><svg viewBox="0 0 24 24"><path d="M4 4h7v2H6v12h5v2H4V4zm9 0h7v16h-7v-2h5V6h-5V4zm-1 7h9v2h-9v-2z"/></svg><span class="tlab" data-i18n="tab_conn">连接</span></div>
       <div class="tab" data-p="settings"><svg viewBox="0 0 24 24"><path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.5.5 0 0 0-.61.22l-2 3.46a.5.5 0 0 0 .12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64l-2.11-1.65zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg><span class="tlab" data-i18n="tab_settings">设置</span></div>
     </div>
     <div class="spacer"></div>
@@ -1154,15 +1225,90 @@ html[data-app="1"] .mmBig{font-size:26px}
     <!-- r0.50：窗口管家页（桌面 APP 窗口内）。接口 /api/wk/* 读写同一份 window-keeper.json，
          与托盘「记忆窗口位置小工具」菜单共用配置，不另起一套。
          r0.51：手机端把这一页改成「内存」合并页（上半内存状态 + 一键整理，下半窗口管家）；
-         桌面窗口保留原「窗口管家」标题与内容，内存走顶部快捷条（.wkMemSec 在 APP 下隐藏）。 -->
+         r0.55：桌面升级为「小管家」（内存可视化+一键/深度整理+自动整理可视化+窗口管家），
+         手机端「内存」页重排成两栏一屏、大按钮、去掉已记忆列表与自动设置。 -->
     <section class="page" id="p-wk">
       <div class="hd">
         <div>
-          <h1><span class="appOnly" data-i18n="wk_page_title">窗口管家</span><span class="phoneOnly" data-i18n="mem_page_title">内存</span></h1>
-          <div class="sub"><span class="appOnly" data-i18n="wk_page_sub">记住每个软件摆好的窗口位置，下次打开自动还原</span><span class="phoneOnly" data-i18n="mem_page_sub">一键整理内存 · 记住每个软件窗口位置</span></div>
+          <h1><span class="appOnly" data-i18n="wk_page_title">小管家</span><span class="phoneOnly" data-i18n="mem_page_title">内存</span></h1>
+          <div class="sub"><span class="appOnly" data-i18n="wk_page_sub">内存整理 · 自动整理 · 窗口位置记忆</span><span class="phoneOnly" data-i18n="mem_page_sub">一键整理内存 · 记住每个软件窗口位置</span></div>
         </div>
       </div>
-      <div class="setcol" style="overflow-y:auto;gap:12px">
+      <!-- 桌面 APP：小管家（内存 + 自动整理并排，窗口管家整行） -->
+      <div class="setcol appOnly" id="wkDesk" style="overflow-y:auto;gap:12px">
+        <div class="setSec btMem">
+          <div class="setSecHd"><span data-i18n="butler_mem_title">内存整理</span>
+            <span class="setSecTip" id="btMemState">--</span></div>
+          <div class="btMemTop">
+            <div class="btRing">
+              <svg viewBox="0 0 120 120"><circle class="btTrack" cx="60" cy="60" r="54"></circle><circle class="btArc" id="btMemArc" cx="60" cy="60" r="54"></circle></svg>
+              <div class="btRingIn"><b id="btMemPct">--%</b><small data-i18n="leg_free">可用</small></div>
+            </div>
+            <div class="btMemInfo">
+              <div class="btMemBig"><span id="btMemUsed">--</span><small id="btMemTotal"> / -- GB</small></div>
+              <div class="wkMemBar"><i id="btMemBarUsed" style="width:0%;background:var(--grn2)"></i><i id="btMemBarFree" style="width:100%;background:#14181e"></i></div>
+              <div class="wkMemLeg">
+                <span><b style="background:var(--grn2)"></b><span data-i18n="leg_used">使用中</span> <em id="btMemLegUsed">--</em></span>
+                <span><b style="background:#14181e"></b><span data-i18n="leg_free">可用</span> <em id="btMemLegFree">--</em></span>
+              </div>
+              <div class="btMemOps">
+                <span class="sbtn grn" id="memFreeBtn" data-i18n="mem_free">一键整理内存</span>
+                <span class="sbtn" id="memDeepBtn" data-i18n="mem_deep_btn">深度整理</span>
+              </div>
+            </div>
+          </div>
+          <div class="setSecHint" id="memState">--</div>
+          <div class="setSecHint" data-i18n="mem_page_hint">只整理无可见窗口的后台进程；整理是临时的，程序取回内存后数字回升属正常。</div>
+        </div>
+        <div class="setSec btAuto">
+          <div class="setSecHd"><span data-i18n="butler_auto_title">自动整理</span>
+            <div class="langSeg" id="memAutoGrid">
+              <span class="lseg" data-memauto="0" data-i18n="st_disabled">停用</span>
+              <span class="lseg" data-memauto="1" data-i18n="st_enabled">启用</span>
+            </div></div>
+          <div class="btAutoState" id="btAutoState">--</div>
+          <div class="btSliderRow">
+            <div class="lbl"><span data-i18n="bt_thresh_cap">整理阈值</span><b id="btThresholdVal">可用低于 20% 时整理</b></div>
+            <input type="range" id="btThreshold" min="5" max="80" step="5" value="20">
+          </div>
+          <div class="btSliderRow">
+            <div class="lbl"><span data-i18n="bt_min_cap">最少释放</span><b id="btMinRelVal">至少释放 100 MB</b></div>
+            <input type="range" id="btMinRel" min="0" max="4096" step="50" value="100">
+          </div>
+          <div class="langRow">
+            <span class="lbl" style="margin:0;flex:1" data-i18n="mem_cpu_idle">仅 CPU 空闲时</span>
+            <div class="langSeg" id="memIdleGrid">
+              <span class="lseg" data-memidle="0" data-i18n="st_disabled">停用</span>
+              <span class="lseg" data-memidle="1" data-i18n="st_enabled">启用</span>
+            </div>
+          </div>
+          <div class="langRow">
+            <span class="lbl" style="margin:0;flex:1" data-i18n="mem_clipboard">同时清空剪贴板</span>
+            <div class="langSeg" id="memClipGrid">
+              <span class="lseg" data-memclip="0" data-i18n="st_disabled">停用</span>
+              <span class="lseg" data-memclip="1" data-i18n="st_enabled">启用</span>
+            </div>
+          </div>
+          <div class="setSecHint" data-i18n="butler_auto_hint">可用内存低于阈值且满足条件时自动整理后台进程；默认关闭。</div>
+        </div>
+        <div class="setSec btWk">
+          <div class="setSecHd"><span data-i18n="wk_page_ops">操作</span>
+            <span class="setSecTip" id="btState"></span></div>
+          <div class="setSecHint" data-i18n="wk_page_hint">先点一下目标软件窗口，再回到这里点「记忆当前窗口位置」；以后它每次打开都会自动回到这个位置。</div>
+          <div class="langRow" style="flex-wrap:wrap">
+            <span class="sbtn grn" id="btRemember" data-i18n="wk_remember">记忆当前窗口位置</span>
+            <span class="sbtn" id="btForget" data-i18n="wk_forget">不再记忆这个窗口位置</span>
+            <span class="sbtn" id="btRestore" data-i18n="wk_restore">恢复记忆的窗口位置</span>
+          </div>
+          <div class="setSecHint" id="btLast">--</div>
+          <div class="setSecHint" id="btMsg"></div>
+          <div class="setSecHd" style="margin-top:8px"><span data-i18n="wk_list">当前记忆位置的软件</span>
+            <span class="setSecTip" id="btCount"></span></div>
+          <div class="wkList" id="btList"></div>
+        </div>
+      </div>
+      <!-- 手机 / 浏览器：内存页两栏一屏（左内存+双整理按钮，右窗口管家三按钮），不滚动 -->
+      <div class="setcol phoneOnly" id="wkPhone">
         <div class="setSec wkMemSec" id="wkMemSec">
           <div class="setSecHd"><span data-i18n="mem_page_title">内存</span>
             <span class="setSecTip" id="wkMemPct">--%</span></div>
@@ -1177,25 +1323,19 @@ html[data-app="1"] .mmBig{font-size:26px}
           <div class="setSecHint" id="wkMemState">--</div>
           <div class="wkMemOps">
             <span class="sbtn grn" id="wkMemFree" data-i18n="mem_free">一键整理内存</span>
+            <span class="sbtn" id="wkMemDeep" data-i18n="mem_deep_btn">深度整理</span>
           </div>
-          <div class="setSecHint" data-i18n="mem_page_hint">只整理无可见窗口的后台进程；整理是临时的，程序取回内存后数字回升属正常。</div>
         </div>
-        <div class="setSec">
+        <div class="setSec wkPhoneWk">
           <div class="setSecHd"><span data-i18n="wk_page_ops">操作</span>
             <span class="setSecTip" id="wkState"></span></div>
-          <div class="setSecHint" data-i18n="wk_page_hint">先点一下目标软件窗口，再回到这里点「记忆当前窗口位置」；以后它每次打开都会自动回到这个位置。</div>
           <div class="langRow" style="flex-wrap:wrap">
-            <span class="sbtn grn" id="wkRemember" data-i18n="wk_remember">记忆当前窗口位置</span>
-            <span class="sbtn" id="wkForget" data-i18n="wk_forget">不再记忆这个窗口位置</span>
-            <span class="sbtn" id="wkRestore" data-i18n="wk_restore">恢复记忆的窗口位置</span>
+            <span class="sbtn grn" id="wkRemember" data-i18n="wk_remember_s">记住当前窗口</span>
+            <span class="sbtn" id="wkRestore" data-i18n="wk_restore_s">恢复窗口位置</span>
+            <span class="sbtn" id="wkForget" data-i18n="wk_forget_s">不再记忆</span>
           </div>
           <div class="setSecHint" id="wkLast">--</div>
           <div class="setSecHint" id="wkMsg"></div>
-        </div>
-        <div class="setSec">
-          <div class="setSecHd"><span data-i18n="wk_list">当前记忆位置的软件</span>
-            <span class="setSecTip" id="wkCount"></span></div>
-          <div class="wkList" id="wkList"></div>
         </div>
       </div>
     </section>
@@ -1211,7 +1351,7 @@ html[data-app="1"] .mmBig{font-size:26px}
             <!-- v0.23：删掉 modules_hint 说明行。徽标上直接写着 1×1 / 1×2 / 2×2，
                  标签也已有「点一下开关」，不用再占一行；文案仍留在 i18n.py 里，想恢复加回这个 div 即可。 -->
           </div>
-          <div class="setSec">
+          <div class="setSec" id="prefSec">
             <div class="setSecHd"><span data-i18n="settings_phone">手机端</span>
               <span class="setSecTip" data-i18n="tap_toggle">点一下开关</span></div>
             <div class="blkGrid" id="prefGrid">
@@ -1349,47 +1489,7 @@ html[data-app="1"] .mmBig{font-size:26px}
             </div>
             <div class="setSecHint" data-i18n="set_update_mode_hint">手动：点检查更新后自己点立即更新；自动下载：后台自动下载，安装前询问；全自动：后台自动下载并静默安装、自动重启。</div>
           </div>
-          <!-- r0.43：内存清理工具。只修剪后台工作集，默认关自动，深度释放需用户确认提权。 -->
-          <div class="setSec">
-            <div class="setSecHd"><span data-i18n="mem_section_title">内存自动清理</span></div>
-            <div class="setSecHint" data-i18n="mem_section_sub">只在可用内存低于阈值时修剪后台工作集；默认关闭。</div>
-            <div class="langRow">
-              <span class="lbl" id="memState" style="margin:0;flex:1;color:var(--dim);font-size:10px">--</span>
-              <span class="sbtn" id="memFreeBtn" data-i18n="mem_free">一键释放内存</span>
-              <span class="sbtn" id="memDeepBtn" data-i18n="mem_deep">深度释放（需管理员）</span>
-            </div>
-            <div class="langRow">
-              <span class="lbl" style="margin:0;flex:1" data-i18n="mem_auto_on">自动清理：已开启</span>
-              <div class="langSeg" id="memAutoGrid">
-                <span class="lseg" data-memauto="0" data-i18n="st_disabled">停用</span>
-                <span class="lseg" data-memauto="1" data-i18n="st_enabled">启用</span>
-              </div>
-            </div>
-            <div class="langRow">
-              <span class="lbl" id="memThresholdLabel" style="margin:0;flex:1" data-i18n="mem_threshold">可用低于 20% 时清理</span>
-              <span class="sbtn" id="memThresholdDown">-</span>
-              <span class="sbtn" id="memThresholdUp">+</span>
-            </div>
-            <div class="langRow">
-              <span class="lbl" id="memMinLabel" style="margin:0;flex:1" data-i18n="mem_min_release">至少释放 100 MB 才提示</span>
-              <span class="sbtn" id="memMinDown">-</span>
-              <span class="sbtn" id="memMinUp">+</span>
-            </div>
-            <div class="langRow">
-              <span class="lbl" style="margin:0;flex:1" data-i18n="mem_cpu_idle">仅 CPU 空闲时</span>
-              <div class="langSeg" id="memIdleGrid">
-                <span class="lseg" data-memidle="0" data-i18n="st_disabled">停用</span>
-                <span class="lseg" data-memidle="1" data-i18n="st_enabled">启用</span>
-              </div>
-            </div>
-            <div class="langRow">
-              <span class="lbl" style="margin:0;flex:1" data-i18n="mem_clipboard">同时清空剪贴板</span>
-              <div class="langSeg" id="memClipGrid">
-                <span class="lseg" data-memclip="0" data-i18n="st_disabled">停用</span>
-                <span class="lseg" data-memclip="1" data-i18n="st_enabled">启用</span>
-              </div>
-            </div>
-          </div>
+          <!-- r0.55：内存自动清理整块从设置页移进桌面「小管家」（#wkDesk），手机端也不再显示自动设置 -->
           <!-- v1.36：HERMES 通知接入。没装 HERMES 时整张卡隐藏（不骚扰）；
                点「接入」才会写 HERMES 的 config.yaml，且先备份。 -->
           <div class="setSec" id="hermesCard" style="display:none">
@@ -1435,6 +1535,52 @@ html[data-app="1"] .mmBig{font-size:26px}
               <span class="sbtn" id="keysOpen" data-i18n="keys_open">配置</span>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+    <!-- r0.55：桌面「连接」页（仅 APP 显示，手机/浏览器看不到）。复用 tray.rs 已有动作，
+         全部 /api/conn/* 需 token 鉴权；重启/防火墙/端口修复会弹 UAC 或短暂断连。 -->
+    <section class="page appOnly" id="p-conn">
+      <div class="hd">
+        <div>
+          <h1 data-i18n="conn_page_title">连接</h1>
+          <div class="sub" data-i18n="conn_page_sub">连接状态 · 配对手机 · 修复</div>
+        </div>
+      </div>
+      <div class="setcol" style="overflow-y:auto;gap:12px">
+        <div class="setSec">
+          <div class="setSecHd"><span data-i18n="conn_status">连接状态</span>
+            <span class="setSecTip" id="connPhoneState"></span></div>
+          <div class="connLine"><span class="lbl" data-i18n="conn_ports">服务端口</span><span class="v" id="connPorts">--</span></div>
+          <div class="connLine"><span class="lbl" data-i18n="conn_phone">手机</span><span class="v" id="connPhone">--</span></div>
+          <div class="connLine"><span class="lbl" data-i18n="conn_addr">手机地址</span><span class="v mono" id="connUrl">--</span></div>
+          <div class="connOps">
+            <span class="sbtn grn" id="connCopy" data-i18n="conn_copy">复制地址</span>
+            <span class="sbtn" id="connPair" data-i18n="conn_pair">配对手机</span>
+            <span class="sbtn" id="connSetup" data-i18n="conn_setup">打开连接页</span>
+            <span class="sbtn" id="connUsb" data-i18n="conn_usb">USB 网络共享</span>
+          </div>
+          <div id="connMsg"></div>
+        </div>
+        <div class="setSec">
+          <div class="setSecHd"><span data-i18n="conn_repair">修复</span>
+            <span class="setSecTip" id="connVer"></span></div>
+          <div class="langRow">
+            <span class="lbl" style="margin:0;flex:1" data-i18n="conn_autostart">开机自启</span>
+            <div class="langSeg" id="connAutostart">
+              <span class="lseg" data-cauto="0" data-i18n="st_disabled">停用</span>
+              <span class="lseg" data-cauto="1" data-i18n="st_enabled">启用</span>
+            </div>
+          </div>
+          <div class="connOps">
+            <span class="sbtn" id="connRestart" data-i18n="conn_restart">重启服务</span>
+            <span class="sbtn" id="connRetry" data-i18n="conn_retry">重试安装手机端</span>
+            <span class="sbtn" id="connLogs" data-i18n="conn_logs">打开日志目录</span>
+            <span class="sbtn" id="connAudio" data-i18n="conn_audio">音频修复（重设麦克风）</span>
+            <span class="sbtn" id="connFirewall" data-i18n="conn_firewall">防火墙修复</span>
+            <span class="sbtn" id="connPort" data-i18n="conn_portfix">端口修复</span>
+          </div>
+          <div class="setSecHint" data-i18n="conn_restart_confirm">重启服务会短暂断开连接，本窗口需要刷新，继续？</div>
         </div>
       </div>
     </section>
@@ -1726,9 +1872,15 @@ function showPage(name){
   // v0.19：状态页从隐藏变可见之后宽度才量得到，切回来必须重算一次网格。
   // 否则在设置页改过模块/尺寸后，会一直沿用隐藏时算错的列数和行数。
   if (name === 'status') applyBoard();
-  if (name === 'wk') renderWk();       // r0.50：窗口管家页切进来就刷新
+  if (name === 'wk') { renderWk(); renderMemory(); }   // r0.50/r0.55：切进小管家/内存页就刷新
+  if (name === 'conn') renderConn();                    // r0.55：切进连接页就刷新状态
   const abt = $('abTitle');            // r0.50：APP 顶部快捷条显示当前页名
-  if (abt && tab) { const tl = tab.querySelector('.tlab'); if (tl) abt.textContent = tl.textContent; }
+  if (abt && tab) {
+    const tl = tab.querySelector('.tlab');
+    // r0.55：tab 文案按 APP/手机分双 span，取可见那个，避免把隐藏文案也拼进来
+    const sub = tl && tl.querySelector(APP ? '.appOnly' : '.phoneOnly');
+    if (tl) abt.textContent = (sub || tl).textContent;
+  }
   if (location.hash !== '#' + name) history.replaceState({}, '', '#' + name);
 }
 
@@ -1781,15 +1933,43 @@ function renderStatus(d){
   $('segMemFree').style.width = (100 - (m.pct || 0)) + '%';
   $('legUsed').textContent = (m.used || 0).toFixed(1) + ' GB';
   $('legFree').textContent = ((m.total || 0) - (m.used || 0)).toFixed(1) + ' GB';
-  // r0.51：手机端「内存」合并页（窗口管家页上半部分）跟看板内存卡片用同一份 /api/stats 数据。
+  // r0.51/r0.55：手机「内存」页与桌面「小管家」内存卡共用同一份 /api/stats 数据。
+  const availPct = Math.max(0, Math.min(100, 100 - (m.pct || 0)));
   if ($('wkMemUsed')) {
     $('wkMemUsed').textContent = (m.used || 0).toFixed(1);
     $('wkMemTotal').textContent = ` / ${Math.round(m.total || 0)} GB`;
     $('wkMemPct').textContent = Math.round(m.pct || 0) + '%';
     $('wkMemBarUsed').style.width = (m.pct || 0) + '%';
-    $('wkMemBarFree').style.width = (100 - (m.pct || 0)) + '%';
+    $('wkMemBarFree').style.width = availPct + '%';
     $('wkMemLegUsed').textContent = (m.used || 0).toFixed(1) + ' GB';
     $('wkMemLegFree').textContent = ((m.total || 0) - (m.used || 0)).toFixed(1) + ' GB';
+  }
+  if ($('btMemUsed')) {
+    $('btMemUsed').textContent = (m.used || 0).toFixed(1);
+    $('btMemTotal').textContent = ` / ${Math.round(m.total || 0)} GB`;
+    $('btMemPct').textContent = Math.round(availPct) + '%';
+    $('btMemBarUsed').style.width = (m.pct || 0) + '%';
+    $('btMemBarFree').style.width = availPct + '%';
+    $('btMemLegUsed').textContent = (m.used || 0).toFixed(1) + ' GB';
+    $('btMemLegFree').textContent = ((m.total || 0) - (m.used || 0)).toFixed(1) + ' GB';
+    $('btMemState').textContent = T('mem_status', {
+      used: (m.used || 0).toFixed(1), total: Math.round(m.total || 0),
+      pct: Math.round(availPct), gb: ((m.total || 0) - (m.used || 0)).toFixed(1)
+    });
+    const arc = $('btMemArc');
+    if (arc) arc.style.strokeDashoffset = String(339.3 * (1 - availPct / 100));
+    // r0.55：自动整理动态状态行（由 /api/stats 的可用 % 与阈值前端算，不新增后端字段）
+    const bs = $('btAutoState');
+    if (bs) {
+      const watching = !!CFG.mem_auto;
+      const below = availPct < (Number(CFG.mem_threshold) || 20);
+      const state = watching
+        ? T(below ? 'mem_auto_below' : 'mem_auto_above')
+        : T('mem_auto_off_state');
+      bs.innerHTML = T('mem_auto_cur', {pct: Math.round(availPct), state: ''})
+        + ' <b>' + (watching ? T('mem_auto_watch') : T('mem_auto_off_state')) + '</b>'
+        + (watching ? '<br>' + state : '');
+    }
   }
 
   const nets = d.net || [];
@@ -3665,10 +3845,14 @@ function renderMemory(){
     if (wst) wst.textContent = memStatusLabel(s);
     const am = $('abMem');                // r0.50：顶部快捷条同步内存状态
     if (am) am.textContent = memStatusLabel(s);
-    const th = $('memThresholdLabel');
-    if (th) th.textContent = T('mem_threshold', {pct: CFG.mem_threshold});
-    const mn = $('memMinLabel');
-    if (mn) mn.textContent = T('mem_min_release', {mb: CFG.mem_min_release_mb});
+    const th = $('btThresholdVal');
+    if (th) th.textContent = T('mem_threshold_lbl', {pct: CFG.mem_threshold});
+    const mn = $('btMinRelVal');
+    if (mn) mn.textContent = T('mem_min_lbl', {mb: CFG.mem_min_release_mb});
+    const tr = $('btThreshold');
+    if (tr) tr.value = String(CFG.mem_threshold);
+    const mr = $('btMinRel');
+    if (mr) mr.value = String(CFG.mem_min_release_mb);
     document.querySelectorAll('#memAutoGrid .lseg').forEach(el => {
       el.classList.toggle('on', (el.dataset.memauto === '1') === CFG.mem_auto);
     });
@@ -3698,14 +3882,18 @@ function renderMemory(){
   if (abFree) abFree.addEventListener('click', doFree);
   const wkFree = $('wkMemFree');          // r0.51：手机端「内存」合并页一键整理
   if (wkFree) wkFree.addEventListener('click', doFree);
-  const deep = $('memDeepBtn');
-  if (deep) deep.addEventListener('click', async () => {
-    if (!confirm(T('mem_deep'))) return;
+  // r0.55：桌面「小管家」与手机「内存」页的深度整理共用同一流程
+  const doDeep = async () => {
+    if (!confirm(T('mem_deep_confirm'))) return;
     const j = await memTidyModal(() => postMem('/api/memory/deep', 45000), true);
     if (!j) return;
     renderMemory();
     tick();  // r0.46：同上，深度释放后顶部卡片立即回读
-  });
+  };
+  const deep = $('memDeepBtn');
+  if (deep) deep.addEventListener('click', doDeep);
+  const wkDeep = $('wkMemDeep');
+  if (wkDeep) wkDeep.addEventListener('click', doDeep);
   document.querySelectorAll('#memAutoGrid .lseg').forEach(el => {
     el.addEventListener('click', async () => {
       CFG.mem_auto = el.dataset.memauto === '1';
@@ -3727,19 +3915,24 @@ function renderMemory(){
       renderMemory();
     });
   });
-  const bindStep = (id, key, delta, min, max) => {
+  // r0.55：滑块拖动只更新标签，松手（change）才保存，避免每像素发请求
+  const bindSlider = (id, key, labelId, fmt) => {
     const el = $(id);
     if (!el) return;
-    el.addEventListener('click', async () => {
-      CFG[key] = Math.max(min, Math.min(max, (Number(CFG[key]) || 0) + delta));
+    el.addEventListener('input', () => {
+      const lb = $(labelId);
+      if (lb) lb.textContent = fmt(Number(el.value));
+    });
+    el.addEventListener('change', async () => {
+      CFG[key] = Number(el.value);
       await saveCfg({[key]: CFG[key]});
       renderMemory();
     });
   };
-  bindStep('memThresholdDown', 'mem_threshold', -5, 5, 80);
-  bindStep('memThresholdUp', 'mem_threshold', 5, 5, 80);
-  bindStep('memMinDown', 'mem_min_release_mb', -50, 0, 4096);
-  bindStep('memMinUp', 'mem_min_release_mb', 50, 0, 4096);
+  bindSlider('btThreshold', 'mem_threshold', 'btThresholdVal',
+    v => T('mem_threshold_lbl', {pct: v}));
+  bindSlider('btMinRel', 'mem_min_release_mb', 'btMinRelVal',
+    v => T('mem_min_lbl', {mb: v}));
 }
 
 // ---- r0.51：内存整理 Wise 风格动画弹窗（桌面顶栏 / 设置页 / 手机内存页共用） ----
@@ -4249,10 +4442,13 @@ function wkErrText(code){
   return T('wk_tip_savefail');
 }
 function wkMsg(msg, ok){
-  const el = $('wkMsg');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.style.color = ok ? 'var(--grn)' : 'var(--amb)';
+  // r0.55：桌面「小管家」(#btMsg) 与手机「内存」页 (#wkMsg) 同步提示
+  ['wkMsg', 'btMsg'].forEach(id => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = msg || '';
+    el.style.color = ok ? 'var(--grn)' : 'var(--amb)';
+  });
 }
 function wkEsc(s){
   return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -4263,21 +4459,21 @@ function wkPost(path, body){
     body: JSON.stringify(body || {})}, 15000).then(r => r.json()).catch(() => ({}));
 }
 async function renderWk(){
-  // r0.51：手机端「内存」合并页也用这套渲染（不再只在 APP 窗口里跑）。
+  // r0.51：手机端「内存」合并页也用这套渲染（不再只在 APP 窗口里跑）；r0.55 兼容桌面 #bt* 与手机 #wk* 两套元素。
   try {
     const r = await req('/api/wk/status', {headers: HDR, cache: 'no-store'}, 6000);
     if (!r.ok) return;
     const d = await r.json();
     const items = d.items || [];
-    const cnt = $('wkCount');
-    if (cnt) cnt.textContent = T('wk_count', {n: items.length});
-    const st = $('wkState');
-    if (st) st.textContent = T(d.enabled ? 'st_enabled' : 'st_disabled');
-    const last = $('wkLast');
-    if (last) last.textContent = d.last
+    const cntText = T('wk_count', {n: items.length});
+    const stText = T(d.enabled ? 'st_enabled' : 'st_disabled');
+    const lastText = d.last
       ? T('wk_last_target', {p: d.last.process, w: d.last.w, h: d.last.h})
       : T('wk_no_target');
-    const box = $('wkList');
+    ['btCount', 'wkCount'].forEach(id => { const el = $(id); if (el) el.textContent = cntText; });
+    ['btState', 'wkState'].forEach(id => { const el = $(id); if (el) el.textContent = stText; });
+    ['btLast', 'wkLast'].forEach(id => { const el = $(id); if (el) el.textContent = lastText; });
+    const box = $('btList');
     if (!box) return;
     if (!items.length) {
       box.innerHTML = `<div class="wkEmpty">${wkEsc(T('wk_list_empty'))}</div>`;
@@ -4301,28 +4497,100 @@ async function renderWk(){
 function wireWk(){
   if (WK_WIRED) return;
   WK_WIRED = true;
-  const bind = (id, path, okMsg) => {
+  const bind = (ids, path, okMsg) => {
+    ids.forEach(id => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('click', async () => {
+        const j = await wkPost(path, {});
+        if (j.ok) { wkMsg(okMsg(j), true); renderWk(); }
+        else wkMsg(wkErrText(j.error), false);
+      });
+    });
+  };
+  bind(['btRemember', 'wkRemember'], '/api/wk/remember', j => T('wk_tip_saved', {p: j.process || ''}));
+  bind(['btForget', 'wkForget'], '/api/wk/forget', j => T('wk_tip_forgot', {p: j.process || ''}));
+  bind(['btRestore', 'wkRestore'], '/api/wk/restore', j => (j.count > 0 ? T('wk_tip_restored') : T('wk_none_restored')));
+}
+// ---- r0.55：桌面「连接」页（状态 + 配对 + 修复，全部走 /api/conn/*） ----
+let CONN_WIRED = false;
+function connMsg(msg, ok){
+  const el = $('connMsg');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.color = ok === false ? 'var(--red)' : 'var(--grn)';
+}
+async function renderConn(){
+  try {
+    const r = await req('/api/conn/status', {headers: HDR, cache: 'no-store'}, 6000);
+    if (!r.ok) return;
+    const d = await r.json();
+    const ports = $('connPorts');
+    if (ports) ports.textContent = `HTTP :${d.http_port} · 桥 :${d.cam_port}/${d.mic_port}`;
+    const url = $('connUrl');
+    if (url) url.textContent = d.url || '--';
+    const ver = $('connVer');
+    if (ver) ver.textContent = d.version || '';
+    const as = $('connAutostart');
+    if (as) as.querySelectorAll('.lseg').forEach(el => {
+      el.classList.toggle('on', (el.dataset.cauto === '1') === !!d.autostart);
+    });
+    const ph = lastData && lastData.phone;
+    const ps = $('connPhoneState'), pv = $('connPhone');
+    if (ps) ps.textContent = ph && ph.online ? T('conn_phone_on') : T('conn_phone_off');
+    if (pv) pv.textContent = ph && ph.online
+      ? `${ph.level || 0}% · ${ph.status || ''}` : T('conn_phone_off');
+  } catch(e){}
+}
+function wireConn(){
+  if (CONN_WIRED) return;
+  CONN_WIRED = true;
+  const act = (id, path, okKey, needConfirm) => {
     const el = $(id);
     if (!el) return;
     el.addEventListener('click', async () => {
+      if (needConfirm && !confirm(T(needConfirm))) return;
       const j = await wkPost(path, {});
-      if (j.ok) { wkMsg(okMsg(j), true); renderWk(); }
-      else wkMsg(wkErrText(j.error), false);
+      if (j && j.ok) connMsg(T(okKey), true);
+      else connMsg(T('conn_fail'), false);
+      renderConn();
     });
   };
-  bind('wkRemember', '/api/wk/remember', j => T('wk_tip_saved', {p: j.process || ''}));
-  bind('wkForget', '/api/wk/forget', j => T('wk_tip_forgot', {p: j.process || ''}));
-  bind('wkRestore', '/api/wk/restore', j => (j.count > 0 ? T('wk_tip_restored') : T('wk_none_restored')));
+  act('connCopy', '/api/conn/copy-url', 'conn_copy_ok');
+  act('connPair', '/api/conn/pair', 'conn_pair_ok');
+  act('connSetup', '/api/conn/setup', 'conn_done');
+  act('connUsb', '/api/conn/usb-tether', 'conn_usb_ok');
+  act('connRestart', '/api/conn/restart', 'conn_restart_ok', 'conn_restart_confirm');
+  act('connRetry', '/api/conn/retry-install', 'conn_started');
+  act('connLogs', '/api/conn/open-logs', 'conn_done');
+  act('connAudio', '/api/conn/audio-fix', 'conn_started');
+  act('connFirewall', '/api/conn/firewall-fix', 'conn_done');
+  act('connPort', '/api/conn/port-fix', 'conn_done');
+  const as = $('connAutostart');
+  if (as) as.querySelectorAll('.lseg').forEach(el => {
+    el.addEventListener('click', async () => {
+      const j = await wkPost('/api/conn/autostart', {on: el.dataset.cauto === '1'});
+      if (j && j.ok) connMsg(T('conn_done'), true);
+      else connMsg(T('conn_fail'), false);
+      renderConn();
+    });
+  });
 }
 if (APP) {
   wireWk();
   renderWk();
+  wireConn();
+  renderConn();
   // 顶部快捷条的内存状态定时刷新（设置页里操作后也会立即刷新）
   setInterval(() => { if (APP) renderMemory(); }, 15000);
   // 窗口管家页可见时每 5 秒刷新已记忆列表
   setInterval(() => {
     const p = $('p-wk');
     if (APP && p && p.classList.contains('on')) renderWk();
+  }, 5000);
+  setInterval(() => {
+    const p = $('p-conn');
+    if (APP && p && p.classList.contains('on')) renderConn();
   }, 5000);
 }
 // r0.51：手机端（非 APP 窗口）窗口管家按钮同样要能点；页面可见时 5 秒刷新已记忆列表。

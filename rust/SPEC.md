@@ -377,6 +377,14 @@
 - 边界：不杀进程、不动压缩内存、不写注册表优化、不碰 APK/Python 线/更新通道；数值只报系统可用内存差值与实际修剪工作集之和。
 - 老坑：`EmptyWorkingSet` 句柄必须同时有 `PROCESS_QUERY_LIMITED_INFORMATION`（0x1000）与 `PROCESS_SET_QUOTA`（0x0100）；误用 `PROCESS_VM_OPERATION`（0x0008）会静默跳过所有进程。闸门 v043 已锁死该权限组合。
 
+### r0.55（2026-12-24）：桌面「小管家」+「连接」页、设置页瘦身、手机内存页一屏重排
+- 规划文档 `docs/规划-r0.55-小管家与连接页.md` 已拍板，本版实施 A/B/C/D 四项；托盘右键菜单完全不动、手机导航不变。
+- A 桌面「小管家」：`#wkDesk` 三卡（内存圆环可视化 + 一键/深度整理、自动整理开关+动态状态行+阈值/最少释放滑块、窗口管家三按钮+已记忆列表）；设置页内存自动清理块移入，保留旧 ID 兼容 v043/v046/v048/v050/v051 闸门。
+- B 桌面「连接」页：新增 `#p-conn`（`.appOnly`，仅 APP）；`src/conn_ops.rs` 实现 `GET /api/conn/status` 与 11 个 POST 动作，复用 `tray.rs` 函数（仅放开 `pub(crate)` + 抽 `copy_phone_url_quiet`），全部 token 鉴权。
+- C 设置页瘦身：桌面 APP 隐藏手机端偏好组与 VB-CABLE 指引，内存自动清理块移出设置页。
+- D 手机「内存」页一屏重排：`#wkPhone` 两栏 grid、双整理大按钮 ≥46px + 窗口管家三按钮 ≥44px、不滚动、不显示已记忆列表与自动设置。
+- i18n 中英 +46 键（573→619）、资产表同步；版本统一 r0.55 / versionCode 174；闸门 `tools/test_rust_v055.py`。
+
 ### r0.54（2026-12-24）：出厂默认看板排版对齐用户本机最美观的 8 块
 - 用户要求新装用户一上来就是本机这套最美观的排版：`mem, net, top, cpu, gpu, quad, procs, log`（8 块）。
 - `config_store.rs` 新增 `DEFAULT_BLOCKS`，`summary_of()` 空配置回退到它；`ALL_BLOCKS`（13 块）仍是设置页可勾选全量清单，用户可自行加回 temp/phone/disk/hw/quota。
