@@ -248,7 +248,8 @@ fn expand_env(s: &str) -> String {
     out
 }
 
-/// 从 .lnk 原始字节里扫 UTF-16LE 字符串（ASCII 或 CJK），找 .ico / .exe 候选。
+/// 从 .lnk 原始字节里扫字符串（UTF-16LE 与 ANSI/GBK 两路），找 .ico / .exe 候选。
+/// r0.52：部分快捷方式（如夸克）目标路径只存 ANSI/GBK，旧版只扫 UTF-16LE 会漏。
 fn lnk_candidates(path: &Path) -> (Vec<String>, Vec<String>) {
     let raw = match fs::read(path) {
         Ok(b) => b,
@@ -278,6 +279,28 @@ fn lnk_candidates(path: &Path) -> (Vec<String>, Vec<String>) {
         }
     }
     flush(&mut run, &mut strings);
+    // ANSI/GBK 路径（LinkInfo 的 ANSI 分支）：按系统代码页解码后只留 .ico / .exe 结尾的串。
+    let mut arun: Vec<u8> = Vec::new();
+    let flush_a = |run: &mut Vec<u8>, out: &mut Vec<String>| {
+        if run.len() >= 4 {
+            let s = acp_to_string(run);
+            let low = s.to_lowercase();
+            if low.ends_with(".ico") || low.ends_with(".exe") {
+                out.push(s);
+            }
+        }
+        run.clear();
+    };
+    for &b in &raw {
+        if b == 0 || b == 0x0d || b == 0x0a || b == 0x09 {
+            flush_a(&mut arun, &mut strings);
+        } else if (0x20..=0x7e).contains(&b) || b >= 0x80 {
+            arun.push(b);
+        } else {
+            flush_a(&mut arun, &mut strings);
+        }
+    }
+    flush_a(&mut arun, &mut strings);
     let mut icos = Vec::new();
     let mut exes = Vec::new();
     for s in strings {
@@ -295,20 +318,44 @@ fn lnk_candidates(path: &Path) -> (Vec<String>, Vec<String>) {
     (icos, exes)
 }
 
+/// r0.52：按系统 ANSI 代码页（CP_ACP，中文机为 GBK）把字节转成字符串。
+fn acp_to_string(bytes: &[u8]) -> String {
+    use windows_sys::Win32::Globalization::MultiByteToWideChar;
+    if bytes.is_empty() {
+        return String::new();
+    }
+    let n = unsafe {
+        MultiByteToWideChar(0, 0, bytes.as_ptr(), bytes.len() as i32, std::ptr::null_mut(), 0)
+    };
+    if n <= 0 {
+        return String::new();
+    }
+    let mut w = vec![0u16; n as usize];
+    let got = unsafe {
+        MultiByteToWideChar(0, 0, bytes.as_ptr(), bytes.len() as i32, w.as_mut_ptr(), n)
+    };
+    if got <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&w[..got as usize])
+}
+
 fn build_pixels(path: &str) -> Option<Pixels> {
     let ext = Path::new(path).extension().and_then(|e| e.to_str())
         .map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+    // r0.52：Win32 图标 API 不认正斜杠，统一转成反斜杠再取（apps.json 里存的是 `/`）。
+    let win = path.replace('/', "\\");
     match ext.as_str() {
         "ico" | "exe" => {
             for size in [256, 128, 64, 48, 32] {
-                if let Some(px) = icon_from_path(path, size) {
+                if let Some(px) = icon_from_path(&win, size) {
                     return Some(px);
                 }
             }
-            shell_icon(path)
+            shell_icon(&win)
         }
         "lnk" => {
-            let (icos, exes) = lnk_candidates(Path::new(path));
+            let (icos, exes) = lnk_candidates(Path::new(&win));
             for c in icos.iter().chain(exes.iter()) {
                 if Path::new(c).exists() {
                     for size in [256, 128, 64, 48, 32] {
@@ -319,7 +366,7 @@ fn build_pixels(path: &str) -> Option<Pixels> {
                 }
             }
             // 最后交给系统解析（PWA 快捷方式、中文路径都靠它）
-            shell_icon(path)
+            shell_icon(&win)
         }
         _ => None,
     }
@@ -473,5 +520,16 @@ mod tests {
         let _ = fs::remove_file(&p);
         assert!(icos.iter().any(|s| s.to_lowercase().ends_with("foo.ico")));
         assert!(exes.iter().any(|s| s.to_lowercase().ends_with("bar.exe")));
+    }
+
+    #[test]
+    fn lnk_scan_finds_ansi_exe_path() {
+        // r0.52：GBK/ANSI 存的路径（夸克那种 lnk）也要能扫出来
+        let raw = b"\x00\x01junk\x00C:\\Windows\\System32\\notepad.exe\x00\xff";
+        let p = std::env::temp_dir().join(format!("agentdash-lnk-ansi-{}.lnk", std::process::id()));
+        fs::write(&p, raw).unwrap();
+        let (_, exes) = lnk_candidates(&p);
+        let _ = fs::remove_file(&p);
+        assert!(exes.iter().any(|s| s.to_ascii_lowercase().ends_with("notepad.exe")), "{:?}", exes);
     }
 }

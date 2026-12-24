@@ -474,11 +474,12 @@ pub fn dispatch(req: &Request) -> Response {
         // r0.13：/api/media 由 dispatch_post 处理（真实读写系统音量/媒体键），GET 不再有占位。
         "/api/config" => Response::json(200, &crate::config_store::get_summary()),
         "/api/icon" => {
-            let Some(p) = req.query_param("p") else {
+            let Some(p_raw) = req.query_param("p") else {
                 return Response::json(404, "{\"error\":\"not found\"}");
             };
-            let _ = p;
-            match crate::icon::icon_png(p) {
+            // r0.52：前端用 quote_url 编码（%3A、中文等），这里必须先解码，否则 metadata 找不到文件。
+            let p = crate::hardware::url_decode(p_raw);
+            match crate::icon::icon_png(&p) {
                 Some(png) => Response::bytes(200, "image/png", png),
                 None => Response::json(404, "{\"error\":\"no icon\"}"),
             }

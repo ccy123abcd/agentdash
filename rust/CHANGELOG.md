@@ -1,5 +1,13 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.52 · 2026-12-23 · 修 Rust 线 /api/icon 404（快捷方式只显示首字、没图标）
+- **用户反馈（2026-12-23）**：本机启动页 YouTube / Reddit / X / 抖音 / 夸克等快捷方式只显示首字，没有图标；Hermes / OBS / Zoom 正常。
+- **根因**：`/api/icon` 的 `p` 由前端 `quote_url` 编码（`%3A`、中文 `%XX`），`http::query_param` 不做 percent-decode，`icon_png` 拿编码后的路径 `fs::metadata` 失败 → 全部 404 `no icon`；apps.json 里带 `icon` 静态字段的 exe 走 `/icons/*.png` 所以正常。另外部分 .lnk（夸克）目标路径只存在 ANSI/GBK 分支，`lnk_candidates` 只扫 UTF-16LE 会漏。
+- **改动**：`rust/src/hardware.rs` 新增 `url_decode()`（含单测 `url_decode_restores_quote_url_output`）；`rust/src/api.rs` `/api/icon` 先解码再取图标；`rust/src/icon.rs` `lnk_candidates` 增加 ANSI/GBK 扫描（`MultiByteToWideChar` CP_ACP）+ 单测 `lnk_scan_finds_ansi_exe_path`；`build_pixels` 取图标前把 `/` 转 `\`（Win32 API 不认正斜杠）。
+- **验证**：隔离实例 `/api/icon` 对 ico / exe / YouTube / Reddit / X / 抖音 / 夸克 均 200 且图标内容正确（逐个看图核对），坏路径 404；`cargo test` 串行 150 passed / 1 ignored；闸门 `tools/test_rust_v052.py`；`test_rust_v051.py` 仍全过。
+- **边界**：只改 Rust 图标接口；未改前端、内存算法、更新链、APK/Python 线；发布包默认 apps.json 不变（本机 8 个快捷方式已恢复在运行态 apps.json）。
+- **回滚**：`git reset --hard rv0.51`。
+
 ## r0.51 · 2026-12-23 · 启动页双端可编辑 + 手机端窗口管家并入内存页 + 日志双端适配 + 内存整理 Wise 风格动画弹窗
 - **用户需求（2026-12-23）**：①启动页快捷方式要能直接调节，手机和电脑读写同一份、两边都能改，布局手机怎样电脑就怎样；②手机端把「窗口管家」和「内存」合到一起，多显示内存状态并支持一键整理；③AI CODING 日志要适配电脑端（两端都适配）；④内存整理点完弹出 Wise Memory Cleaner 风格的清理动画，展示清理了多少内存和当前内存状态，点确认关闭。先出规划文档再动手（`docs/规划-r0.51-启动页与手机端整合.md`）。
 - **改动**：

@@ -543,6 +543,27 @@ pub fn quote_url(s: &str) -> String {
     out
 }
 
+/// r0.52：percent-decode（/api/icon 的 p 由 quote_url 编码，含 `%3A` 与中文）。
+pub fn url_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hi = (b[i + 1] as char).to_digit(16);
+            let lo = (b[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// d.apps：启动器按钮列表（对齐 Python apps_state）。
 pub fn apps_json(snap: &ProcSnap) -> String {
     let apps = read_apps();
@@ -640,5 +661,14 @@ mod capture_test {
     #[test]
     fn quote_url_encodes_space_and_cjk() {
         assert_eq!(quote_url("D:/a b/c.exe"), "D%3A/a%20b/c.exe");
+    }
+
+    #[test]
+    fn url_decode_restores_quote_url_output() {
+        let p = "D:/Desktop/杂/A/YouTube.lnk";
+        assert_eq!(url_decode(&quote_url(p)), p);
+        assert_eq!(url_decode("D%3A/a%20b/c.exe"), "D:/a b/c.exe");
+        assert_eq!(url_decode("no-percent"), "no-percent");
+        assert_eq!(url_decode("%E4%B8%AD"), "中");
     }
 }

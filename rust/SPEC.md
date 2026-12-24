@@ -377,6 +377,12 @@
 - 边界：不杀进程、不动压缩内存、不写注册表优化、不碰 APK/Python 线/更新通道；数值只报系统可用内存差值与实际修剪工作集之和。
 - 老坑：`EmptyWorkingSet` 句柄必须同时有 `PROCESS_QUERY_LIMITED_INFORMATION`（0x1000）与 `PROCESS_SET_QUOTA`（0x0100）；误用 `PROCESS_VM_OPERATION`（0x0008）会静默跳过所有进程。闸门 v043 已锁死该权限组合。
 
+### r0.52（2026-12-23）：修 /api/icon 404（query 参数解码 + ANSI/GBK lnk 扫描）
+- `hardware.rs`：新增 `url_decode()`（percent-decode，含 UTF-8 多字节与 `%3A`），单测 `url_decode_restores_quote_url_output`。
+- `api.rs`：`/api/icon` 先 `url_decode(p_raw)` 再 `icon_png`（之前直接拿编码后的 p 做 metadata → 全部 404 no icon）。
+- `icon.rs`：`lnk_candidates` 增加 ANSI/GBK 分支扫描（`MultiByteToWideChar` CP_ACP，`acp_to_string`），夸克等只存 ANSI 路径的 .lnk 也能提取图标；`build_pixels` 把 `/` 转 `\` 再调 Win32 API；单测 `lnk_scan_finds_ansi_exe_path`。
+- 闸门 `tools/test_rust_v052.py`（隔离实例 ico/CJK 文件名/exe/合成 ANSI lnk/坏路径）。
+
 ### r0.51（2026-12-23）：启动页双端可编辑 + 手机端窗口管家并入内存页 + 日志双端适配 + 内存整理动画弹窗
 - 启动页：`dashboard/index.html` 编辑态（铅笔 / 添加卡 / 管理弹层改名与左右移与删除 / 添加弹层网址补 https 与默认名取域名 / 从文件夹选择），保存 `POST /api/config {apps}` 回写归一化 apps；双端共用 apps.json，3 秒轮询同步；桌面 APP 3 列限宽居中与手机同布局。
 - 手机端：非 APP 窗口侧栏 tab 变「内存」（芯片图标 + 标题「内存」+ 副标题），页首内存块（百分比/已用/全部/条/状态/一键整理/说明）在 APP 下隐藏；`renderWk()` 去掉 `if (!APP) return`，非 APP 也 wireWk + 5 秒刷新。
