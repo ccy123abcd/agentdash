@@ -377,6 +377,13 @@
 - 边界：不杀进程、不动压缩内存、不写注册表优化、不碰 APK/Python 线/更新通道；数值只报系统可用内存差值与实际修剪工作集之和。
 - 老坑：`EmptyWorkingSet` 句柄必须同时有 `PROCESS_QUERY_LIMITED_INFORMATION`（0x1000）与 `PROCESS_SET_QUOTA`（0x0100）；误用 `PROCESS_VM_OPERATION`（0x0008）会静默跳过所有进程。闸门 v043 已锁死该权限组合。
 
+### r0.51（2026-12-23）：启动页双端可编辑 + 手机端窗口管家并入内存页 + 日志双端适配 + 内存整理动画弹窗
+- 启动页：`dashboard/index.html` 编辑态（铅笔 / 添加卡 / 管理弹层改名与左右移与删除 / 添加弹层网址补 https 与默认名取域名 / 从文件夹选择），保存 `POST /api/config {apps}` 回写归一化 apps；双端共用 apps.json，3 秒轮询同步；桌面 APP 3 列限宽居中与手机同布局。
+- 手机端：非 APP 窗口侧栏 tab 变「内存」（芯片图标 + 标题「内存」+ 副标题），页首内存块（百分比/已用/全部/条/状态/一键整理/说明）在 APP 下隐藏；`renderWk()` 去掉 `if (!APP) return`，非 APP 也 wireWk + 5 秒刷新。
+- 日志：`#logWrap` 桌面两栏 grid / 手机单列 flex；事件结构化行（时间/类型+播报/来源/文本，长文本换行），最多 30 条 + 计数 + `/api/events?recent=30`；用量结构化行。
+- 内存弹窗：`#memModal` 圆环 SVG 进度 + 扫描旋转 → 结果（已整理 MB、已用/可用前后与条、明细、备注、失败文案）；仅结果态可关；`memTidyModal` 最短约 1.4 秒、请求并行、忙碌防重入；三处入口共用，保留 `tick();  // r0.46` 立即刷新。
+- `dashboard/i18n.py` + `rust/assets/ui_zh.json` / `ui_en.json`：新增 38 键（573 键），parity 四项空。闸门 `tools/test_rust_v051.py`。
+
 ### r0.44（2026-12-21）：修「查到新版却点不到更新」
 - 根因：`check_json()` 只 patch status/latest/manifest，不清上一轮的 `percent/file/downloaded/size`；r0.41 联调留下的 `r0.41.zip + 100%` 污染了 r0.43 的 available 状态。前端 `renderUpdate()` 又只在 `status === 'downloaded'` 显示更新按钮，于是用户看到「发现新版」却没有入口。
 - `updater.rs`：新增 `reset_download_state_fields()`，check 成功/失败分支都清零下载状态；新增单测 `check_resets_stale_download_fields`。
