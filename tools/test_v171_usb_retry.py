@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""r0.55 闸门：版本线统一 + 电脑重启后 USB 晚就绪，手机不再一直停在 WiFi。
+"""r0.56 闸门：版本线统一 + 电脑重启后 USB 晚就绪，手机不再一直停在 WiFi。
 
 验证：
-  1) 根 VERSION / rust/VERSION 统一 r0.55，AndroidManifest versionCode 174 / versionName r0.55；
+  1) 根 VERSION / rust/VERSION 统一 r0.56，AndroidManifest versionCode 175 / versionName r0.56；
   2) preferUsbAsync() 有界重试（USB_PREFER_TRIES / USB_PREFER_GAP_MS），
      拿到非 USB 地址才重试，已是 USB / 没开 USB 共享 / 电脑不可达立即退出；
   3) 并发保护含 discovering；applyFound() 落在非 USB 地址时补一次 preferUsbAsync()；
@@ -38,14 +38,14 @@ def text(path):
 
 
 def main():
-    print("== r0.55 unified version + phone prefers USB retry after PC reboot ==")
+    print("== r0.56 unified version + phone prefers USB retry after PC reboot ==")
     ver = text(os.path.join(ROOT, "VERSION")).strip()
     rver = text(os.path.join(ROOT, "rust", "VERSION")).strip()
-    check("VERSION=r0.55", ver == "r0.55", ver)
-    check("rust/VERSION=r0.55 与根 VERSION 同步", rver == "r0.55", rver)
+    check("VERSION=r0.56", ver == "r0.56", ver)
+    check("rust/VERSION=r0.56 与根 VERSION 同步", rver == "r0.56", rver)
     man = text(MAN)
-    check("manifest versionCode=174（单调递增）/ versionName=r0.55",
-          'android:versionCode="174"' in man and 'android:versionName="r0.55"' in man)
+    check("manifest versionCode=175（单调递增）/ versionName=r0.56",
+          'android:versionCode="175"' in man and 'android:versionName="r0.56"' in man)
 
     src = text(SRC)
     check("新增有界重试常量（10 次 × 3000ms）",

@@ -136,6 +136,37 @@ fn dispatch_post(req: &Request) -> Response {
         if !authed(req) { return forbidden(); }
         return Response::json(200, &crate::conn_ops::post(p, &req.body));
     }
+    // r0.56：Codex hooks 接入（全部要 token；未配对设备无法批准）。
+    if p == "/api/codex/hook/install" || p == "/api/codex/hook/uninstall" {
+        if !authed(req) { return forbidden(); }
+        let res = if p.ends_with("/install") {
+            crate::codex_hook::install()
+        } else {
+            crate::codex_hook::uninstall()
+        };
+        let ok = crate::json::parse(&res)
+            .and_then(|v| v.get("ok").and_then(|b| b.as_bool()))
+            .unwrap_or(false);
+        let status = crate::codex_hook::status_json();
+        let merged = match res.strip_suffix('}') {
+            Some(head) => format!("{},\"status\":{}}}", head, status),
+            None => res,
+        };
+        return Response::json(if ok { 200 } else { 400 }, &merged);
+    }
+    if p.starts_with("/api/codex/") {
+        if !authed(req) { return forbidden(); }
+        return match p {
+            "/api/codex/hook/request" => Response::json(200, &crate::codex_hook::request_json(&req.body)),
+            "/api/codex/hook/decide" => {
+                let (ok, out) = crate::codex_hook::decide_json(&req.body);
+                Response::json(if ok { 200 } else { 400 }, &out)
+            }
+            "/api/codex/hook/stop" => Response::json(200, &crate::codex_hook::stop_json(&req.body)),
+            "/api/codex/hook/selftest" => Response::json(200, &crate::codex_hook::selftest_json()),
+            _ => Response::json(404, "{\"error\":\"not found\"}"),
+        };
+    }
     // r0.43：内存释放接口。深度释放会临时提权，普通一键释放永远普通权限。
     if p == "/api/memory/free" {
         if !authed(req) { return forbidden(); }
@@ -468,6 +499,11 @@ pub fn dispatch(req: &Request) -> Response {
         "/api/conn/status" => if authed(req) {
             Response::json(200, &crate::conn_ops::status_json())
         } else { forbidden() },
+        // r0.56：Codex hooks 状态与手机待批准列表（全部要 token）。
+        "/api/codex/hook" => Response::json(200, &crate::codex_hook::status_json()),
+        "/api/codex/approval/poll" => Response::json(200, &crate::codex_hook::poll_json()),
+        "/api/codex/hook/decision" => Response::json(200, &crate::codex_hook::decision_json(
+            req.query_param("id").unwrap_or(""))),
         "/api/diag/preview" => Response::json(200, &crate::diagnostics::preview()),
         "/api/folder" => {
             let (code, body) = crate::launcher::folder_json(req.query_param("path"));

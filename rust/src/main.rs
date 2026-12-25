@@ -12,6 +12,7 @@ mod audio_sink;
 mod bridge;
 mod bridge_service;
 mod claude_l0;
+mod codex_hook;
 mod config;
 mod config_store;
 mod conn_ops;
@@ -60,6 +61,13 @@ fn main() {
     // r0.15：HERMES 通知钩子子命令（由 HERMES 以子进程调用，同样最先处理、失败 exit 0）。
     if args.iter().any(|a| a == "--hermes-notify") {
         std::process::exit(hermes_hook::run_notify(&args));
+    }
+    // r0.56：Codex hooks 子命令（由 Codex 以子进程调用，stdin 读事件 JSON，失败 exit 0）。
+    if args.iter().any(|a| a == "--codex-hook") {
+        std::process::exit(codex_hook::run_hook(&args));
+    }
+    if let Some(code) = codex_hook::run_cli(&args) {
+        std::process::exit(code);
     }
     if let Some(code) = workbuddy_hook::run_cli(&args) {
         std::process::exit(code);

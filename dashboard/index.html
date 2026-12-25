@@ -556,6 +556,16 @@ html[data-theme="light"] .qval{color:#111}
 .apprBtns{display:flex;gap:6px;margin-top:2px}
 .apprBtns .sbtn{flex:1;text-align:center;font-size:10px}
 .apprCount{font-size:8.5px;color:var(--dim);text-align:center}
+/* r0.56：Codex 批准卡片，命令完整显示可滚动，防误点 */
+#cxAppr{position:fixed;inset:0;background:rgba(0,0,0,.82);display:none;z-index:72;
+  align-items:center;justify-content:center;padding:16px}
+#cxAppr.on{display:flex}
+#cxAppr .apprCard{max-width:420px}
+#cxAppr .cxCmd{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--tx);
+  background:#0d1117;border:1px solid #23303e;border-radius:6px;padding:8px;
+  max-height:150px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;line-height:1.45}
+#cxAppr .cxCwd{font-size:9.5px;color:var(--dim);word-break:break-all;margin:2px 0}
+#cxAppr .cxLbl{font-size:9px;color:var(--grn);text-transform:uppercase;letter-spacing:.6px;margin-bottom:3px}
 /* v1.16：选择快捷方式弹窗也偏小（20px 图标 / 9.5px 字），一起放大一档；
    列数改自适应，宽屏一行多放几个、窄屏自动减少，不再固定 3 列挤成一团。 */
 .pickHead{display:flex;align-items:center;gap:10px;flex:0 0 auto}
@@ -1121,7 +1131,8 @@ html:not([data-app="1"]) #p-wk .hd .sub{white-space:nowrap;overflow:hidden;text-
               <div id="topProcs"></div>
             </div>
             <div class="card" data-blk="log">
-              <div class="lbl" style="margin-bottom:2px" data-i18n="lbl_vibe_log">VIBE CODING 日志</div>
+              <div class="lbl" style="margin-bottom:2px"><span data-i18n="lbl_vibe_log">VIBE CODING 日志</span>
+                <span id="cxSessChip" style="color:var(--dim);font-size:8.5px;margin-left:6px"></span></div>
               <div id="vibeMini"><div class="logline" data-i18n="wait_ai_events">等待 AI 事件…</div></div>
             </div>
 
@@ -1146,7 +1157,8 @@ html:not([data-app="1"]) #p-wk .hd .sub{white-space:nowrap;overflow:hidden;text-
 
     <section class="page" id="p-log">
       <div class="hd">
-        <div><h1 data-i18n="page_log_title">VIBE CODING 日志</h1><div class="sub" data-i18n="page_log_sub">事件 · 用量 · 最新在上</div></div>
+        <div><h1 data-i18n="page_log_title">VIBE CODING 日志</h1><div class="sub" data-i18n="page_log_sub">事件 · 用量 · 最新在上</div>
+          <div class="sub" id="cxSessLog" style="color:var(--grn);margin-top:3px"></div></div>
       </div>
       <div id="logWrap">
         <div class="card logCard" id="logEventsCard">
@@ -1582,6 +1594,16 @@ html:not([data-app="1"]) #p-wk .hd .sub{white-space:nowrap;overflow:hidden;text-
           </div>
           <div class="setSecHint" data-i18n="conn_restart_confirm">重启服务会短暂断开连接，本窗口需要刷新，继续？</div>
         </div>
+        <div class="setSec" id="cxSec">
+          <div class="setSecHd"><span data-i18n="codex_title">Codex 接入</span>
+            <span class="setSecTip" id="cxStatus">--</span></div>
+          <div class="setSecHint" data-i18n="codex_sub">任务完成手机提醒 · 请求批准时手机点允许/拒绝</div>
+          <div class="connLine"><span class="lbl" data-i18n="codex_session">Codex 会话</span><span class="v" id="cxSess">--</span></div>
+          <div class="connOps">
+            <span class="sbtn grn" id="cxInstall" data-i18n="codex_install">一键接入 Codex</span>
+            <span class="sbtn" id="cxUninstall" data-i18n="codex_uninstall">断开 Codex</span>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -1610,6 +1632,23 @@ html:not([data-app="1"]) #p-wk .hd .sub{white-space:nowrap;overflow:hidden;text-
       <span class="sbtn grn" id="apprAlways" data-i18n="appr_always">总是允许</span>
     </div>
     <div class="apprCount" id="apprCount"></div>
+  </div>
+</div>
+
+<!-- r0.56：Codex 批准弹窗（手机 / 浏览器）。显示完整命令 + 项目路径，只有允许/拒绝两按钮。 -->
+<div id="cxAppr">
+  <div class="apprCard">
+    <div class="apprTag" data-i18n="codex_appr_tag">CODEX 批准请求</div>
+    <div class="cxCwd" id="cxApprTool">--</div>
+    <div class="cxLbl" data-i18n="codex_appr_cmd">完整命令</div>
+    <div class="cxCmd" id="cxApprCmd">--</div>
+    <div class="cxCwd" id="cxApprCwd">--</div>
+    <div class="apprMeta" id="cxApprMeta">--</div>
+    <div class="apprBtns">
+      <span class="sbtn" id="cxApprDeny" data-i18n="codex_appr_deny">拒绝</span>
+      <span class="sbtn grn" id="cxApprAllow" data-i18n="codex_appr_allow">批准</span>
+    </div>
+    <div class="apprCount" id="cxApprCount"></div>
   </div>
 </div>
 
@@ -3009,6 +3048,115 @@ function wireApprovals(){
   bind('apprOnce', 'allow-once');
   bind('apprAlways', 'allow-always');
   bind('apprDeny', 'deny');
+}
+
+// ---- r0.56：Codex hooks 批准卡片 + Vibe Coding 会话状态 ----------------------
+// 端点在电脑端本机 /api/codex/*，全部沿用配对 token 鉴权，未配对设备无法批准。
+// 批准卡片显示完整命令 + 项目路径，只有允许/拒绝两按钮；超时不自动放行，交回 Codex 终端。
+let CODEX_BUSY = false;
+let CODEX_CURRENT = null;
+let CODEX_QUEUE = [];
+let CODEX_SEEN = new Set();
+let CODEX_WIRED = false;
+
+function cxEsc(s){
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+function cxSessLabel(state){
+  return T('codex_sess_' + (['idle','running','waiting','done'].indexOf(state) >= 0 ? state : 'idle'));
+}
+function paintCodexSession(state){
+  const label = cxSessLabel(state);
+  ['cxSessChip','cxSessLog','cxSess'].forEach(id => {
+    const el = $(id); if (el) el.textContent = label;
+  });
+}
+async function pollCodex(){
+  if (CODEX_BUSY || !navigator.onLine) return;
+  CODEX_BUSY = true;
+  try {
+    const r = await req('/api/codex/approval/poll', {headers: HDR, cache: 'no-store'}, 6000);
+    if (!r.ok) return;
+    const j = await r.json();
+    if (!j || !j.ok) return;
+    if (j.session) paintCodexSession(j.session.state);
+    const now = Math.floor(Date.now() / 1000);
+    for (const a of (j.approvals || [])) {
+      if (a.id && !CODEX_SEEN.has(a.id)) { CODEX_SEEN.add(a.id); CODEX_QUEUE.push(a); }
+    }
+    if (CODEX_SEEN.size > 200) CODEX_SEEN = new Set([...CODEX_SEEN].slice(-60));
+    if (!CODEX_CURRENT) showNextCodex();
+  } catch(_){}
+  finally { CODEX_BUSY = false; }
+}
+function showNextCodex(){
+  if (CODEX_CURRENT) return;
+  const a = CODEX_QUEUE.shift();
+  if (!a){ const m = $('cxAppr'); if (m) m.classList.remove('on'); return; }
+  CODEX_CURRENT = a;
+  const tool = $('cxApprTool'), cmd = $('cxApprCmd'), cwd = $('cxApprCwd');
+  const meta = $('cxApprMeta'), cnt = $('cxApprCount'), box = $('cxAppr');
+  if (tool) tool.textContent = (a.tool || 'Bash') + ' · ' + T('codex_appr_tag');
+  if (cmd) cmd.textContent = a.command || '';
+  if (cwd) cwd.textContent = (T('codex_appr_cwd') + ': ') + (a.cwd || '--');
+  const exp = Number(a.expires_at) || 0;
+  const stay = exp ? Math.max(0, exp - Math.floor(Date.now()/1000)) : 150;
+  if (meta) meta.textContent = T('codex_appr_countdown', {s: stay});
+  if (cnt) cnt.textContent = CODEX_QUEUE.length ? T('codex_appr_queue', {n: CODEX_QUEUE.length}) : '';
+  if (box) box.classList.add('on');
+  clearTimeout(CODEX_CURRENT._timer);
+  CODEX_CURRENT._timer = setTimeout(() => {
+    if (CODEX_CURRENT && CODEX_CURRENT.id === a.id){
+      CODEX_CURRENT = null;
+      if (box) box.classList.remove('on');
+      showNextCodex();
+    }
+  }, (stay + 2) * 1000);
+  if (window.AgentDash && AgentDash.vibrate) { try { AgentDash.vibrate(80); } catch(_){} }
+}
+async function decideCodex(decision){
+  const a = CODEX_CURRENT;
+  if (!a) return;
+  CODEX_CURRENT = null;
+  const box = $('cxAppr'); if (box) box.classList.remove('on');
+  clearTimeout(a._timer);
+  try {
+    await wkPost('/api/codex/hook/decide', {id: a.id, decision: decision});
+  } catch(_){}
+  if (window.AgentDash && AgentDash.vibrate) { try { AgentDash.vibrate(30); } catch(_){} }
+  setTimeout(showNextCodex, 250);
+}
+function wireCodexAppr(){
+  if (CODEX_WIRED) return;
+  CODEX_WIRED = true;
+  const allow = $('cxApprAllow'), deny = $('cxApprDeny');
+  if (allow) allow.addEventListener('click', () => decideCodex('allow'));
+  if (deny) deny.addEventListener('click', () => decideCodex('deny'));
+}
+
+// 桌面「连接」页：Codex hooks 一键接入 / 断开 / 状态
+async function renderCodex(){
+  try {
+    const r = await req('/api/codex/hook', {headers: HDR, cache: 'no-store'}, 6000);
+    if (!r.ok) return;
+    const d = await r.json();
+    const st = $('cxStatus');
+    if (st) st.textContent = d.ready ? T('codex_ready') : T('codex_not_ready');
+    if (d.session) paintCodexSession(d.session.state);
+  } catch(e){}
+}
+function wireCodex(){
+  const act = (id, path, okKey) => {
+    const el = $(id); if (!el) return;
+    el.addEventListener('click', async () => {
+      const j = await wkPost(path, {});
+      if (j && j.ok) connMsg(T(okKey), true);
+      else connMsg(T('codex_fail'), false);
+      renderCodex();
+    });
+  };
+  act('cxInstall', '/api/codex/hook/install', 'codex_install_ok');
+  act('cxUninstall', '/api/codex/hook/uninstall', 'codex_uninstall_ok');
 }
 
 // ---- v0.07：HERMES L0 用量卡片（独立账本，不进事件流、不触发 TTS）-----------
@@ -4581,6 +4729,8 @@ if (APP) {
   renderWk();
   wireConn();
   renderConn();
+  wireCodex();
+  renderCodex();
   // 顶部快捷条的内存状态定时刷新（设置页里操作后也会立即刷新）
   setInterval(() => { if (APP) renderMemory(); }, 15000);
   // 窗口管家页可见时每 5 秒刷新已记忆列表
@@ -4608,6 +4758,10 @@ armTick();                     // v0.26：先用默认 3000，配置回来后 lo
 resetEventCursor().then(pollEvents);
 setInterval(pollEvents, 1500);
 // v1.13：AI 审批弹窗只跑手机端（桌面端是审批发起方，不弹；brief 只做 AgentDash 手机侧）
+// r0.56：Codex 会话状态所有端都刷；批准卡片跑手机/浏览器（桌面端不弹）
+wireCodexAppr();
+setInterval(pollCodex, 2500);
+pollCodex();
 if (!DESKTOP){
   wireApprovals();
   setInterval(pollApprovals, 3000);

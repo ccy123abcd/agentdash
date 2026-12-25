@@ -1,5 +1,13 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.56 · 2026-12-24 · 修 updater 升级后旧状态残留 + 接 Codex hooks（LABOR t_99494dca76ba629e）
+- 疑点修复：updater state.json 升级后不校验 current，可能显示「有更新可用 <旧版>」甚至降级安装。load_state() 在 saved_current != 当前版本时整段作废回 idle；新增 state_is_fresh_and_newer() 在 state_json/start_download/staged_path 二次校验，杜绝降级；+2 单测。
+- Codex hooks 接入（LABOR t_99494dca76ba629e）：新增 src/codex_hook.rs。~/.codex/hooks.json 一键安装/卸载（备份、只追加、只替换带 MARKER 的自己的条目、自检失败回滚）；--codex-hook 子进程 stdin 读事件，PermissionRequest 同步决策（登记→轮询→stdout 输出 Codex hookSpecificOutput.decision.behavior=allow/deny，超时不输出=交回终端绝不自动放行），Stop 上报完成事件触发手机播报；任何异常 exit 0。
+- 服务端本地审批状态 + /api/codex/* 全部 token 鉴权，未配对设备无法批准；批准卡片显示完整命令 + cwd 防误点，写事件摘要先脱敏。
+- 前端：#cxAppr 批准卡片（完整命令可滚动 + 允许/拒绝两按钮 + 超时倒计时）、Vibe Coding 会话状态 chip、桌面「连接」页 Codex 一键接入卡；手机/浏览器每 2.5s 轮询 /api/codex/approval/poll。
+- i18n 中英 +24 键（619→643），check_parity 四项空；版本统一 r0.56 / versionCode 175；闸门 tools/test_rust_v056.py；cargo test 161 passed / 1 ignored。
+- 边界：不改摄像头/麦克风/配对/Pro、不改托盘菜单、不改 r0.55 小管家/连接页结构；本机生产暂不升级、先不上传，打包齐全放桌面交付夹由用户自行上传并测试自带更新。
+
 ## r0.55 · 2026-12-24 · 桌面「小管家」+「连接」页、设置页瘦身、手机内存页一屏重排
 - 用户需求（2026-12-24 拍板，规划见 docs/规划-r0.55-小管家与连接页.md）：把托盘右键里的设置/动作挪进桌面窗口可视化；桌面新增「小管家」与独立「连接」页；手机「内存」页一屏不滑动、大按钮、加深度整理、不显示自动设置与已记忆列表；托盘右键菜单完全不动。
 - A 桌面「小管家」：#p-wk 的 #wkDesk 三卡（内存圆环+一键/深度整理、自动整理可视化滑块+开关+动态状态行、窗口管家三按钮+已记忆列表）；设置页内存自动清理整块移入，保留 memFreeBtn/memDeepBtn/memAutoGrid 等 ID 兼容旧闸门。

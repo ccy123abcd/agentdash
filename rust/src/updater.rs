@@ -65,12 +65,23 @@ fn default_state() -> JVal {
 
 fn load_state() -> JVal {
     let mut s = default_state();
+    let cur = config::version();
     if let Ok(raw) = fs::read_to_string(state_path()) {
         if let Some(JVal::Obj(items)) = json::parse(&raw) {
-            for (k, v) in items { s.set(&k, v); }
+            // r0.56：升级/降级/换目录后，state.json 里的 current 还是旧版本，
+            // 其 status/latest/manifest/file 全是上一版残留。只覆写 current 不够，
+            // 会把旧 available/downloaded 当成当前状态，显示「有更新可用 <旧版>」
+            // 甚至拿旧 manifest 降级安装。版本不一致时整段作废，回到 idle。
+            let saved_current = items.iter()
+                .find(|(k, _)| k == "current")
+                .and_then(|(_, v)| v.as_str())
+                .unwrap_or("");
+            if saved_current == cur {
+                for (k, v) in items { s.set(&k, v); }
+            }
         }
     }
-    s.set("current", JVal::Str(config::version()));
+    s.set("current", JVal::Str(cur));
     s
 }
 
@@ -103,8 +114,33 @@ fn reset_download_state_fields(fields: &mut Vec<(&str, JVal)>) {
     fields.push(("size", JVal::Num(0.0)));
 }
 
+/// r0.56：缓存状态是否属于当前版本，且 manifest 指向的版本确实比当前新。
+/// 两个条件同时满足才允许把 status=available/downloaded 呈现给前端或拿来安装，
+/// 从根上杜绝「升级后显示有更新可用旧版」和降级。
+fn state_is_fresh_and_newer(s: &JVal) -> bool {
+    let cur = config::version();
+    if s.get("current").and_then(|v| v.as_str()).unwrap_or("") != cur {
+        return false;
+    }
+    let m = s.get("manifest").unwrap_or(&JVal::Null);
+    let v = m.get("version").and_then(|x| x.as_str()).unwrap_or("");
+    (v.starts_with('r') || v.starts_with('R'))
+        && vtuple(&v).zip(vtuple(&cur))
+            .map(|(remote, local)| remote > local).unwrap_or(false)
+}
+
 pub fn state_json() -> String {
     let mut s = load_state();
+    // r0.56：读盘后二次校验——即便 current 恰好相同（如手工改过 current），
+    // 只要 manifest 版本不比当前新，就把残留的 available/downloaded 清回 idle，
+    // 并清掉下载字段，前端不会看到「有更新可用 <旧版>」或可点的降级按钮。
+    let status = s.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if matches!(status.as_str(), "available" | "downloaded" | "downloading")
+        && !state_is_fresh_and_newer(&s) {
+        let mut fields = vec![("status", JVal::Str("idle".into()))];
+        reset_download_state_fields(&mut fields);
+        for (k, v) in fields { s.set(k, v); }
+    }
     let b = *busy().lock().unwrap();
     s.set("busy", JVal::Bool(b));
     s.to_compact()
@@ -390,8 +426,10 @@ pub fn start_download() -> (bool, String) {
     let s = load_state();
     let status = s.get("status").and_then(|v| v.as_str()).unwrap_or("");
     let m = s.get("manifest").cloned().unwrap_or(JVal::Null);
+    // r0.56：只有「状态属于当前版本且 manifest 比当前新」才允许下载/重装，
+    // 杜绝升级后拿旧包降级。
     if *busy().lock().unwrap() || !matches!(status, "available" | "downloaded" | "error")
-        || !manifest_valid(&m) {
+        || !manifest_valid(&m) || !state_is_fresh_and_newer(&s) {
         return (false, format!("{{\"ok\":false,\"state\":{}}}", state_json()));
     }
     *busy().lock().unwrap() = true;
@@ -407,6 +445,8 @@ pub fn start_download() -> (bool, String) {
 fn staged_path() -> Option<PathBuf> {
     let s = load_state();
     if s.get("status").and_then(|v| v.as_str()) != Some("downloaded") { return None; }
+    // r0.56：安装前同样校验版本新鲜度，旧包绝不能落地覆盖。
+    if !state_is_fresh_and_newer(&s) { return None; }
     let m = s.get("manifest")?;
     if !manifest_valid(m) { return None; }
     let p = update_dir().join(m.get("filename")?.as_str()?);
@@ -635,6 +675,43 @@ mod tests {
         assert!(!should_auto_download(false, true, false));
         assert!(!should_auto_download(true, false, false));
         assert!(!should_auto_download(true, true, true));
+    }
+
+    #[test]
+    fn r056_stale_state_from_old_version_is_discarded() {
+        // 模拟升级后 state.json 仍是旧版 current + available/downloaded
+        let tmp = std::env::temp_dir().join(format!(
+            "agentdash-rust-stale-{}.json", std::process::id()));
+        std::env::set_var("AGENTDASH_RUST_UPDATE_STATE", &tmp);
+        let cur = config::version();
+        let old = format!(r#"{{"status":"downloaded","current":"r0.01","latest":"{}","percent":100,"file":"C:/stale/old.zip","downloaded":100,"size":100,"manifest":{{"version":"r0.01","download_url":"https://aivaultpro.com/x.zip","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","size":100,"filename":"x.zip"}}}}"#, cur);
+        fs::write(&tmp, old).unwrap();
+        let s = load_state();
+        assert_eq!(s.get("current").and_then(|v| v.as_str()), Some(cur.as_str()));
+        assert_eq!(s.get("status").and_then(|v| v.as_str()), Some("idle"));
+        assert_eq!(s.get("latest").and_then(|v| v.as_str()), Some(""));
+        assert_eq!(s.get("file").and_then(|v| v.as_str()), Some(""));
+        // state_json 也不能冒出旧 available / 旧包
+        let js = json::parse(&state_json()).unwrap();
+        assert_eq!(js.get("status").and_then(|v| v.as_str()), Some("idle"));
+        // 旧包不能进入安装路径
+        assert!(staged_path().is_none());
+        std::env::remove_var("AGENTDASH_RUST_UPDATE_STATE");
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn r056_same_current_but_older_manifest_is_not_fresh() {
+        let cur = config::version();
+        let older = format!(r#"{{"current":"{}","status":"available","manifest":{{"version":"r0.01"}}}}"#, cur);
+        let s = json::parse(&older).unwrap();
+        assert!(!state_is_fresh_and_newer(&s));
+        let newer = format!(r#"{{"current":"{}","status":"available","manifest":{{"version":"r0.99"}}}}"#, cur);
+        let s2 = json::parse(&newer).unwrap();
+        assert!(state_is_fresh_and_newer(&s2));
+        // Python v* 清单即便版本数字更大，也不算 Rust 更新
+        let py = format!(r#"{{"current":"{}","status":"available","manifest":{{"version":"v9.99"}}}}"#, cur);
+        assert!(!state_is_fresh_and_newer(&json::parse(&py).unwrap()));
     }
 
     #[test]

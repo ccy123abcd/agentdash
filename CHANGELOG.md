@@ -1945,3 +1945,18 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 - 版本线 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.55`，`versionCode=174`。
 - 闸门 `tools/test_rust_v055.py`（静态契约 + i18n parity/资产一致 + 隔离实例 e2e）；无头 Chrome CDP 15/15（桌面小管家/连接/设置页、英文、手机 845×411 一屏不滚动 + 大按钮）；`cargo test` 串行全过。
 - 边界：托盘右键菜单不动、手机导航不变、不改内存算法/WK 核心；Python 线 `dashboard/server.py` 仅前端 HTML/文案变化，新 `/api/conn/*` 为 Rust 线专属（Python 线下连接页不显示）。
+
+## r0.56 · 2026-12-24 · 修 updater 升级后旧状态残留 + 接 Codex hooks（LABOR t_99494dca76ba629e）
+- **疑点修复（用户点头）**：updater 缓存 `state.json` 升级后不校验 `current`，可能显示「有更新可用 <旧版>」甚至拿旧 manifest 降级安装。
+  - `rust/src/updater.rs`：`load_state()` 在磁盘 `current` 与当前版本不一致时整段作废回 idle（不再只覆写 current 留着旧 status/manifest）；新增 `state_is_fresh_and_newer()` 在 `state_json` / `start_download` / `staged_path` 二次校验「状态属于当前版本且 manifest 比当前新」，杜绝降级。新增 2 个单测（旧 current 作废、同 current 旧 manifest 判不新鲜）。
+- **Codex hooks 接入（LABOR t_99494dca76ba629e）**：把 Codex 接到 Vibe Coding 面板——任务完成手机声音提醒 + 请求批准时手机批准/拒绝按钮。
+  - `rust/src/codex_hook.rs`（新模块）：
+    - `~/.codex/hooks.json` 一键写入/卸载（备份原文件、只追加/替换带 MARKER 的 AgentDash 条目、别人钩子一字不动、原子写 + 自检 + 失败回滚）；`PermissionRequest`（timeout 180）+ `Stop`（timeout 15）两事件，`command`/`commandWindows` 双写。
+    - `--codex-hook --port N` 子进程：stdin 读事件 JSON；PermissionRequest 是同步决策钩子，登记待批准 → 轮询本机决策 → stdout 打印 Codex 决策格式 `{"continue":true,"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"|"deny","message":"..."}}}`；**超时/异常不打印决策，交回 Codex 终端处理，绝不自动放行**；Stop 上报完成事件 → 手机播报 + 通知；任何异常 exit 0，不拖累 Codex。
+    - 服务端本地审批状态（内存态）+ `/api/codex/*` 全部沿用配对 token 鉴权，未配对设备无法批准；批准卡片始终含完整命令 + 项目路径，防误点；写事件流的摘要先脱敏。
+  - `rust/src/api.rs`：GET `/api/codex/hook`、`/api/codex/approval/poll`、`/api/codex/hook/decision`；POST `/api/codex/hook/install|uninstall|request|decide|stop|selftest`，全部 token 鉴权。
+  - 前端 `dashboard/index.html`：新增 `#cxAppr` 批准卡片（完整命令可滚动 + 项目路径 + 允许/拒绝两按钮 + 超时倒计时）、Vibe Coding 会话状态 chip（`#cxSessChip`/`#cxSessLog`，空闲/运行中/等待批准/已完成）、桌面「连接」页 Codex 一键接入卡；手机/浏览器每 2.5s 轮询 `/api/codex/approval/poll`。
+  - i18n 中英同提交 +24 键（619→643），`check_parity()` 四项空，资产表同步。
+- 版本线 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.56`，`versionCode=175`。
+- 闸门 `tools/test_rust_v056.py`（静态契约 + i18n parity/资产 + 隔离实例 e2e：updater 旧状态作废与拒绝降级、全部 /api/codex/* 无 token 403、完整命令登记/批准/拒绝/重复决定拒绝、决策输出 Codex allow/deny 格式、Stop 写 done 事件、hooks.json 安装卸载往返）；`cargo test` 串行 161 passed / 1 ignored。
+- 边界：只改 updater 新鲜度与 Codex hooks 接入；不改摄像头/麦克风/配对/Pro、不改托盘右键菜单、不改 r0.55 小管家/连接页结构；按用户要求本机生产暂不升级、先不上传线上清单，打包齐全放桌面交付夹由用户自行上传并测试自带更新。

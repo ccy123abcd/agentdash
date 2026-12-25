@@ -377,6 +377,13 @@
 - 边界：不杀进程、不动压缩内存、不写注册表优化、不碰 APK/Python 线/更新通道；数值只报系统可用内存差值与实际修剪工作集之和。
 - 老坑：`EmptyWorkingSet` 句柄必须同时有 `PROCESS_QUERY_LIMITED_INFORMATION`（0x1000）与 `PROCESS_SET_QUOTA`（0x0100）；误用 `PROCESS_VM_OPERATION`（0x0008）会静默跳过所有进程。闸门 v043 已锁死该权限组合。
 
+### r0.56（2026-12-24）：修 updater 升级后旧状态残留 + 接 Codex hooks（LABOR t_99494dca76ba629e）
+- updater：`load_state()` 磁盘 current 与当前版本不一致时整段作废回 idle；`state_is_fresh_and_newer()` 在 state_json/start_download/staged_path 二次校验，杜绝升级后显示「有更新可用 <旧版>」或降级安装；+2 单测。
+- Codex hooks：新增 `src/codex_hook.rs`；`~/.codex/hooks.json` 一键安装/卸载（备份、只追加、MARKER 识别自己条目、原子写 + 自检 + 回滚）；`--codex-hook` 子进程 stdin 读事件，PermissionRequest 同步决策（stdout 输出 Codex `hookSpecificOutput.decision.behavior=allow|deny`，超时/异常不输出=交回终端绝不自动放行），Stop 上报完成事件；任何异常 exit 0。
+- `api.rs` 新增 `/api/codex/*`（GET hook/approval/poll/decision + POST install/uninstall/request/decide/stop/selftest），全部 token 鉴权，未配对设备无法批准；批准卡片含完整命令+cwd 防误点，摘要脱敏。
+- 前端 `#cxAppr` 批准卡片、Vibe Coding 会话状态 chip、桌面「连接」页 Codex 一键接入卡；i18n +24 键（619→643）；版本统一 r0.56 / versionCode 175；闸门 `tools/test_rust_v056.py`。
+- 本机生产暂不升级、先不上传，打包齐全放桌面交付夹由用户自行上传并测试自带更新。
+
 ### r0.55（2026-12-24）：桌面「小管家」+「连接」页、设置页瘦身、手机内存页一屏重排
 - 规划文档 `docs/规划-r0.55-小管家与连接页.md` 已拍板，本版实施 A/B/C/D 四项；托盘右键菜单完全不动、手机导航不变。
 - A 桌面「小管家」：`#wkDesk` 三卡（内存圆环可视化 + 一键/深度整理、自动整理开关+动态状态行+阈值/最少释放滑块、窗口管家三按钮+已记忆列表）；设置页内存自动清理块移入，保留旧 ID 兼容 v043/v046/v048/v050/v051 闸门。
