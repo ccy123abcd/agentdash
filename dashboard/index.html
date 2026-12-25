@@ -895,6 +895,12 @@ html[data-app="1"] #wkDesk .setSec .sbtn{min-height:36px;font-size:12px;padding:
 /* 桌面设置页瘦身：隐藏手机端偏好组与 VB-CABLE 自装指引（手机端保持原样） */
 html[data-app="1"] #prefSec{display:none}
 html[data-app="1"] #memSec{display:none}
+/* r0.57：桌面体验设置卡（仅桌面 APP；显式 display:flex 避免被 .appOnly{display:inline} 覆盖） */
+html[data-app="1"] #desktopSec{display:flex}
+html:not([data-app="1"]) #desktopSec{display:none}
+#desktopSec input[type=range]{flex:1;max-width:220px;accent-color:var(--grn2);height:22px;margin:0;cursor:pointer}
+#desktopSec .langRow{align-items:center;gap:8px}
+#desktopSec .dockVal{min-width:58px;text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
 /* 桌面连接页（仅 .on 时显示，避免 .appOnly 覆盖 .page{display:none}） */
 html[data-app="1"] #p-conn{display:none}
 html[data-app="1"] #p-conn.on{display:flex}
@@ -1456,6 +1462,52 @@ html:not([data-app="1"]) #p-wk .hd .sub{white-space:nowrap;overflow:hidden;text-
               <input class="ipt" id="folderIpt" placeholder="快捷方式文件夹" data-i18n-ph="folder_ph">
               <div class="sbtn grn" id="folderScan" data-i18n="folder_scan">浏览添加</div>
             </div>
+          </div>
+          <!-- r0.57：桌面体验（仅桌面 APP 显示）：原生 Rust Dock 栏 + 桌面窗口预热 -->
+          <div class="setSec appOnly" id="desktopSec">
+            <div class="setSecHd"><span data-i18n="set_desktop_title">桌面体验</span>
+              <span class="setSecTip" data-i18n="set_desktop_sub">Dock 栏与桌面窗口启动</span></div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="dock_enabled">显示 Dock 栏</span>
+              <div class="langSeg" id="dockEnabledGrid">
+                <span class="lseg" data-dock="0" data-i18n="st_disabled">停用</span>
+                <span class="lseg" data-dock="1" data-i18n="st_enabled">启用</span>
+              </div>
+            </div>
+            <div class="setSecHint" data-i18n="dock_enabled_hint">在屏幕底部居中显示启动 Dock，图标来自启动页</div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="dock_size">图标大小</span>
+              <input type="range" id="dockSize" min="36" max="96" step="2" value="56">
+              <span class="lbl dockVal" id="dockSizeVal">56px</span>
+            </div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="dock_magnify">悬停放大</span>
+              <div class="langSeg" id="dockMagnifyGrid">
+                <span class="lseg" data-mag="0" data-i18n="st_disabled">停用</span>
+                <span class="lseg" data-mag="1" data-i18n="st_enabled">启用</span>
+              </div>
+            </div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="dock_magnify_scale">放大倍率</span>
+              <input type="range" id="dockMagnifyScale" min="1.2" max="1.6" step="0.05" value="1.35">
+              <span class="lbl dockVal" id="dockMagnifyVal">1.35×</span>
+            </div>
+            <div class="langRow">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="dock_autohide">自动隐藏</span>
+              <div class="langSeg" id="dockAutohideGrid">
+                <span class="lseg" data-ah="0" data-i18n="st_disabled">停用</span>
+                <span class="lseg" data-ah="1" data-i18n="st_enabled">启用</span>
+              </div>
+            </div>
+            <div class="setSecHint" data-i18n="dock_hint">图标与顺序同启动页，拖动 Dock 图标可调整顺序</div>
+            <div class="langRow" style="margin-top:4px">
+              <span class="lbl" style="margin:0;flex:1" data-i18n="dock_prewarm">桌面窗口预热</span>
+              <div class="langSeg" id="dockPrewarmGrid">
+                <span class="lseg" data-pre="0" data-i18n="st_disabled">停用</span>
+                <span class="lseg" data-pre="1" data-i18n="st_enabled">启用</span>
+              </div>
+            </div>
+            <div class="setSecHint" data-i18n="dock_prewarm_hint">托盘启动后预加载桌面窗口，双击秒开（会常驻一个隐藏窗口进程）</div>
           </div>
           <div class="setSec">
             <div class="setSecHd"><span data-i18n="set_sec_net">网络</span></div>
@@ -3767,6 +3819,13 @@ function saveCfg(patch){
           if (j.auto_update !== undefined) CFG.auto_update = j.auto_update;
           if (j.usb_tether !== undefined) CFG.usb_tether = j.usb_tether;
           if (j.api_keys_configured) CFG.api_keys_configured = j.api_keys_configured;
+          // r0.57：Dock 栏 / 桌面窗口预热配置回写
+          if (j.dock_enabled !== undefined) CFG.dock_enabled = j.dock_enabled;
+          if (j.dock_size !== undefined) CFG.dock_size = j.dock_size;
+          if (j.dock_magnify !== undefined) CFG.dock_magnify = j.dock_magnify;
+          if (j.dock_magnify_scale !== undefined) CFG.dock_magnify_scale = j.dock_magnify_scale;
+          if (j.dock_autohide !== undefined) CFG.dock_autohide = j.dock_autohide;
+          if (j.desktop_prewarm !== undefined) CFG.desktop_prewarm = j.desktop_prewarm;
           applyBlocks();
         } else {
           toast(j.msg || T('save_fail'));
@@ -4425,6 +4484,69 @@ function renderSettings(){
   renderLang();
   renderRefresh();           // v0.26：刷新频率高亮跟着 apps.json 走
   renderAppList();
+  renderDesktopSettings();   // r0.57：桌面体验（Dock 栏 / 预热）
+}
+
+// r0.57：桌面体验设置（Dock 栏 + 桌面窗口预热），仅桌面 APP 可见
+function dockFmtSize(px){
+  const el = $('dockSizeVal'); if (el) el.textContent = (+px) + 'px';
+}
+function dockFmtMag(x){
+  const el = $('dockMagnifyVal');
+  if (el) el.textContent = (+x).toFixed(2).replace(/0+$/,'').replace(/\.$/,'') + '×';
+}
+function renderDesktopSettings(){
+  if (!$('desktopSec')) return;
+  const segOn = (id, attr, val) => {
+    const g = $(id); if (!g) return;
+    g.querySelectorAll('.lseg').forEach(el => el.classList.toggle('on', (el.dataset[attr] === '1') === !!val));
+  };
+  segOn('dockEnabledGrid', 'dock', CFG.dock_enabled === true);
+  segOn('dockMagnifyGrid', 'mag', CFG.dock_magnify !== false);
+  segOn('dockAutohideGrid', 'ah', CFG.dock_autohide === true);
+  segOn('dockPrewarmGrid', 'pre', CFG.desktop_prewarm !== false);
+  const size = Math.min(96, Math.max(36, +(CFG.dock_size || 56)));
+  if ($('dockSize')) $('dockSize').value = size;
+  dockFmtSize(size);
+  const mag = Math.min(1.6, Math.max(1.2, +(CFG.dock_magnify_scale || 1.35)));
+  if ($('dockMagnifyScale')) $('dockMagnifyScale').value = mag;
+  dockFmtMag(mag);
+}
+let DESKTOP_WIRED = false;
+function wireDesktopSettings(){
+  if (DESKTOP_WIRED) return;
+  DESKTOP_WIRED = true;
+  const bindSeg = (id, attr, key) => {
+    const g = $(id); if (!g) return;
+    g.querySelectorAll('.lseg').forEach(el => el.addEventListener('click', async () => {
+      CFG[key] = el.dataset[attr] === '1';
+      renderDesktopSettings();
+      const j = await saveCfg({[key]: CFG[key]});
+      if (j && j.ok) renderDesktopSettings();
+    }));
+  };
+  bindSeg('dockEnabledGrid', 'dock', 'dock_enabled');
+  bindSeg('dockMagnifyGrid', 'mag', 'dock_magnify');
+  bindSeg('dockAutohideGrid', 'ah', 'dock_autohide');
+  bindSeg('dockPrewarmGrid', 'pre', 'desktop_prewarm');
+  const sz = $('dockSize');
+  if (sz){
+    sz.addEventListener('input', () => { CFG.dock_size = +sz.value; dockFmtSize(CFG.dock_size); });
+    sz.addEventListener('change', async () => {
+      CFG.dock_size = +sz.value;
+      await saveCfg({dock_size: CFG.dock_size});
+      renderDesktopSettings();
+    });
+  }
+  const mg = $('dockMagnifyScale');
+  if (mg){
+    mg.addEventListener('input', () => { CFG.dock_magnify_scale = +mg.value; dockFmtMag(CFG.dock_magnify_scale); });
+    mg.addEventListener('change', async () => {
+      CFG.dock_magnify_scale = +mg.value;
+      await saveCfg({dock_magnify_scale: CFG.dock_magnify_scale});
+      renderDesktopSettings();
+    });
+  }
 }
 
 async function loadConfig(){
@@ -4729,6 +4851,8 @@ if (APP) {
   renderWk();
   wireConn();
   renderConn();
+  wireDesktopSettings();
+  renderDesktopSettings();
   wireCodex();
   renderCodex();
   // 顶部快捷条的内存状态定时刷新（设置页里操作后也会立即刷新）
@@ -4780,6 +4904,17 @@ async function pollQuota(){
 }
 pollQuota();
 setInterval(pollQuota, 60000);
+</script>
+<script>
+/* r0.57：首帧绘制完成后通知桌面窗口显示（消除启动白屏）；手机/浏览器没有 window.ipc 自动跳过 */
+(function(){
+  function notify(){
+    try { if (window.ipc && window.ipc.postMessage) window.ipc.postMessage('__agentdash_first_frame__'); } catch(e){}
+  }
+  if (window.requestAnimationFrame) {
+    requestAnimationFrame(function(){ requestAnimationFrame(notify); });
+  } else { setTimeout(notify, 50); }
+})();
 </script>
 </body>
 </html>

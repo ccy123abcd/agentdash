@@ -296,6 +296,10 @@ pub(crate) fn phone_url() -> String {
 /// r0.50：打开桌面 APP 窗口（`--desktop-app` 子进程），不再用浏览器打开 /desktop。
 /// 托盘左键双击 / 托盘「电脑端主界面」走这里；右键「打开看板」仍走 open_dashboard() 浏览器。
 fn open_desktop() {
+    // r0.57：已有桌面窗口子进程（含隐藏保温/预热）时直接唤醒它，不再起新进程。
+    if crate::desktop::focus_existing() {
+        return;
+    }
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(_) => return,
@@ -309,6 +313,38 @@ fn open_desktop() {
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     }
     let _ = cmd.spawn();
+}
+
+/// r0.57：托盘启动后延迟约 3 秒预热桌面窗口（`--desktop-app --hidden`），首次双击也秒开。
+/// 配置 `desktop_prewarm=false` 或闸门 `AGENTDASH_RUST_PREWARM=off` / 托盘关闭时不预热。
+pub(crate) fn prewarm_desktop() {
+    if env::var("AGENTDASH_RUST_PREWARM").ok().as_deref() == Some("off") {
+        return;
+    }
+    if env::var("AGENTDASH_RUST_TRAY").ok().as_deref() == Some("off") {
+        return;
+    }
+    thread::Builder::new().name("desktop-prewarm".into()).spawn(|| {
+        thread::sleep(Duration::from_secs(3));
+        if !crate::config_store::prewarm_enabled() {
+            return;
+        }
+        if crate::desktop::instance_running() {
+            return;
+        }
+        let exe = match std::env::current_exe() {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        let mut cmd = Command::new(exe);
+        cmd.arg("--desktop-app").arg("--hidden");
+        #[cfg(windows)]
+        {
+            cmd.creation_flags(0x0000_0008 | 0x0000_0200);
+            cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        }
+        let _ = cmd.spawn();
+    }).ok();
 }
 fn open_dashboard() { unsafe { shell_open("open", &local_url("/")); } }
 pub(crate) fn open_setup() { unsafe { shell_open("open", &local_url("/setup")); } }
@@ -477,6 +513,8 @@ pub(crate) fn port_fix() {
 
 pub(crate) fn restart_service() {
     notify("服务重启中… / Restarting service");
+    // r0.57：先让桌面窗口子进程（含隐藏保温）退出，避免重启后留孤儿窗口。
+    crate::desktop::terminate();
     let hwnd = HWND.load(Ordering::Relaxed) as HWND;
     unsafe { delete_icon(hwnd); }
     thread::spawn(|| {
@@ -487,6 +525,7 @@ pub(crate) fn restart_service() {
 }
 
 fn quit_app() {
+    crate::desktop::terminate();
     let hwnd = HWND.load(Ordering::Relaxed) as HWND;
     unsafe { delete_icon(hwnd); }
     // r0.30：退出前把默认播放设备还给 VB-CABLE 占用前的真实扬声器。

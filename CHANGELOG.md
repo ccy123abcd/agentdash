@@ -1960,3 +1960,24 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 - 版本线 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.56`，`versionCode=175`。
 - 闸门 `tools/test_rust_v056.py`（静态契约 + i18n parity/资产 + 隔离实例 e2e：updater 旧状态作废与拒绝降级、全部 /api/codex/* 无 token 403、完整命令登记/批准/拒绝/重复决定拒绝、决策输出 Codex allow/deny 格式、Stop 写 done 事件、hooks.json 安装卸载往返）；`cargo test` 串行 161 passed / 1 ignored。
 - 边界：只改 updater 新鲜度与 Codex hooks 接入；不改摄像头/麦克风/配对/Pro、不改托盘右键菜单、不改 r0.55 小管家/连接页结构；按用户要求本机生产暂不升级、先不上传线上清单，打包齐全放桌面交付夹由用户自行上传并测试自带更新。
+
+## r0.57 · 2026-12-25 · 原生 Rust Dock 栏 + 桌面启动首帧优化（不重写 WebView 前端）
+- **用户需求（2026-12-24 拍板，规划 `docs/规划-r0.57-Dock栏与启动首帧优化.md`）**：桌面端加一个可开关的居中 Dock（参考 BitDock 最小集：图标大小、悬停放大、拖动排序、自动隐藏）；桌面端双击打开有 1~2 秒白屏，要解决首帧；不整体重写 WebView 前端，Dock 全部原生 Rust。
+- **A 启动首帧优化（`rust/src/desktop.rs` / `tray.rs` / `index.html`）**：
+  - 窗口 `with_visible(false)` 隐藏创建；前端双 `requestAnimationFrame` 后经 `window.ipc.postMessage('__agentdash_first_frame__')` 通知，Rust 收到后显示窗口；另加页面加载完成 + 300ms、总超时 2.5 秒双重兜底，绝不永久隐藏。
+  - 关窗改为隐藏保温（不退出进程）；再次双击托盘 `open_desktop()` 先用 `focus_existing()` 发命名事件唤醒（`--hidden` 预热实例不发事件避免误弹）；主进程退出/重启 `desktop::terminate()` 发退出事件结束子进程，子进程每 5s 探活 `/api/ping` 连续 3 次失败自动退出防孤儿。
+  - 托盘启动后延迟约 3 秒预热 `--desktop-app --hidden`（配置 `desktop_prewarm` 默认 true，可关；`AGENTDASH_RUST_PREWARM=off` 闸门关闭）。
+- **B 原生 Rust Dock 栏（新增 `rust/src/dock.rs`）**：
+  - Win32 分层窗口（`WS_EX_LAYERED|TOPMOST|TOOLWINDOW|NOACTIVATE`）自绘（预乘 BGRA + 圆角 SDF 抗锯齿 + 双线性图标缩放），不依赖 WebView2；主屏工作区底部水平居中，Per-Monitor DPI。
+  - 图标与顺序直接读 `apps.json` 的 `apps`（与启动页同一份，配置保存后 `dock::refresh()` + 400ms 轮询同步）；单击复用 `launcher::launch_by_id`；悬停放大（中心最大、左右邻居衰减）；拖动排序经 `config_store::reorder_apps()` 原子写回（只改顺序保留 folder/blocks/token 等，失败恢复）；可选自动隐藏（离开下滑、靠近底边出现）。
+  - 配置字段（`config_store.rs` 白名单 + clamp）：`dock_enabled` 默认 false、`dock_size` 36~96 默认 56、`dock_magnify` 默认 true、`dock_magnify_scale` 1.2~1.6 默认 1.35、`dock_autohide` 默认 false、`desktop_prewarm` 默认 true；`/api/config` 保存后通知 Dock 刷新；`AGENTDASH_RUST_DOCK=off` 闸门关闭。
+- **C 设置页「桌面体验」组（`index.html`，仅桌面 APP）**：Dock 开关 / 图标大小滑块 / 悬停放大 + 倍率滑块 / 自动隐藏 / 桌面窗口预热开关 + 提示；`#desktopSec` 显式 `display:flex` 避免被 `.appOnly{display:inline}` 覆盖；i18n 中英 +15 键（643→658），`check_parity()` 四项空，资产表同步。
+- **D 真机实测修复（2026-12-25，沙箱外隔离实例）**：
+  - Dock 窗口过程重入：`on_lbutton_up` 里 `ReleaseCapture()` 会同步回调 `WM_CAPTURECHANGED`，`RefCell` 二次 `borrow_mut` panic，而 `extern "system"` 里 panic 直接 abort 整个服务进程（点 Dock 图标服务就崩）。统一改 `with_dock()` + `try_borrow_mut`，重入时跳过。
+  - 自动隐藏下滑量改为滑到屏幕底边之外（`hide_offset` = 窗高 + 任务栏高度）：原来只滑 `win_h-3`，置顶 Dock 会反过来盖住任务栏。
+  - 关窗隐藏改原生 `ShowWindow(SW_HIDE)`：窗口是 `with_visible(false)` 创建、后来原生 `ShowWindow` 显示的，tao 内部 `WindowState` 仍记 `VISIBLE=false`，再 `window.set_visible(false)` 会被当无变化跳过（窗口关不掉）。
+  - 彻底消除白屏：隐藏 WebView2 里前端 rAF 约 200ms 就发首帧 IPC，但 WebView2 合成首帧要等窗口显示后约 150~250ms，期间露出 tao 默认白底；窗口类背景刷黑（`CreateSolidBrush(0)` + `SetClassLongPtrW(GCLP_HBRUSH)`）+ WebView2 黑底后，冷启动实测无任何白帧（先深色再内容），热唤醒/预热唤醒首帧直接是完整看板。
+  - 实测结论：Dock 显示/悬停放大/点击启动/拖动排序写回 apps.json/自动隐藏/图标大小/开关均通过；`WM_CLOSE` 隐藏保温同 PID 唤醒；预热 `--desktop-app --hidden` 被唤醒秒显；无头 CDP 33/33；cargo test 170 passed / 1 ignored。
+- 版本线 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.57`，`versionCode=176`。
+- 闸门 `tools/test_rust_v057.py`（静态契约 + i18n/资产 + 单测 + 隔离实例配置 e2e）；`cargo test` 串行全过；真实窗口首帧/Dock 验证见交付说明。
+- 边界：不整体重写 WebView 前端、不改手机端页面/APK 原生代码、不改托盘右键菜单、不做任务栏替代/运行预览/LaunchPad/皮肤/多屏选择。

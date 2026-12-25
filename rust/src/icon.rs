@@ -459,6 +459,64 @@ pub fn window_icon_rgba() -> Option<(Vec<u8>, u32, u32)> {
     None
 }
 
+/// r0.57：给原生 Dock 用的应用图标 RGBA（非预乘），等比缩放居中到 size×size 透明画布。
+pub fn app_icon_rgba(path: &str, size: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let px = build_pixels(path)?;
+    if px.w == 0 || px.h == 0
+        || px.rgba.len() != (px.w as usize) * (px.h as usize) * 4
+    {
+        return None;
+    }
+    let size = size.clamp(16, 256) as usize;
+    let out = scale_into_square(&px, size);
+    Some((out, size as u32, size as u32))
+}
+
+fn scale_into_square(px: &Pixels, size: usize) -> Vec<u8> {
+    let mut out = vec![0u8; size * size * 4];
+    let sw = px.w as f64;
+    let sh = px.h as f64;
+    let scale = (size as f64 / sw).min(size as f64 / sh);
+    let dw = ((sw * scale).round() as i32).clamp(1, size as i32);
+    let dh = ((sh * scale).round() as i32).clamp(1, size as i32);
+    let ox = (size as i32 - dw) / 2;
+    let oy = (size as i32 - dh) / 2;
+    let pw = px.w as usize;
+    let ph = px.h as usize;
+    for y in 0..dh {
+        for x in 0..dw {
+            let sx = (((x as f64 + 0.5) / scale) - 0.5).clamp(0.0, sw - 1.0);
+            let sy = (((y as f64 + 0.5) / scale) - 0.5).clamp(0.0, sh - 1.0);
+            let x0 = sx.floor() as usize;
+            let y0 = sy.floor() as usize;
+            let x1 = (x0 + 1).min(pw - 1);
+            let y1 = (y0 + 1).min(ph - 1);
+            let fx = sx - x0 as f64;
+            let fy = sy - y0 as f64;
+            let idx = |xx: usize, yy: usize| (yy * pw + xx) * 4;
+            let mut c = [0f64; 4];
+            for k in 0..4 {
+                let p00 = px.rgba[idx(x0, y0) + k] as f64;
+                let p10 = px.rgba[idx(x1, y0) + k] as f64;
+                let p01 = px.rgba[idx(x0, y1) + k] as f64;
+                let p11 = px.rgba[idx(x1, y1) + k] as f64;
+                c[k] = (p00 * (1.0 - fx) + p10 * fx) * (1.0 - fy)
+                    + (p01 * (1.0 - fx) + p11 * fx) * fy;
+            }
+            let dx = (ox + x).max(0) as usize;
+            let dy = (oy + y).max(0) as usize;
+            if dx < size && dy < size {
+                let o = (dy * size + dx) * 4;
+                out[o] = c[0].round().clamp(0.0, 255.0) as u8;
+                out[o + 1] = c[1].round().clamp(0.0, 255.0) as u8;
+                out[o + 2] = c[2].round().clamp(0.0, 255.0) as u8;
+                out[o + 3] = c[3].round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
 /// 返回 PNG 字节；拿不到就返回 None。
 pub fn icon_png(path: &str) -> Option<Vec<u8>> {
     let st = fs::metadata(path).ok()?;
@@ -531,5 +589,16 @@ mod tests {
         let (_, exes) = lnk_candidates(&p);
         let _ = fs::remove_file(&p);
         assert!(exes.iter().any(|s| s.to_ascii_lowercase().ends_with("notepad.exe")), "{:?}", exes);
+    }
+
+    #[test]
+    fn scale_into_square_centers_and_fills() {
+        // r0.57：Dock 图标缩放（2x2 纯红 → 4x4 铺满）
+        let px = Pixels { w: 2, h: 2, rgba: vec![255, 0, 0, 255].repeat(4) };
+        let out = scale_into_square(&px, 4);
+        assert_eq!(out.len(), 4 * 4 * 4);
+        for p in out.chunks_exact(4) {
+            assert_eq!((p[0], p[1], p[2], p[3]), (255, 0, 0, 255));
+        }
     }
 }

@@ -13,7 +13,7 @@
 //!    窗口提到前台并退出本次启动，不重复开窗。
 //!  - 站外链接（购买页 / VB-CABLE 官网等）交给系统默认浏览器，不在 WebView 里跳走。
 //!  - WebView2 运行时不可用时退回系统默认浏览器打开同一个 `?app=1` 地址，保证还能用。
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event::{Event, WindowEvent};
@@ -26,24 +26,38 @@ use wry::{NewWindowResponse, WebContext, WebViewBuilder, WebViewBuilderExtWindow
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, SetLastError, HANDLE};
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
-    CreateEventW, SetEvent, WaitForSingleObject,
+    CreateEventW, OpenEventW, SetEvent, WaitForMultipleObjects,
 };
 #[cfg(windows)]
+use windows_sys::Win32::Graphics::Gdi::{CreateSolidBrush, HBRUSH};
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    IsIconic, SetClassLongPtrW, SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE, SW_SHOW,
 };
 #[cfg(windows)]
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 
 const FOCUS_EVENT: &str = "Local\\AgentDashDesktopFocus";
+const QUIT_EVENT: &str = "Local\\AgentDashDesktopQuit";
 const EVENT_MODIFY_STATE: u32 = 0x0002;
+const SYNCHRONIZE: u32 = 0x0010_0000;
 const ERROR_ALREADY_EXISTS: u32 = 183;
+const FIRST_FRAME_MSG: &str = "__agentdash_first_frame__";
 
 /// 当前窗口 HWND（给「再次双击托盘 → 提到前台」线程用；0 = 还没建好/已销毁）。
 static WINDOW_HWND: AtomicIsize = AtomicIsize::new(0);
+/// 窗口当前是否已显示（隐藏保温期间为 false；用于首帧/兜底只显示一次）。
+static WINDOW_SHOWN: AtomicBool = AtomicBool::new(false);
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// 桌面窗口启动阶段日志（首帧/兜底/预热排查用，写入 stderr）。
+fn dlog(msg: &str) {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let st = START.get_or_init(std::time::Instant::now);
+    eprintln!("[rust/desktop] +{}ms {}", st.elapsed().as_millis(), msg);
 }
 
 /// 简单百分号编码：token 正常是十六进制，这里只防极端字符破坏 URL。
@@ -121,10 +135,11 @@ fn message_box(text: &str) {
     }
 }
 
-/// 单实例：首个实例创建命名事件并返回句柄；已有实例时 SetEvent 唤醒它把窗口提到前台，
-/// 然后本进程直接退出（返回 None 表示已有实例，调用方应 exit(0)）。
+/// 单实例：首个实例创建命名事件并返回句柄；已有实例时（非 --hidden 预热）SetEvent 唤醒它把窗口
+/// 提到前台，然后本进程直接退出（返回 None 表示已有实例，调用方应 exit(0)）。
+/// r0.57：--hidden 预热进程发现已有实例时不发事件，避免把隐藏/已有窗口误弹出来。
 #[cfg(windows)]
-unsafe fn acquire_single_instance() -> Option<HANDLE> {
+unsafe fn acquire_single_instance(start_hidden: bool) -> Option<HANDLE> {
     let name = wide(FOCUS_EVENT);
     SetLastError(0);
     let h = CreateEventW(std::ptr::null(), 0, 0, name.as_ptr());
@@ -133,22 +148,123 @@ unsafe fn acquire_single_instance() -> Option<HANDLE> {
         return Some(0);
     }
     if GetLastError() == ERROR_ALREADY_EXISTS {
-        // 唤醒已有窗口的等待线程（自动复位事件），再关掉本进程句柄。
-        SetEvent(h);
+        if !start_hidden {
+            // 唤醒已有窗口的等待线程（自动复位事件），再关掉本进程句柄。
+            SetEvent(h);
+        }
         CloseHandle(h);
         return None;
     }
     Some(h)
 }
 
+/// r0.57：桌面子进程是否已在运行（不触发聚焦）。供托盘预热判断是否还需要拉起。
+pub fn instance_running() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        let name = wide(FOCUS_EVENT);
+        let h = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, 0, name.as_ptr());
+        if h != 0 {
+            CloseHandle(h);
+            true
+        } else {
+            false
+        }
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// r0.57：若桌面窗口子进程已在运行（含隐藏保温/预热），直接发聚焦事件把它显示出来，
+/// 不必再起一个新进程。返回 true 表示已通知。
+pub fn focus_existing() -> bool {
+    #[cfg(windows)]
+    unsafe {
+        let name = wide(FOCUS_EVENT);
+        let h = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
+        if h != 0 {
+            SetEvent(h);
+            CloseHandle(h);
+            true
+        } else {
+            false
+        }
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+/// r0.57：让正在运行的桌面子进程真正退出（主进程重启/退出时调用；隐藏保温的窗口也会退出）。
+pub fn terminate() {
+    #[cfg(windows)]
+    unsafe {
+        let name = wide(QUIT_EVENT);
+        let h = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
+        if h != 0 {
+            SetEvent(h);
+            CloseHandle(h);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn show_desktop_window(hwnd: isize, activate: bool) {
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        let hw = hwnd as HANDLE;
+        if IsIconic(hw) != 0 {
+            ShowWindow(hw, SW_RESTORE);
+        } else {
+            ShowWindow(hw, SW_SHOW);
+        }
+        if activate {
+            SetForegroundWindow(hw);
+        }
+    }
+    WINDOW_SHOWN.store(true, Ordering::Relaxed);
+    dlog("window shown");
+}
+
+/// 关窗保温：隐藏窗口但不销毁进程。
+/// 注意不能用 `window.set_visible(false)`：窗口是 `with_visible(false)` 创建的，后来由
+/// 原生 ShowWindow 显示，tao 内部 WindowState 仍记着 VISIBLE=false，再 set_visible(false)
+/// 会被当成无变化直接跳过，窗口不会隐藏（r0.57 实测踩坑）。这里直接走 Win32 ShowWindow。
+#[cfg(windows)]
+fn hide_desktop_window(hwnd: isize) {
+    if hwnd != 0 {
+        unsafe { ShowWindow(hwnd as HANDLE, SW_HIDE); }
+    }
+    WINDOW_SHOWN.store(false, Ordering::Relaxed);
+}
+
+/// 首帧兜底显示：只在非 --hidden 且还没显示过时执行一次。
+fn show_if_pending() {
+    if WINDOW_SHOWN.load(Ordering::Relaxed) {
+        return;
+    }
+    let hwnd = WINDOW_HWND.load(Ordering::Relaxed);
+    if hwnd == 0 {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        show_desktop_window(hwnd, true);
+    }
+}
+
 /// 启动桌面窗口子进程。成功进入事件循环后不会返回；出错返回非 0。
 pub fn run() -> i32 {
+    let args: Vec<String> = std::env::args().collect();
+    let start_hidden = args.iter().any(|a| a == "--hidden");
+    WINDOW_SHOWN.store(false, Ordering::Relaxed);
     #[cfg(windows)]
-    let ev_handle = unsafe { acquire_single_instance() };
+    let ev_handle = unsafe { acquire_single_instance(start_hidden) };
     #[cfg(windows)]
     let ev_handle = match ev_handle {
         Some(h) => h,
-        None => return 0, // 已有窗口：已通知它提到前台
+        None => return 0, // 已有窗口：已通知它提到前台（或 --hidden 直接退出）
     };
 
     let url = app_url();
@@ -156,7 +272,9 @@ pub fn run() -> i32 {
     let mut builder = WindowBuilder::new()
         .with_title(window_title())
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
-        .with_min_inner_size(LogicalSize::new(980.0, 640.0));
+        .with_min_inner_size(LogicalSize::new(980.0, 640.0))
+        // r0.57：先隐藏创建，首帧绘制后再显示，消除 WebView2 初始化期间的白屏。
+        .with_visible(false);
     if let Some((rgba, w, h)) = crate::icon::window_icon_rgba() {
         if let Ok(icon) = Icon::from_rgba(rgba, w, h) {
             builder = builder.with_window_icon(Some(icon));
@@ -169,6 +287,20 @@ pub fn run() -> i32 {
             return 1;
         }
     };
+    // r0.57：把窗口类背景刷成黑色，消除 WebView2 首帧绘制前露出的系统默认白底。
+    // 窗口创建时隐藏，这里在显示之前改类背景，随后首次 WM_ERASEBKGND 就用黑刷子。
+    #[cfg(windows)]
+    {
+        let brush = unsafe { CreateSolidBrush(0) };
+        if brush != 0 {
+            unsafe {
+                // GCLP_HBRUSH = -10（windows-sys 未导出该常量）
+                SetClassLongPtrW(window.hwnd(), -10, brush as HBRUSH as isize);
+            }
+            // 刷子挂在窗口类上，进程退出由系统回收，不能现在 DeleteObject。
+        }
+    }
+
     // 居中到主显示器（拿不到显示器信息就交给系统默认摆放）。
     if let Some(m) = window.primary_monitor() {
         let ms = m.size();
@@ -183,26 +315,56 @@ pub fn run() -> i32 {
     {
         let hwnd = window.hwnd();
         WINDOW_HWND.store(hwnd, Ordering::Relaxed);
-        // 再次双击托盘时：等待命名事件，把已有窗口还原/提到前台。
+        // 退出事件：主进程重启/退出时让本子进程真正退出（含隐藏保温状态）。
+        let quit_name = wide(QUIT_EVENT);
+        let quit_h = unsafe { CreateEventW(std::ptr::null(), 0, 0, quit_name.as_ptr()) };
+        // 再次双击托盘时：等待命名事件，把已有窗口还原/提到前台（隐藏保温时重新显示）。
         let ev_ptr = ev_handle as isize;
+        let quit_ptr = quit_h as isize;
         std::thread::Builder::new().name("desktop-focus".into()).spawn(move || unsafe {
-            let h = ev_ptr as HANDLE;
+            let handles = [ev_ptr as HANDLE, quit_ptr as HANDLE];
             loop {
-                if WaitForSingleObject(h, u32::MAX) != 0 {
+                let n = if quit_ptr != 0 { 2 } else { 1 };
+                let r = WaitForMultipleObjects(n, handles.as_ptr(), 0, u32::MAX);
+                if quit_ptr != 0 && r == 1 {
+                    // 主进程要求退出
+                    std::process::exit(0);
+                }
+                if r != 0 {
                     break;
                 }
                 let hwnd = WINDOW_HWND.load(Ordering::Relaxed);
-                if hwnd != 0 {
-                    let hw = hwnd as _;
-                    if IsIconic(hw) != 0 {
-                        ShowWindow(hw, SW_RESTORE);
-                    } else {
-                        ShowWindow(hw, SW_SHOW);
+                show_desktop_window(hwnd, true);
+            }
+        }).ok();
+        // r0.57：主服务退出后自动退出（连续 3 次探活失败），防隐藏保温窗口变成孤儿进程。
+        let port = crate::config::port();
+        std::thread::Builder::new().name("desktop-ping".into()).spawn(move || {
+            let mut fails = 0u32;
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                let addr = format!("127.0.0.1:{}", port);
+                let ok = addr.parse().ok().map(|sa| {
+                    std::net::TcpStream::connect_timeout(&sa, std::time::Duration::from_millis(800)).is_ok()
+                }).unwrap_or(false);
+                if ok {
+                    fails = 0;
+                } else {
+                    fails += 1;
+                    if fails >= 3 {
+                        std::process::exit(0);
                     }
-                    SetForegroundWindow(hw);
                 }
             }
         }).ok();
+        // r0.57：首帧总超时兜底（2.5 秒后无论如何显示一次，绝不永久隐藏）。
+        if !start_hidden {
+            std::thread::Builder::new().name("desktop-fallback".into()).spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(2500));
+                dlog("total timeout 2500ms");
+                show_if_pending();
+            }).ok();
+        }
     }
 
     // 站内（本机回环）导航放行，站外链接交给系统浏览器。
@@ -220,6 +382,26 @@ pub fn run() -> i32 {
         .with_devtools(false)
         .with_browser_accelerator_keys(false)
         .with_default_context_menus(false)
+        // r0.57：前端首帧绘制完成后通过 IPC 通知，此时再显示窗口（消除白屏）。
+        .with_ipc_handler(move |req| {
+            let body = req.body().as_str().to_string();
+            dlog(&format!("ipc body={:?} start_hidden={}", body.chars().take(40).collect::<String>(), start_hidden));
+            if body == FIRST_FRAME_MSG && !start_hidden {
+                show_if_pending();
+            }
+        })
+        .with_on_page_load_handler(move |ev, _url| {
+            let finished = matches!(ev, wry::PageLoadEvent::Finished);
+            dlog(if finished { "page-load finished" } else { "page-load started" });
+            // 页面加载完成兜底：稍等一拍让首帧画出来再显示。
+            if matches!(ev, wry::PageLoadEvent::Finished) && !start_hidden {
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    dlog("page-load fallback +300ms");
+                    show_if_pending();
+                });
+            }
+        })
         .with_navigation_handler(move |u| {
             if u.starts_with(&nav_a) || u.starts_with(&nav_b) || u.starts_with("about:") {
                 true
@@ -252,12 +434,16 @@ pub fn run() -> i32 {
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
+            // r0.57：关窗改为隐藏保温（不退出进程），下次双击托盘秒开；真正退出走托盘退出/主服务退出。
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                WINDOW_HWND.store(0, Ordering::Relaxed);
-                *control_flow = ControlFlow::Exit;
+                #[cfg(windows)]
+                hide_desktop_window(WINDOW_HWND.load(Ordering::Relaxed));
+                #[cfg(not(windows))]
+                window.set_visible(false);
             }
             Event::WindowEvent { event: WindowEvent::Destroyed, .. } => {
                 WINDOW_HWND.store(0, Ordering::Relaxed);
+                WINDOW_SHOWN.store(false, Ordering::Relaxed);
                 *control_flow = ControlFlow::Exit;
             }
             // webview / web_ctx 被闭包捕获保持存活，窗口关闭/事件循环退出时随闭包一起释放。

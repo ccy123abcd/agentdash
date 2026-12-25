@@ -179,7 +179,11 @@ fn dispatch_post(req: &Request) -> Response {
     if p == "/api/config" {
         if !authed(req) { return forbidden(); }
         return match crate::config_store::apply(&req.body) {
-            Ok(s) => Response::json(200, &s),
+            Ok(s) => {
+                // r0.57：配置保存后通知原生 Dock 立即刷新（开关/大小/顺序）
+                crate::dock::refresh();
+                Response::json(200, &s)
+            }
             Err(e) => Response::json(400, &format!("{{\"ok\":false,\"msg\":{}}}",
                 crate::json::escape(&e))),
         };

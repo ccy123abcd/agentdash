@@ -1,5 +1,16 @@
 # Rust 版变更记录（独立版本线 r0.xx）
 
+## r0.57 · 2026-12-25 · 原生 Rust Dock 栏 + 桌面启动首帧优化
+- 用户需求（2026-12-24 拍板，规划 docs/规划-r0.57-Dock栏与启动首帧优化.md）：桌面端可开关的居中 Dock（图标大小/悬停放大/拖动排序/自动隐藏，图标同启动页）；解决双击桌面窗口 1~2 秒白屏；不整体重写 WebView 前端，Dock 全部原生 Rust。
+- 启动首帧（desktop.rs / tray.rs / index.html）：WindowBuilder with_visible(false) 隐藏创建；前端双 rAF 经 window.ipc.postMessage('__agentdash_first_frame__') 通知后显示；页面加载完成 +300ms 与总超时 2.5s 双兜底；关窗改为隐藏保温；open_desktop() 先 focus_existing() 发事件唤醒（--hidden 实例不发）；主进程退出/重启 desktop::terminate() + 子进程 /api/ping 探活防孤儿；托盘启动后延迟 3s 预热 --desktop-app --hidden（desktop_prewarm 默认 true，可关；AGENTDASH_RUST_PREWARM=off）。
+- 原生 Dock（新增 src/dock.rs）：Win32 分层窗口（LAYERED|TOPMOST|TOOLWINDOW|NOACTIVATE）软件自绘（预乘 BGRA + 圆角 SDF + 双线性缩放），底部居中、DPI 缩放；读 apps.json 的 apps；单击 launcher::launch_by_id；悬停放大；拖动排序经 config_store::reorder_apps() 原子写回只改顺序；自动隐藏可选；AGENTDASH_RUST_DOCK=off。
+- 配置（config_store.rs）：dock_enabled(false)/dock_size(56,36~96)/dock_magnify(true)/dock_magnify_scale(1.35,1.2~1.6)/dock_autohide(false)/desktop_prewarm(true)，summary_of 回包 + patch 夹紧 + WRITE_LOCK 串行写；/api/config 保存后 dock::refresh()；新增 dock_settings()/prewarm_enabled()/reorder_apps()。
+- 图标：icon.rs 新增 app_icon_rgba(path,size) 等比缩放居中 RGBA 画布 + 单测。
+- 前端：设置页新增 #desktopSec「桌面体验」组（仅 APP；显式 display:flex），滑块松手保存；首帧通知脚本兼容手机/浏览器（无 window.ipc 跳过）；i18n +15 键（643→658）。
+- 真机实测修复（2026-12-25）：① Dock `wndproc` 重入（`ReleaseCapture` 同步回调 `WM_CAPTURECHANGED` → `RefCell` 重借用 panic → `extern "system"` abort 整个服务）→ `with_dock()` + `try_borrow_mut`；② 自动隐藏改 `hide_offset` 整块滑出屏幕底边（原来 `win_h-3` 置顶 Dock 会盖住任务栏）；③ 关窗隐藏改原生 `ShowWindow(SW_HIDE)`（tao `WindowState` 仍记 `VISIBLE=false`，`window.set_visible(false)` 是空操作）；④ 窗口类背景刷黑（`SetClassLongPtrW(GCLP_HBRUSH)`）+ WebView2 黑底，消除首帧 IPC 到合成完成之间约 150~250ms 的白底；冷启动无白帧、热唤醒/预热唤醒首帧即完整看板。实测：Dock 点击/悬停/拖动排序/自动隐藏/大小/开关、隐藏保温、预热唤醒全过；cargo test 170 passed / 1 ignored。
+- 版本 r0.57 / versionCode 176；闸门 tools/test_rust_v057.py；cargo test 串行全过（含 dock/config_store/icon 新单测）。
+- 边界：不重写共享前端、不改手机页面与 APK 原生、托盘右键菜单不动、不做任务栏替代/运行预览/LaunchPad/皮肤/多屏选择。
+
 ## r0.56 · 2026-12-24 · 修 updater 升级后旧状态残留 + 接 Codex hooks（LABOR t_99494dca76ba629e）
 - 疑点修复：updater state.json 升级后不校验 current，可能显示「有更新可用 <旧版>」甚至降级安装。load_state() 在 saved_current != 当前版本时整段作废回 idle；新增 state_is_fresh_and_newer() 在 state_json/start_download/staged_path 二次校验，杜绝降级；+2 单测。
 - Codex hooks 接入（LABOR t_99494dca76ba629e）：新增 src/codex_hook.rs。~/.codex/hooks.json 一键安装/卸载（备份、只追加、只替换带 MARKER 的自己的条目、自检失败回滚）；--codex-hook 子进程 stdin 读事件，PermissionRequest 同步决策（登记→轮询→stdout 输出 Codex hookSpecificOutput.decision.behavior=allow/deny，超时不输出=交回终端绝不自动放行），Stop 上报完成事件触发手机播报；任何异常 exit 0。

@@ -19,6 +19,7 @@ mod conn_ops;
 mod desktop;
 mod diagnostics;
 mod discovery;
+mod dock;
 mod events;
 mod hardware;
 mod hermes_hook;
@@ -174,6 +175,10 @@ fn main() {
 
     // r0.07：托盘消息线程（闸门可用 AGENTDASH_RUST_TRAY=off 关掉）
     tray::start();
+    // r0.57：托盘启动后延迟预热桌面窗口（--desktop-app --hidden），首次双击也秒开。
+    tray::prewarm_desktop();
+    // r0.57：原生 Rust Dock 栏线程（配置 dock_enabled 控制显隐；AGENTDASH_RUST_DOCK=off 关闭）。
+    dock::start();
     if spawn_watchdog {
         watchdog::ensure_watchdog();
     }

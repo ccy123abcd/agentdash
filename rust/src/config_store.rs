@@ -5,9 +5,13 @@
 use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::sync::Mutex;
 
 use crate::config;
 use crate::json::{self, JVal};
+
+/// r0.57：配置写入串行锁（/api/config 与 Dock 拖动排序写回共用，避免并发覆盖）。
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 pub const ALL_BLOCKS: &[&str] = &[
     "mem", "net", "top", "cpu", "gpu", "temp", "phone", "disk",
@@ -41,6 +45,70 @@ fn num_field(body: &JVal, key: &str, cfg: &mut JVal, min: u32, max: u32) {
         let n = (v.round() as u32).clamp(min, max);
         cfg.set(key, JVal::Num(n as f64));
     }
+}
+
+/// r0.57：浮点配置字段（Dock 放大倍率）统一保留两位小数并 clamp。
+fn float_field(body: &JVal, key: &str, cfg: &mut JVal, min: f64, max: f64) {
+    if let Some(v) = body.get(key).and_then(|x| x.as_f64()) {
+        let n = ((v * 100.0).round() / 100.0).clamp(min, max);
+        cfg.set(key, JVal::Num(n));
+    }
+}
+
+fn cfg_float(cfg: &JVal, key: &str, default: f64, min: f64, max: f64) -> f64 {
+    let v = cfg.get(key).and_then(|x| x.as_f64()).unwrap_or(default);
+    ((v * 100.0).round() / 100.0).clamp(min, max)
+}
+
+/// r0.57：Dock 与桌面窗口预热配置（与 summary_of / patch 保持同一套默认值与范围）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct DockSettings {
+    pub enabled: bool,
+    pub size: u32,
+    pub magnify: bool,
+    pub magnify_scale: f64,
+    pub autohide: bool,
+    pub prewarm: bool,
+}
+
+impl Default for DockSettings {
+    fn default() -> Self {
+        DockSettings {
+            enabled: false,
+            size: 56,
+            magnify: true,
+            magnify_scale: 1.35,
+            autohide: false,
+            prewarm: true,
+        }
+    }
+}
+
+pub fn dock_settings_from(cfg: &JVal) -> DockSettings {
+    DockSettings {
+        enabled: matches!(cfg.get("dock_enabled"), Some(JVal::Bool(true))),
+        size: match cfg_num(cfg, "dock_size", 56, 36, 96) {
+            JVal::Num(n) => n as u32,
+            _ => 56,
+        },
+        magnify: !matches!(cfg.get("dock_magnify"), Some(JVal::Bool(false))),
+        magnify_scale: cfg_float(cfg, "dock_magnify_scale", 1.35, 1.2, 1.6),
+        autohide: matches!(cfg.get("dock_autohide"), Some(JVal::Bool(true))),
+        prewarm: !matches!(cfg.get("desktop_prewarm"), Some(JVal::Bool(false))),
+    }
+}
+
+/// 读取当前 apps.json 的 Dock 设置；文件缺失/损坏回落到默认值（Dock 默认关闭）。
+pub fn dock_settings() -> DockSettings {
+    let raw = fs::read_to_string(config::apps_path()).unwrap_or_default();
+    match json::parse(&raw) {
+        Some(cfg) => dock_settings_from(&cfg),
+        None => DockSettings::default(),
+    }
+}
+
+pub fn prewarm_enabled() -> bool {
+    dock_settings().prewarm
 }
 
 fn cfg_num(cfg: &JVal, key: &str, default: u32, min: u32, max: u32) -> JVal {
@@ -324,7 +392,8 @@ pub fn patch(raw: &str, body_text: &str) -> Result<(String, String, bool), Strin
         cfg.set("refresh_ms", JVal::Num(v as f64));
     }
     for key in ["haptic", "mic_auto", "keep_screen", "auto_update", "diag_enabled",
-        "mem_auto", "mem_cpu_idle", "mem_clear_clipboard"] {
+        "mem_auto", "mem_cpu_idle", "mem_clear_clipboard",
+        "dock_enabled", "dock_magnify", "dock_autohide", "desktop_prewarm"] {
         bool_field(&body, key, &mut cfg);
     }
     // r0.49：三档更新方式 manual / download / full；同步旧 auto_update 布尔键。
@@ -340,6 +409,9 @@ pub fn patch(raw: &str, body_text: &str) -> Result<(String, String, bool), Strin
     // r0.43：内存自动清理阈值 / 最小释放量，默认 20% / 100MB，范围写死在后端。
     num_field(&body, "mem_threshold", &mut cfg, 5, 80);
     num_field(&body, "mem_min_release_mb", &mut cfg, 0, 4096);
+    // r0.57：Dock 栏配置（图标大小 36~96，悬停放大倍率 1.2~1.6）。
+    num_field(&body, "dock_size", &mut cfg, 36, 96);
+    float_field(&body, "dock_magnify_scale", &mut cfg, 1.2, 1.6);
 
     let text = cfg.to_compact();
     let summary = summary_of(&cfg);
@@ -417,12 +489,62 @@ pub fn summary_of(cfg: &JVal) -> String {
         ("lang".to_string(), JVal::Str(lang)),
         ("theme".to_string(), JVal::Str(theme.to_string())),
         ("refresh_ms".to_string(), JVal::Num(refresh as f64)),
+        // r0.57：Dock 栏与桌面窗口预热
+        ("dock_enabled".to_string(), pick(cfg, "dock_enabled", JVal::Bool(false))),
+        ("dock_size".to_string(), cfg_num(cfg, "dock_size", 56, 36, 96)),
+        ("dock_magnify".to_string(), pick(cfg, "dock_magnify", JVal::Bool(true))),
+        ("dock_magnify_scale".to_string(), JVal::Num(cfg_float(cfg, "dock_magnify_scale", 1.35, 1.2, 1.6))),
+        ("dock_autohide".to_string(), pick(cfg, "dock_autohide", JVal::Bool(false))),
+        ("desktop_prewarm".to_string(), pick(cfg, "desktop_prewarm", JVal::Bool(true))),
     ];
     JVal::Obj(items).to_compact()
 }
 
+/// r0.57：只重排 apps 数组顺序（Dock 拖动排序），保留 folder / blocks / token 等其它字段。
+fn reorder_apps_text(raw: &str, order: &[String]) -> Result<String, String> {
+    let mut cfg = json::parse(raw).ok_or_else(|| "apps.json 解析失败".to_string())?;
+    if !matches!(cfg, JVal::Obj(_)) {
+        return Err("apps.json 解析失败".into());
+    }
+    let cur = match cfg.get("apps") {
+        Some(JVal::Arr(xs)) => xs.clone(),
+        _ => Vec::new(),
+    };
+    let mut by_id: Vec<(String, JVal)> = cur.into_iter().map(|a| {
+        let id = a.get("id").and_then(as_str).unwrap_or_default();
+        (id, a)
+    }).collect();
+    let mut out: Vec<JVal> = Vec::new();
+    for id in order {
+        if let Some(pos) = by_id.iter().position(|(k, _)| k == id) {
+            out.push(by_id.remove(pos).1);
+        }
+    }
+    for (_, a) in by_id {
+        out.push(a);
+    }
+    cfg.set("apps", JVal::Arr(out));
+    Ok(cfg.to_compact())
+}
+
+/// r0.57：Dock 拖动排序落盘（原子写 + 写锁，与 /api/config 互斥）。
+pub fn reorder_apps(order: &[String]) -> Result<(), String> {
+    let _g = WRITE_LOCK.lock().unwrap();
+    let path = config::apps_path();
+    let raw = fs::read_to_string(&path).map_err(|e| format!("读取配置失败: {}", e))?;
+    let next = reorder_apps_text(&raw, order)?;
+    let tmp = path.with_extension("json.rust.tmp");
+    let mut f = fs::File::create(&tmp).map_err(|e| format!("写临时文件失败: {}", e))?;
+    f.write_all(next.as_bytes()).map_err(|e| format!("写配置失败: {}", e))?;
+    f.sync_all().map_err(|e| format!("刷盘失败: {}", e))?;
+    drop(f);
+    fs::rename(&tmp, &path).map_err(|e| format!("替换配置失败: {}", e))?;
+    Ok(())
+}
+
 /// 真正落盘；失败返回错误文本，绝不留半个 apps.json。
 pub fn apply(body_text: &str) -> Result<String, String> {
+    let _g = WRITE_LOCK.lock().unwrap();
     let path = config::apps_path();
     let raw = fs::read_to_string(&path).map_err(|e| format!("读取配置失败: {}", e))?;
     let (next, summary, keys_changed) = patch(&raw, body_text)?;
@@ -547,5 +669,63 @@ mod tests {
         assert_eq!(cfg.get("update_mode").and_then(|v| v.as_str()), Some("download"));
         let parsed = json::parse(&summary).unwrap();
         assert_eq!(parsed.get("update_mode").and_then(|v| v.as_str()), Some("download"));
+    }
+
+    #[test]
+    fn dock_fields_defaults_and_clamp() {
+        // r0.57：默认值 + 范围夹紧
+        let raw = r#"{"token":"t"}"#;
+        let summary = summary_of(&json::parse(raw).unwrap());
+        let p = json::parse(&summary).unwrap();
+        assert_eq!(p.get("dock_enabled").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(p.get("dock_size").and_then(|v| v.as_f64()), Some(56.0));
+        assert_eq!(p.get("dock_magnify").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(p.get("dock_magnify_scale").and_then(|v| v.as_f64()), Some(1.35));
+        assert_eq!(p.get("dock_autohide").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(p.get("desktop_prewarm").and_then(|v| v.as_bool()), Some(true));
+        let d = dock_settings_from(&json::parse(raw).unwrap());
+        assert_eq!(d, DockSettings::default());
+
+        let (next, summary, _) = patch(raw, r#"{"dock_enabled":true,"dock_size":999,"dock_magnify":false,"dock_magnify_scale":9.9,"dock_autohide":true,"desktop_prewarm":false}"#).unwrap();
+        let cfg = json::parse(&next).unwrap();
+        assert_eq!(cfg.get("dock_enabled").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(cfg.get("dock_size").and_then(|v| v.as_f64()), Some(96.0));
+        assert_eq!(cfg.get("dock_magnify").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(cfg.get("dock_magnify_scale").and_then(|v| v.as_f64()), Some(1.6));
+        assert_eq!(cfg.get("dock_autohide").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(cfg.get("desktop_prewarm").and_then(|v| v.as_bool()), Some(false));
+        let p = json::parse(&summary).unwrap();
+        assert_eq!(p.get("dock_size").and_then(|v| v.as_f64()), Some(96.0));
+        assert_eq!(p.get("dock_magnify_scale").and_then(|v| v.as_f64()), Some(1.6));
+
+        let (next, _, _) = patch(raw, r#"{"dock_size":1,"dock_magnify_scale":0.1}"#).unwrap();
+        let cfg = json::parse(&next).unwrap();
+        assert_eq!(cfg.get("dock_size").and_then(|v| v.as_f64()), Some(36.0));
+        assert_eq!(cfg.get("dock_magnify_scale").and_then(|v| v.as_f64()), Some(1.2));
+    }
+
+    #[test]
+    fn reorder_apps_keeps_other_fields_and_app_payload() {
+        let raw = r#"{"token":"secret","folder":"D:/Desktop/杂/A","blocks":["mem"],"apps":[{"id":"a","name":"A","type":"url","target":"https://a/"},{"id":"b","name":"B","type":"url","target":"https://b/"},{"id":"c","name":"C","type":"url","target":"https://c/"}]}"#;
+        let order = vec!["c".to_string(), "a".to_string(), "b".to_string()];
+        let next = reorder_apps_text(raw, &order).unwrap();
+        let cfg = json::parse(&next).unwrap();
+        assert_eq!(cfg.get("token").and_then(|v| v.as_str()), Some("secret"));
+        assert_eq!(cfg.get("folder").and_then(|v| v.as_str()), Some("D:/Desktop/杂/A"));
+        let ids: Vec<String> = match cfg.get("apps") {
+            Some(JVal::Arr(xs)) => xs.iter().filter_map(|a| a.get("id").and_then(as_str)).collect(),
+            _ => Vec::new(),
+        };
+        assert_eq!(ids, vec!["c", "a", "b"]);
+        // 未知 id 忽略、缺失的 app 追加在末尾
+        let next2 = reorder_apps_text(raw, &["zzz".to_string(), "b".to_string()]).unwrap();
+        let cfg2 = json::parse(&next2).unwrap();
+        let ids2: Vec<String> = match cfg2.get("apps") {
+            Some(JVal::Arr(xs)) => xs.iter().filter_map(|a| a.get("id").and_then(as_str)).collect(),
+            _ => Vec::new(),
+        };
+        assert_eq!(ids2, vec!["b", "a", "c"]);
+        // 坏 JSON 报错，不产生新文本
+        assert!(reorder_apps_text("{bad", &order).is_err());
     }
 }

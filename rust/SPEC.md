@@ -476,3 +476,10 @@
 - 每阶段结束更新 rust/BENCHMARK.md 对应指标。
 - 任何阶段发现「做了会破坏现有稳定性」的问题，先记下来问用户，不擅自继续。
 - 麦克风/摄像头桥动运行态时遵守：改前先查推送状态，收工前亲手恢复 Python 版推流。
+
+### r0.57（2026-12-25）：原生 Rust Dock 栏 + 桌面启动首帧优化
+- 不整体重写共享前端（WebView2/手机/浏览器仍同源）；桌面启动改为隐藏创建 + 前端首帧 IPC 显示 + 页面加载/2.5s 双兜底；关窗隐藏保温，托盘 `focus_existing()` 直接唤醒已有子进程（`--hidden` 预热实例不触发事件），主进程 `desktop::terminate()` 与子进程 `/api/ping` 探活防孤儿；托盘启动延迟 3s 预热 `--desktop-app --hidden`（`desktop_prewarm` 默认 true，`AGENTDASH_RUST_PREWARM=off` 可关）。
+- 新增 `src/dock.rs`：主进程独立线程 Win32 分层窗口自绘（`WS_EX_LAYERED|TOPMOST|TOOLWINDOW|NOACTIVATE`，预乘 BGRA、圆角 SDF、双线性缩放），主屏工作区底部居中；图标/顺序读 `apps.json` 的 `apps`（同启动页），单击走 `launcher::launch_by_id`，悬停放大、拖动排序经 `config_store::reorder_apps()` 原子写回只改顺序、可选自动隐藏；`AGENTDASH_RUST_DOCK=off` 关闭。
+- 配置字段：`dock_enabled`(false) / `dock_size`(56, 36~96) / `dock_magnify`(true) / `dock_magnify_scale`(1.35, 1.2~1.6) / `dock_autohide`(false) / `desktop_prewarm`(true)；`config_store::apply` 与 `reorder_apps` 共用 `WRITE_LOCK` 原子写；`/api/config` 成功后 `dock::refresh()`。
+- 设置页 `#desktopSec`「桌面体验」组仅桌面 APP 显示（显式 `display:flex`，避免 `.appOnly{display:inline}` 覆盖）；i18n +15 键（643→658）；闸门 `tools/test_rust_v057.py`；版本 r0.57 / versionCode 176。
+- 实测约束：Dock `wndproc` 统一 `with_dock()` + `try_borrow_mut`（`ReleaseCapture` 会同步回调 `WM_CAPTURECHANGED` 造成重入，`extern "system"` 里 panic 会 abort 整个服务）；自动隐藏 `hide_offset` 滑到屏幕底边外（否则置顶 Dock 盖住任务栏）；桌面关窗用原生 `ShowWindow(SW_HIDE)`（tao 对隐藏创建的窗口 `set_visible(false)` 是空操作）；窗口类背景刷黑避免首帧 IPC 到 WebView2 合成之间露白底。

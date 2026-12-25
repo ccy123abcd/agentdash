@@ -733,6 +733,22 @@ UI_ZH = {
     "codex_appr_queue":   "还有 {n} 条待批准",
     "codex_appr_sent":    "已提交决定",
     "codex_appr_default": "用户在手机上已处理",
+    # r0.57：原生 Rust Dock 栏 + 桌面窗口预热
+    "set_desktop_title":  "桌面体验",
+    "set_desktop_sub":    "Dock 栏与桌面窗口启动",
+    "dock_title":         "Dock 栏",
+    "dock_enabled":       "显示 Dock 栏",
+    "dock_enabled_hint":  "在屏幕底部居中显示启动 Dock，图标来自启动页",
+    "dock_size":          "图标大小",
+    "dock_size_val":      "图标大小 {px}px",
+    "dock_magnify":       "悬停放大",
+    "dock_magnify_scale": "放大倍率",
+    "dock_magnify_val":   "放大倍率 {x}×",
+    "dock_autohide":      "自动隐藏",
+    "dock_hint":          "图标与顺序同启动页，拖动 Dock 图标可调整顺序",
+    "dock_prewarm":       "桌面窗口预热",
+    "dock_prewarm_hint":  "托盘启动后预加载桌面窗口，双击秒开（会常驻一个隐藏窗口进程）",
+    "dock_reorder_fail":  "保存顺序失败，已恢复原顺序",
 }
 
 UI_EN = {
@@ -1422,6 +1438,22 @@ UI_EN = {
     "codex_appr_queue":   "{n} more pending",
     "codex_appr_sent":    "Decision sent",
     "codex_appr_default": "Handled on phone",
+    # r0.57：原生 Rust Dock 栏 + 桌面窗口预热
+    "set_desktop_title":  "Desktop experience",
+    "set_desktop_sub":    "Dock and desktop window startup",
+    "dock_title":         "Dock",
+    "dock_enabled":       "Show Dock",
+    "dock_enabled_hint":  "Show a launch dock centered at the bottom; icons come from the launch page",
+    "dock_size":          "Icon size",
+    "dock_size_val":      "Icon size {px}px",
+    "dock_magnify":       "Hover magnify",
+    "dock_magnify_scale": "Magnify scale",
+    "dock_magnify_val":   "Magnify scale {x}×",
+    "dock_autohide":      "Auto-hide",
+    "dock_hint":          "Icons and order follow the launch page; drag dock icons to reorder",
+    "dock_prewarm":       "Prewarm desktop window",
+    "dock_prewarm_hint":  "Preload the desktop window after the tray starts for instant open (keeps one hidden window process)",
+    "dock_reorder_fail":  "Failed to save order; restored original order",
 }
 
 
