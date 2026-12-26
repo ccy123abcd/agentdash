@@ -1981,3 +1981,14 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 - 版本线 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.57`，`versionCode=176`。
 - 闸门 `tools/test_rust_v057.py`（静态契约 + i18n/资产 + 单测 + 隔离实例配置 e2e）；`cargo test` 串行全过；真实窗口首帧/Dock 验证见交付说明。
 - 边界：不整体重写 WebView 前端、不改手机端页面/APK 原生代码、不改托盘右键菜单、不做任务栏替代/运行预览/LaunchPad/皮肤/多屏选择。
+
+## r0.58 · 2026-12-25 · 修就地更新撞文件占用中断（通用，非仅本机）
+- **故障现象**：用户在 r0.55 点更新升 r0.57，安装脚本报 `platform-tools\adb.exe 正由另一进程使用`，更新卡死；主进程已被 `taskkill` 杀掉却没重启，服务停摆、目录半新半旧。
+- **根因（通用设计缺陷，任何用户电脑都可能触发）**：`install_json()` 生成的 bat 只 `taskkill /IM agentdash-rust.exe`，只杀主进程；它派生的子进程（`platform-tools\adb.exe`、`runtime\python\python.exe` 跑 `zoomcam.py`、WebView2 等）仍留在安装目录里独占锁定 exe/dll；ps1 里 `Copy-Item` 撞锁重试 5 次后 `throw`，`$ErrorActionPreference='Stop'` 让整段中断，跳过末尾重启。
+- **修复（`rust/src/updater.rs::build_install_ps1`）**：
+  - 覆盖前按「可执行文件位于旧安装目录」通用清理所有子进程（`Get-CimInstance Win32_Process` + 路径前缀匹配，不靠进程名白名单；斜杠规范化 `/`→`\` 防路径混用漏匹配；最多 3 轮，处理父子进程链）。
+  - 单文件 `Copy-Item` 重试后仍失败只记入 `AgentDash-Updates/install-failed.log`，不 `throw`、不中断整体更新；`Expand-Archive`/遍历异常也包进 try 兜底。
+  - 末尾无论如何都兜底重启服务（start-hidden.vbs / 启动AgentDash.bat），绝不留「服务被杀却没拉起」；`$ProgressPreference='SilentlyContinue'` 消除解压刷屏；去掉 `install_json()` 里重复的 `script_bat` 定义。
+- **验证**：`cargo test` 170 passed / 1 ignored（新增 r0.58 脚本契约断言）；隔离模拟安装目录实测两种占用：① 安装目录内 python 子进程锁 `runtime\python\python.exe` → 按路径清子进程 + 0 失败覆盖 + apps.json 保留 + 兜底重启；② 外部进程（非安装目录子进程）独占锁单文件 → 只记 `install-failed.log`、其它文件照常覆盖、兜底重启仍触发。
+- 版本线 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.58`，`versionCode=177`。
+- 边界：只改 `updater.rs` 安装脚本与单测，不动 Dock / 首帧 / 前端 / i18n / 托盘菜单 / 手机端。

@@ -472,18 +472,46 @@ fn shell_open(_cmd: &str) -> bool { false }
 /// （保留 apps.json / license_state.json / window-keeper.json 等运行态文件）→
 /// 补端口放行规则 → 钩子 → 从旧目录重启。安装路径不变，Windows 防火墙按 exe 路径
 /// 绑定的放行规则、快捷方式、开机启动全部沿用（r0.41 装到新版本目录触发防火墙阻止）。
+/// r0.58：根治「覆盖撞上被占用文件就中断、留下半新半旧且服务被杀」的通用缺陷——
+/// ① 按安装目录路径通用清理所有子进程（adb / zoomcam 的 python / WebView2 等，
+///    不靠进程名白名单）；② 单文件覆盖失败只记日志不中断；③ 末尾无论如何兜底重启。
 fn build_install_ps1(zip: &std::path::Path, old_root: &std::path::Path,
                      stage: &std::path::Path, version: &str) -> String {
     // PowerShell 单引号字符串里单引号要写两遍，防止路径带 ' 时语法坏掉。
     let q = |s: &str| s.replace('\'', "''");
     r#"$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $zip = '__ZIP__'
 $stage = '__STAGE__'
 $oldRoot = '__OLD__'
 $ver = '__VER__'
 $test = $env:AGENTDASH_RUST_UPDATE_TEST -eq '1'
+
+# r0.58：主进程被 taskkill 后，它派生的子进程（platform-tools\adb.exe、
+# runtime\python\python.exe 跑 zoomcam.py、WebView2 等）仍留在安装目录里，
+# 独占锁定 exe/dll，导致 Copy-Item 覆盖失败 → 整段中断、服务没拉起。
+# 按「可执行文件位于旧安装目录」通用清理，不猜进程名；任何用户电脑都适用。
+if (-not $test) {
+    # 统一斜杠并去尾分隔符，避免路径里 / 与 \ 混用导致前缀匹配失败。
+    $rootPrefix = ($oldRoot.TrimEnd('\', '/') + '\').Replace('/', '\')
+    for ($round = 0; $round -lt 3; $round++) {
+        $busy = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+            if (-not $_.ExecutablePath) { return $false }
+            $exePath = $_.ExecutablePath.Replace('/', '\')
+            $exePath.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+        })
+        if ($busy.Count -eq 0) { break }
+        foreach ($p in $busy) {
+            try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch { }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+$script:failed = @()
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
+try {
 Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
 $srcRoot = Join-Path $stage ('AgentDash-Rust-' + $ver)
 if (-not (Test-Path -LiteralPath $srcRoot)) {
@@ -503,11 +531,24 @@ Get-ChildItem -LiteralPath $srcFull -Recurse -Force | ForEach-Object {
     } else {
         $dir = Split-Path -Parent $dst
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $copied = $false
         for ($i = 0; $i -lt 20; $i++) {
-            try { Copy-Item -LiteralPath $_.FullName -Destination $dst -Force -ErrorAction Stop; break }
-            catch { if ($i -eq 19) { throw }; Start-Sleep -Milliseconds 250 }
+            try { Copy-Item -LiteralPath $_.FullName -Destination $dst -Force -ErrorAction Stop; $copied = $true; break }
+            catch { Start-Sleep -Milliseconds 250 }
         }
+        # 单个文件仍被外部进程锁住时只记录，不中断整体更新与重启。
+        if (-not $copied) { $script:failed += $rel }
     }
+}
+} catch {
+    $script:failed += ('FATAL: ' + $_.Exception.Message)
+}
+if ($script:failed.Count -gt 0) {
+    $logDir = Join-Path (Split-Path -Parent $oldRoot) 'AgentDash-Updates'
+    try {
+        if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+        ($script:failed | Out-String) | Set-Content -LiteralPath (Join-Path $logDir 'install-failed.log') -Encoding UTF8
+    } catch { }
 }
 if (-not $test) {
     try {
@@ -516,6 +557,7 @@ if (-not $test) {
     } catch { }
     try { & (Join-Path $oldRoot 'agentdash-rust.exe') --hook-install --port 18865 | Out-Null } catch { }
 }
+# 兜底重启：即便覆盖有残留失败，也绝不让服务停摆。
 if ($test) {
     $launcher = Join-Path $oldRoot ([char]0x542F + [char]0x52A8 + 'AgentDash.bat')
     if (Test-Path -LiteralPath $launcher) { Start-Process -FilePath $launcher -WorkingDirectory $oldRoot }
@@ -569,9 +611,6 @@ pub fn install_json() -> (bool, String) {
     let ps1 = parent.join(format!("agentdash-rust-install-{}.ps1", stamp));
     let bat = parent.join(format!("agentdash-rust-install-{}.bat", stamp));
     let script_ps = build_install_ps1(&zip, &old_root, &stage, &version);
-    let script_bat = format!(
-        "@echo off\r\ntimeout /t 2 >nul\r\nif not \"%AGENTDASH_RUST_UPDATE_TEST%\"==\"1\" taskkill /IM agentdash-rust.exe /F >nul 2>&1\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"{}\"\r\n",
-        ps1.to_string_lossy());
     let script_bat = format!(
         "@echo off\r\ntimeout /t 2 >nul\r\nif not \"%AGENTDASH_RUST_UPDATE_TEST%\"==\"1\" taskkill /IM agentdash-rust.exe /F >nul 2>&1\r\npowershell -NoProfile -ExecutionPolicy Bypass -File \"{}\"\r\n",
         ps1.to_string_lossy());
@@ -733,5 +772,12 @@ mod tests {
         assert!(!s.contains("$newRoot"));
         assert!(!s.contains("CreateShortcut"));
         assert!(!s.contains("Set-ItemProperty"));
+        // r0.58：按安装目录通用清理子进程 + 单文件失败不中断 + 兜底重启
+        assert!(s.contains("Get-CimInstance Win32_Process"));
+        assert!(s.contains("StartsWith($rootPrefix"));
+        assert!(s.contains("Replace('/', '\\')"));
+        assert!(s.contains("if (-not $copied) { $script:failed += $rel }"));
+        assert!(s.contains("install-failed.log"));
+        assert!(s.contains("兜底重启"));
     }
 }

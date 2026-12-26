@@ -1019,3 +1019,9 @@
 - 一期范围：HTTP 服务 + 静态前端 + UDP 发现 + 只读 API + token 鉴权（?k= 优先）。
 - 暂不做：托盘 / 麦克风 / 摄像头 / 看门狗 / 注册表 / 写入 API。
 - 状态：规格已定，代码骨架开发中。
+
+## r0.58 · 2026-12-25 · 修就地更新撞文件占用中断（通用）
+- 根因：`install_json()` bat 只 `taskkill /IM agentdash-rust.exe`，主进程派生子进程（`platform-tools\adb.exe`、`runtime\python\python.exe` 跑 zoomcam、WebView2 等）仍占安装目录 exe/dll；ps1 `Copy-Item` 撞锁重试失败即 `throw`，`$ErrorActionPreference='Stop'` 中断并跳过重启，服务停摆、半新半旧。
+- 修复 `build_install_ps1`：覆盖前按「可执行文件位于旧安装目录」用 `Get-CimInstance Win32_Process` + 路径前缀（`/`→`\` 规范化）通用清理所有子进程（最多 3 轮）；单文件覆盖失败只记 `AgentDash-Updates/install-failed.log` 不中断；末尾无论如何兜底重启；`$ProgressPreference='SilentlyContinue'`；去掉 `install_json()` 重复 `script_bat`。
+- 验证：cargo test 170 passed / 1 ignored（+r0.58 脚本契约断言）；隔离模拟目录实测「安装目录内子进程锁 exe」与「外部进程锁单文件」两场景均通过（清子进程/0 失败覆盖/保留 apps.json/兜底重启）。
+- 版本 r0.58 / versionCode 177；只改 updater.rs，不动 Dock/首帧/前端/i18n/托盘/手机端。

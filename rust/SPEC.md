@@ -483,3 +483,7 @@
 - 配置字段：`dock_enabled`(false) / `dock_size`(56, 36~96) / `dock_magnify`(true) / `dock_magnify_scale`(1.35, 1.2~1.6) / `dock_autohide`(false) / `desktop_prewarm`(true)；`config_store::apply` 与 `reorder_apps` 共用 `WRITE_LOCK` 原子写；`/api/config` 成功后 `dock::refresh()`。
 - 设置页 `#desktopSec`「桌面体验」组仅桌面 APP 显示（显式 `display:flex`，避免 `.appOnly{display:inline}` 覆盖）；i18n +15 键（643→658）；闸门 `tools/test_rust_v057.py`；版本 r0.57 / versionCode 176。
 - 实测约束：Dock `wndproc` 统一 `with_dock()` + `try_borrow_mut`（`ReleaseCapture` 会同步回调 `WM_CAPTURECHANGED` 造成重入，`extern "system"` 里 panic 会 abort 整个服务）；自动隐藏 `hide_offset` 滑到屏幕底边外（否则置顶 Dock 盖住任务栏）；桌面关窗用原生 `ShowWindow(SW_HIDE)`（tao 对隐藏创建的窗口 `set_visible(false)` 是空操作）；窗口类背景刷黑避免首帧 IPC 到 WebView2 合成之间露白底。
+
+### r0.58（2026-12-25）：就地更新抗文件占用（通用）
+- 生成安装脚本 `build_install_ps1` 三道防线：① 覆盖前按 `ExecutablePath` 前缀（规范化斜杠、OrdinalIgnoreCase）通用结束所有「从旧安装目录运行」的进程，最多 3 轮覆盖父子进程链，不依赖进程名白名单；② 单文件 `Copy-Item` 重试后失败只记 `AgentDash-Updates/install-failed.log` 不 `throw`，整体更新与解压异常都包进 try；③ 末尾无论成败都兜底启动 `start-hidden.vbs` / `启动AgentDash.bat`，杜绝「taskkill 后服务没拉起」。
+- 约束：清理只针对 `ExecutablePath` 落在 `$oldRoot` 下的进程，不碰系统进程与用户其它程序；`$test` 模式（`AGENTDASH_RUST_UPDATE_TEST=1`）跳过清进程/防火墙/钩子/真实重启，供闸门隔离测试。
