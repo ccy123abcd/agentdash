@@ -21,7 +21,7 @@
 
 - 版本号从 v1.00 起连续递增（`v1.01`、`v1.02`…），**不再有 F 后缀**
 - **2026-12-24 起全项目统一 Rust 线 `r0.xx`**：弃用旧 1.xx（Python/APK 号），
-  根 `VERSION` = `rust/VERSION` = APK `versionName` = `r0.58`，每次改动整体 +0.01、两端同步发版；
+  根 `VERSION` = `rust/VERSION` = APK `versionName` = `r0.59`，每次改动整体 +0.01、两端同步发版；
   APK `versionCode` 仍单调递增（176）仅供 Android 覆盖安装，不与 r0.xx 数字对应。
 - 日常运行 = 本仓库源码；对外发布 = `package_pc.py` 打出的干净 zip
 - 发版纪律见 [`RELEASE.md`](RELEASE.md)，改动记录见 [`CHANGELOG.md`](CHANGELOG.md)
@@ -99,6 +99,7 @@
 | r0.54 | 出厂默认看板排版对齐用户本机最美观的 8 块（mem/net/top/cpu/gpu/quad/procs/log），ALL_BLOCKS 仍为设置页全量可选项 | 已提交 + tag rv0.54；详见 CHANGELOG |
 | r0.55 | 桌面「小管家」+「连接」页、设置页瘦身、手机内存页一屏重排；`/api/conn/*` token 鉴权；i18n +46 键 | 已提交 + tag rv0.55；详见 CHANGELOG |
 | r0.56 | 修 updater 升级后旧状态残留不校验 current（防降级）；接 Codex hooks（手机批准卡片+完成提醒+`/api/codex/*` token 鉴权）；i18n +24 键 | 已提交 + tag rv0.56；详见 CHANGELOG |
+| r0.59 | 启动页 Dock 一键开关按钮（仅桌面 APP，随状态切换文案/高亮，与设置页同步）；i18n +2 键；版本 r0.59 / versionCode 178 | 已提交 + tag rv0.59；详见 CHANGELOG |
 | r0.58 | 就地更新抗文件占用（按安装目录通用清理子进程/单文件失败不中断/兜底重启）；版本 r0.58 / versionCode 177 | 已提交 + tag rv0.58；详见 CHANGELOG |
 | r0.57 | 原生 Rust Dock 栏（底部居中/图标大小/悬停放大/拖动排序/自动隐藏，图标同启动页）+ 桌面启动首帧优化（隐藏创建首帧再显示/关窗保温/托盘预热）+ 设置页「桌面体验」组；i18n +15 键 | 已提交 + tag rv0.57；详见 CHANGELOG |
 

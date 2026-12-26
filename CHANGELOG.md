@@ -1992,3 +1992,11 @@ WorkBuddy 钩子回退：把 `settings.json.bak-v164-20261211-163556` 复制回
 - **验证**：`cargo test` 170 passed / 1 ignored（新增 r0.58 脚本契约断言）；隔离模拟安装目录实测两种占用：① 安装目录内 python 子进程锁 `runtime\python\python.exe` → 按路径清子进程 + 0 失败覆盖 + apps.json 保留 + 兜底重启；② 外部进程（非安装目录子进程）独占锁单文件 → 只记 `install-failed.log`、其它文件照常覆盖、兜底重启仍触发。
 - 版本线 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.58`，`versionCode=177`。
 - 边界：只改 `updater.rs` 安装脚本与单测，不动 Dock / 首帧 / 前端 / i18n / 托盘菜单 / 手机端。
+
+## r0.59 · 2026-12-25 · 启动页 Dock 一键开关按钮
+- **用户需求**：Dock 开关原本只在「设置 → 桌面体验」里，用户要在「启动」页上直接有一个打开/关闭 Dock 的按钮，一点就能开/关。
+- **前端（`dashboard/index.html`）**：启动页 `.ticker` 底部栏「编辑」按钮左侧新增 `#launchDockBtn`（`appOnly`，仅桌面 APP 显示）；初始文案「打开 Dock」，启用后切换「关闭 Dock」并绿色高亮（`.on`）；点击翻转 `CFG.dock_enabled` 走 `saveCfg({dock_enabled})`，成功同步设置页 `#dockEnabledGrid` 与按钮态，失败回滚并提示。
+- **i18n**：中英同提交 +2 键（658→660）：`launch_dock_on` / `launch_dock_off`；`check_parity()` 四项空，资产表 `rust/assets/ui_zh.json` / `ui_en.json` 同步。
+- **验证**：无头 CDP 10/10（按钮可见/文案切换/高亮/落盘 dock_enabled/设置页同步/英文 Hide Dock/非桌面端隐藏）；两段 JS `node --check` 通过。
+- 版本线 +0.01：根 `VERSION` / `rust/VERSION` / APK `versionName` = `r0.59`，`versionCode=178`。
+- 边界：只加启动页按钮 + i18n，不动 Rust 后端 / Dock 实现 / 首帧 / 托盘菜单 / 手机端页面。

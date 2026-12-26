@@ -487,3 +487,6 @@
 ### r0.58（2026-12-25）：就地更新抗文件占用（通用）
 - 生成安装脚本 `build_install_ps1` 三道防线：① 覆盖前按 `ExecutablePath` 前缀（规范化斜杠、OrdinalIgnoreCase）通用结束所有「从旧安装目录运行」的进程，最多 3 轮覆盖父子进程链，不依赖进程名白名单；② 单文件 `Copy-Item` 重试后失败只记 `AgentDash-Updates/install-failed.log` 不 `throw`，整体更新与解压异常都包进 try；③ 末尾无论成败都兜底启动 `start-hidden.vbs` / `启动AgentDash.bat`，杜绝「taskkill 后服务没拉起」。
 - 约束：清理只针对 `ExecutablePath` 落在 `$oldRoot` 下的进程，不碰系统进程与用户其它程序；`$test` 模式（`AGENTDASH_RUST_UPDATE_TEST=1`）跳过清进程/防火墙/钩子/真实重启，供闸门隔离测试。
+
+### r0.59（2026-12-25）：启动页 Dock 一键开关
+- 启动页 `.ticker`「编辑」旁新增 `#launchDockBtn`（`html[data-app="1"] .appOnly` 仅桌面显示），状态与设置页 `#desktopSec` 共用 `CFG.dock_enabled`：启用时文案「关闭 Dock」+ `.on` 绿色高亮，停用「打开 Dock」；点击 `saveCfg({dock_enabled})` 落盘后同步两处 UI，失败回滚。i18n +2 键（658→660），版本 r0.59 / versionCode 178。

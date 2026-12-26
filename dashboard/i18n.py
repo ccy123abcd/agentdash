@@ -749,6 +749,9 @@ UI_ZH = {
     "dock_prewarm":       "桌面窗口预热",
     "dock_prewarm_hint":  "托盘启动后预加载桌面窗口，双击秒开（会常驻一个隐藏窗口进程）",
     "dock_reorder_fail":  "保存顺序失败，已恢复原顺序",
+    # r0.59：启动页 Dock 一键开关
+    "launch_dock_on":     "打开 Dock",
+    "launch_dock_off":    "关闭 Dock",
 }
 
 UI_EN = {
@@ -1454,6 +1457,9 @@ UI_EN = {
     "dock_prewarm":       "Prewarm desktop window",
     "dock_prewarm_hint":  "Preload the desktop window after the tray starts for instant open (keeps one hidden window process)",
     "dock_reorder_fail":  "Failed to save order; restored original order",
+    # r0.59: launch page one-click Dock toggle
+    "launch_dock_on":     "Show Dock",
+    "launch_dock_off":    "Hide Dock",
 }
 
 

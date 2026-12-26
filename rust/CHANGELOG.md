@@ -1025,3 +1025,8 @@
 - 修复 `build_install_ps1`：覆盖前按「可执行文件位于旧安装目录」用 `Get-CimInstance Win32_Process` + 路径前缀（`/`→`\` 规范化）通用清理所有子进程（最多 3 轮）；单文件覆盖失败只记 `AgentDash-Updates/install-failed.log` 不中断；末尾无论如何兜底重启；`$ProgressPreference='SilentlyContinue'`；去掉 `install_json()` 重复 `script_bat`。
 - 验证：cargo test 170 passed / 1 ignored（+r0.58 脚本契约断言）；隔离模拟目录实测「安装目录内子进程锁 exe」与「外部进程锁单文件」两场景均通过（清子进程/0 失败覆盖/保留 apps.json/兜底重启）。
 - 版本 r0.58 / versionCode 177；只改 updater.rs，不动 Dock/首帧/前端/i18n/托盘/手机端。
+
+## r0.59 · 2026-12-25 · 启动页 Dock 一键开关按钮
+- 前端 `dashboard/index.html`：启动页 `.ticker` 新增 `#launchDockBtn`（appOnly 仅桌面 APP），随 `CFG.dock_enabled` 切换「打开 Dock / 关闭 Dock」+ 绿色高亮，点击走 `saveCfg({dock_enabled})` 并同步设置页 `#dockEnabledGrid`。
+- i18n 中英 +2 键（658→660）：`launch_dock_on` / `launch_dock_off`；parity 四项空，资产表同步。
+- 无头 CDP 10/10；版本 r0.59 / versionCode 178；只改前端 + i18n，Rust 后端不动。

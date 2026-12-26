@@ -788,7 +788,8 @@ html[data-app="1"] .wkMemSec{display:none}
 .umeta{font-size:9.5px;color:var(--dim);line-height:1.5;margin-top:4px}
 /* 桌面 APP 窗口：启动页 3 列同手机（居中限宽、行高收敛、字号放大）；日志两栏占满高度 */
 html[data-app="1"] .ticker{padding:8px 12px}
-html[data-app="1"] #launchEditBtn{font-size:11.5px;padding:5px 12px}
+html[data-app="1"] #launchEditBtn,html[data-app="1"] #launchDockBtn{font-size:11.5px;padding:5px 12px}
+#launchDockBtn.on{background:#0e1c12;border-color:#1f6f3f;color:var(--grn);font-weight:700}
 html[data-app="1"] #p-launch .strip{padding:9px 4px}
 html[data-app="1"] #p-launch .strip .k{font-size:10.5px}
 html[data-app="1"] #p-launch .strip .v{font-size:15px}
@@ -1153,6 +1154,7 @@ html:not([data-app="1"]) #p-wk .hd .sub{white-space:nowrap;overflow:hidden;text-
         <span style="font-size:9px;color:var(--grn)" id="tickLv">INFO</span>
         <span style="font-size:9.5px;color:var(--mu);white-space:nowrap;overflow:hidden;
           text-overflow:ellipsis" id="tickMsg" data-i18n="wait_data">等待数据…</span>
+        <span class="sbtn appOnly" id="launchDockBtn" data-i18n="launch_dock_on">打开 Dock</span>
         <span class="sbtn" id="launchEditBtn" data-i18n="launch_edit">编辑</span>
       </div>
     </section>
@@ -2383,6 +2385,35 @@ function setLaunchEdit(on){
   if (b) b.textContent = T(LAUNCH_EDIT ? 'launch_done' : 'launch_edit');
   appsBuilt = '';
   tick();
+}
+// r0.59：启动页 Dock 一键开关（仅桌面 APP；与设置页 #desktopSec 同一份 dock_enabled）。
+function renderLaunchDockBtn(){
+  const b = $('launchDockBtn');
+  if (!b) return;
+  const on = CFG.dock_enabled === true;
+  b.textContent = T(on ? 'launch_dock_off' : 'launch_dock_on');
+  b.classList.toggle('on', on);
+}
+let LAUNCH_DOCK_WIRED = false;
+function wireLaunchDock(){
+  if (LAUNCH_DOCK_WIRED) return;
+  LAUNCH_DOCK_WIRED = true;
+  const b = $('launchDockBtn');
+  if (!b) return;
+  b.addEventListener('click', async () => {
+    CFG.dock_enabled = CFG.dock_enabled !== true;
+    renderLaunchDockBtn();
+    const j = await saveCfg({dock_enabled: CFG.dock_enabled});
+    if (j && j.ok) {
+      CFG.dock_enabled = j.dock_enabled === true;
+      renderLaunchDockBtn();
+      try { renderDesktopSettings(); } catch(_) {}
+    } else {
+      CFG.dock_enabled = !CFG.dock_enabled;
+      renderLaunchDockBtn();
+      toast((j && j.msg) || T('save_fail'));
+    }
+  });
 }
 // 保存 apps 到 /api/config（Rust config_store 会校验并回传规范化后的 apps）；成功立即重绘启动页与设置页列表。
 async function saveApps(){
@@ -4502,6 +4533,7 @@ function renderDesktopSettings(){
     g.querySelectorAll('.lseg').forEach(el => el.classList.toggle('on', (el.dataset[attr] === '1') === !!val));
   };
   segOn('dockEnabledGrid', 'dock', CFG.dock_enabled === true);
+  renderLaunchDockBtn();
   segOn('dockMagnifyGrid', 'mag', CFG.dock_magnify !== false);
   segOn('dockAutohideGrid', 'ah', CFG.dock_autohide === true);
   segOn('dockPrewarmGrid', 'pre', CFG.desktop_prewarm !== false);
@@ -4851,6 +4883,7 @@ if (APP) {
   renderWk();
   wireConn();
   renderConn();
+  wireLaunchDock();
   wireDesktopSettings();
   renderDesktopSettings();
   wireCodex();
