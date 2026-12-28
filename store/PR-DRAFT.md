@@ -62,7 +62,7 @@ Read at start (`RUSTYFILES_LOOK`, else two folders above the program folder) and
 
 - Windows 11 window materials: this machine is Windows 10 19045 (no DWM Mica/Acrylic backdrop), so `apply_material` fell back to `solid`; `materialEffective` still reports `acrylic` for `glass` as the look mapping.
 - The CI-built zip and the workflow itself (no GitHub auth yet; tag not pushed).
-- `cargo test -p rf-app --lib addons_page` in a RustyFiles clone: see the handoff note in LABOR for the exact outcome; no result is claimed here unless the handoff says it passed.
+- `cargo test -p rf-app --lib addons_page` in a RustyFiles clone: started on this machine (single job, debug info off), but the dependency tree was still at the build-script phase after ~10 minutes (583 build-script directories, no crates compiled yet) and the run was stopped to keep this 16 GB machine (~4 GB free RAM) responsive. **No result is claimed for that command.** The evidence for this PR is the AgentDash test suites plus the real RustyFiles 1.3.4 Install/Open/Remove run described above.
 - A real Android phone pairing over LAN against this add-on build (pairing protocol was exercised locally with the phone's HTTP calls).
 - Windows 11 ARM64 / other languages beyond English and Chinese (others fall back to English).
 
