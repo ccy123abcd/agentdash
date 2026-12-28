@@ -6,10 +6,39 @@ use std::path::{Path, PathBuf};
 
 pub const DEFAULT_PORT: u16 = 18865;
 pub const DISCOVER_PORT: u16 = 8866;
+pub const ADDON_PORT: u16 = 8865;
+pub const ADDON_DISCOVER_PORT: u16 = 8866;
 pub const DEFAULT_CAM_PORT: u16 = 18868;
 pub const DEFAULT_MIC_PORT: u16 = 18869;
-// 仅作兜底；对外版本只认 rust/VERSION，见 version()。
-pub const VERSION: &str = "r0.02";
+// 仅作兜底；对外版本只认 VERSION / rust/VERSION，见 version()。
+// addon/rustyfiles 分支独立版本线 0.1.0，绝不用日常 r0.xx 号。
+pub const VERSION: &str = "0.1.0";
+
+/// addon/rustyfiles 加载项构建：只含免费核心，配置与数据放版本目录之外。
+pub fn is_addon() -> bool {
+    cfg!(feature = "addon")
+}
+
+/// 加载项用户数据目录：%APPDATA%\AgentDashAddon（可用 AGENTDASH_ADDON_DATA_DIR 重定向）。
+/// 更新时 RustyFiles 会删除旧版本目录，设置/token/授权/日志绝不能写进版本目录。
+pub fn addon_data_dir() -> PathBuf {
+    if let Ok(p) = env::var("AGENTDASH_ADDON_DATA_DIR") {
+        if !p.trim().is_empty() {
+            return PathBuf::from(p);
+        }
+    }
+    if let Ok(p) = env::var("APPDATA") {
+        if !p.trim().is_empty() {
+            return PathBuf::from(p).join("AgentDashAddon");
+        }
+    }
+    env::temp_dir().join("AgentDashAddon")
+}
+
+static RUNTIME_PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+pub fn set_runtime_port(p: u16) {
+    let _ = RUNTIME_PORT.set(p);
+}
 
 /// dashboard 目录（Python 版的前端和资源都在这里）。
 /// 优先环境变量，其次按 exe 位置找 ../dashboard，最后退回 cwd/dashboard。
@@ -77,12 +106,19 @@ fn env_port(name: &str, default: u16) -> u16 {
 
 /// Rust 版端口：默认 18865，可用 AGENTDASH_RUST_PORT 覆盖。
 pub fn port() -> u16 {
+    if is_addon() {
+        if let Some(&p) = RUNTIME_PORT.get() {
+            return p;
+        }
+        return env_port("AGENTDASH_RUST_PORT", ADDON_PORT);
+    }
     env_port("AGENTDASH_RUST_PORT", DEFAULT_PORT)
 }
 
-/// UDP 发现端口：默认 8866，可用 AGENTDASH_RUST_DISCOVER_PORT 覆盖（闸门用）。
+/// UDP 发现端口：日常默认 8866；加载项默认 18966（可与本机日常版并行），均可环境变量覆盖。
 pub fn discover_port() -> u16 {
-    env_port("AGENTDASH_RUST_DISCOVER_PORT", DISCOVER_PORT)
+    env_port("AGENTDASH_RUST_DISCOVER_PORT",
+             if is_addon() { ADDON_DISCOVER_PORT } else { DISCOVER_PORT })
 }
 
 /// 桥服务端口：与 Python 8868/8869 错开，默认 18868/18869。
@@ -119,9 +155,12 @@ pub fn version() -> String {
 pub fn apps_path() -> PathBuf {
     if let Ok(p) = env::var("AGENTDASH_RUST_CONFIG_PATH") {
         let pb = PathBuf::from(p);
-        if pb.is_file() {
+        if pb.is_file() || is_addon() {
             return pb;
         }
+    }
+    if is_addon() {
+        return addon_data_dir().join("apps.json");
     }
     dashboard_dir().join("apps.json")
 }
@@ -226,6 +265,9 @@ pub fn logs_dir() -> PathBuf {
         if !p.trim().is_empty() {
             return PathBuf::from(p);
         }
+    }
+    if is_addon() {
+        return addon_data_dir().join("logs");
     }
     dashboard_dir().parent().unwrap_or(Path::new(".")).join("logs")
 }

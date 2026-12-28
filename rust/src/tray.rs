@@ -139,10 +139,15 @@ pub fn autostart_value() -> String {
     format!("\"{}\" --server", exe.to_string_lossy())
 }
 
+/// 加载项用独立 Run 值名 AgentDashRustyFilesAddon，绝不碰日常版 AgentDash / AgentDashRust。
+fn run_value_name() -> &'static str {
+    if config::is_addon() { crate::addon::RUN_VALUE_NAME } else { RUN_NAME }
+}
+
 pub(crate) fn autostart_read() -> Option<String> {
     unsafe {
         let key = winutil::wide(RUN_KEY);
-        let name = winutil::wide(RUN_NAME);
+        let name = winutil::wide(run_value_name());
         let mut hkey: isize = 0;
         if RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
             return None;
@@ -168,7 +173,7 @@ pub(crate) fn autostart_read() -> Option<String> {
 pub(crate) fn autostart_set(on: bool) -> bool {
     unsafe {
         let key = winutil::wide(RUN_KEY);
-        let name = winutil::wide(RUN_NAME);
+        let name = winutil::wide(run_value_name());
         let mut hkey: isize = 0;
         let rc = RegCreateKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, std::ptr::null(),
             0, KEY_READ | KEY_WRITE, std::ptr::null(), &mut hkey, std::ptr::null_mut());

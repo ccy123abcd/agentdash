@@ -39,6 +39,18 @@ use windows_sys::Win32::UI::Shell::ShellExecuteW;
 
 const FOCUS_EVENT: &str = "Local\\AgentDashDesktopFocus";
 const QUIT_EVENT: &str = "Local\\AgentDashDesktopQuit";
+/// 加载项模式使用独立事件名，绝不和日常版桌面窗口互相唤醒/关闭。
+const ADDON_FOCUS_EVENT: &str = "Local\\AgentDashAddonDesktopFocus";
+const ADDON_QUIT_EVENT: &str = "Local\\AgentDashAddonDesktopQuit";
+
+fn focus_event_name() -> &'static str {
+    if crate::config::is_addon() { ADDON_FOCUS_EVENT } else { FOCUS_EVENT }
+}
+
+fn quit_event_name() -> &'static str {
+    if crate::config::is_addon() { ADDON_QUIT_EVENT } else { QUIT_EVENT }
+}
+
 const EVENT_MODIFY_STATE: u32 = 0x0002;
 const SYNCHRONIZE: u32 = 0x0010_0000;
 const ERROR_ALREADY_EXISTS: u32 = 183;
@@ -80,7 +92,17 @@ fn app_url() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let base = format!("http://127.0.0.1:{}/?app=1&_={}", crate::config::port(), ts);
+    let base = if crate::config::is_addon() {
+        // 加载项：首次启动（或显式 --onboarding）先进入引导页第 1 步（手机 App 安装优先）。
+        let force = std::env::args().any(|a| a == "--onboarding");
+        if force || !crate::addon::onboarding_done() {
+            format!("http://127.0.0.1:{}/onboarding?app=1&_={}", crate::config::port(), ts)
+        } else {
+            format!("http://127.0.0.1:{}/?app=1&_={}", crate::config::port(), ts)
+        }
+    } else {
+        format!("http://127.0.0.1:{}/?app=1&_={}", crate::config::port(), ts)
+    };
     if token.is_empty() {
         base
     } else {
@@ -96,6 +118,10 @@ fn webview_data_dir() -> std::path::PathBuf {
             return std::path::PathBuf::from(p);
         }
     }
+    if crate::config::is_addon() {
+        // 加载项：WebView2 缓存放版本目录之外（更新/移除版本目录不丢登录态与缓存）。
+        return crate::config::addon_data_dir().join("webview2");
+    }
     if let Ok(la) = std::env::var("LOCALAPPDATA") {
         if !la.trim().is_empty() {
             return std::path::PathBuf::from(la).join("AgentDashRust").join("WebView2");
@@ -106,6 +132,9 @@ fn webview_data_dir() -> std::path::PathBuf {
 
 fn window_title() -> String {
     let ver = crate::config::version();
+    if crate::config::is_addon() {
+        return format!("AgentDash {} — RustyFiles Add-on", ver);
+    }
     if crate::config::locale().starts_with("en") {
         format!("AgentDash {}", ver)
     } else {
@@ -140,7 +169,7 @@ fn message_box(text: &str) {
 /// r0.57：--hidden 预热进程发现已有实例时不发事件，避免把隐藏/已有窗口误弹出来。
 #[cfg(windows)]
 unsafe fn acquire_single_instance(start_hidden: bool) -> Option<HANDLE> {
-    let name = wide(FOCUS_EVENT);
+    let name = wide(focus_event_name());
     SetLastError(0);
     let h = CreateEventW(std::ptr::null(), 0, 0, name.as_ptr());
     if h == 0 {
@@ -162,7 +191,7 @@ unsafe fn acquire_single_instance(start_hidden: bool) -> Option<HANDLE> {
 pub fn instance_running() -> bool {
     #[cfg(windows)]
     unsafe {
-        let name = wide(FOCUS_EVENT);
+        let name = wide(focus_event_name());
         let h = OpenEventW(SYNCHRONIZE | EVENT_MODIFY_STATE, 0, name.as_ptr());
         if h != 0 {
             CloseHandle(h);
@@ -180,7 +209,7 @@ pub fn instance_running() -> bool {
 pub fn focus_existing() -> bool {
     #[cfg(windows)]
     unsafe {
-        let name = wide(FOCUS_EVENT);
+        let name = wide(focus_event_name());
         let h = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
         if h != 0 {
             SetEvent(h);
@@ -198,7 +227,7 @@ pub fn focus_existing() -> bool {
 pub fn terminate() {
     #[cfg(windows)]
     unsafe {
-        let name = wide(QUIT_EVENT);
+        let name = wide(quit_event_name());
         let h = OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr());
         if h != 0 {
             SetEvent(h);
@@ -316,7 +345,7 @@ pub fn run() -> i32 {
         let hwnd = window.hwnd();
         WINDOW_HWND.store(hwnd, Ordering::Relaxed);
         // 退出事件：主进程重启/退出时让本子进程真正退出（含隐藏保温状态）。
-        let quit_name = wide(QUIT_EVENT);
+        let quit_name = wide(quit_event_name());
         let quit_h = unsafe { CreateEventW(std::ptr::null(), 0, 0, quit_name.as_ptr()) };
         // 再次双击托盘时：等待命名事件，把已有窗口还原/提到前台（隐藏保温时重新显示）。
         let ev_ptr = ev_handle as isize;
@@ -376,6 +405,9 @@ pub fn run() -> i32 {
     let data_dir = webview_data_dir();
     let _ = std::fs::create_dir_all(&data_dir);
     let mut web_ctx = WebContext::new(Some(data_dir));
+    // 加载项：页面每次加载完成后强制重新应用 look.json（主题/字体/字号/语言/材质）。
+    let page_loaded = std::sync::Arc::new(AtomicBool::new(false));
+    let page_loaded_cb = page_loaded.clone();
     let builder = WebViewBuilder::new_with_web_context(&mut web_ctx)
         .with_url(&url)
         .with_background_color((0, 0, 0, 255))
@@ -393,6 +425,9 @@ pub fn run() -> i32 {
         .with_on_page_load_handler(move |ev, _url| {
             let finished = matches!(ev, wry::PageLoadEvent::Finished);
             dlog(if finished { "page-load finished" } else { "page-load started" });
+            if finished && crate::config::is_addon() {
+                page_loaded_cb.store(true, Ordering::Relaxed);
+            }
             // 页面加载完成兜底：稍等一拍让首帧画出来再显示。
             if matches!(ev, wry::PageLoadEvent::Finished) && !start_hidden {
                 std::thread::spawn(|| {
@@ -431,11 +466,35 @@ pub fn run() -> i32 {
         }
     };
 
+    if crate::config::is_addon() {
+        #[cfg(windows)]
+        { crate::addon::apply_material(window.hwnd(), &crate::addon_look::active()); }
+    }
+
+    // 加载项：事件循环每 250ms 轮询 look.json 变化（文件监视线程已更新 active()），
+    // 变化时热应用 CSS 变量 / 缩放 / DWM 材质；页面每次加载完成后再强制应用一次。
+    let mut last_look: Option<crate::addon_look::LookState> = None;
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
+        if crate::config::is_addon() {
+            *control_flow = ControlFlow::WaitUntil(std::time::Instant::now() + std::time::Duration::from_millis(250));
+            let cur = crate::addon_look::active();
+            if last_look.as_ref() != Some(&cur) || page_loaded.swap(false, Ordering::Relaxed) {
+                last_look = Some(cur.clone());
+                let _ = webview.evaluate_script(&cur.apply_js());
+                let _ = webview.zoom((cur.text_percent as f64) / 100.0);
+                #[cfg(windows)]
+                { crate::addon::apply_material(window.hwnd(), &cur); }
+            }
+        } else {
+            *control_flow = ControlFlow::Wait;
+        }
         match event {
-            // r0.57：关窗改为隐藏保温（不退出进程），下次双击托盘秒开；真正退出走托盘退出/主服务退出。
+            // 日常版：关窗改为隐藏保温（不退出进程），下次双击托盘秒开；真正退出走托盘退出/主服务退出。
+            // 加载项：单进程窗口，关窗即退出整个进程（RustyFiles 的 Remove 也会发退出事件）。
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                if crate::config::is_addon() {
+                    std::process::exit(0);
+                }
                 #[cfg(windows)]
                 hide_desktop_window(WINDOW_HWND.load(Ordering::Relaxed));
                 #[cfg(not(windows))]
@@ -466,7 +525,7 @@ mod tests {
     fn app_url_uses_app_flag_and_cache_buster() {
         let u = app_url();
         assert!(u.starts_with("http://127.0.0.1:"), "{}", u);
-        assert!(u.contains("/?app=1&_="), "{}", u);
+        assert!(u.contains("app=1&_="), "{}", u);
         // 每次调用时间戳不同（至少格式是数字），避免 WebView2 复用旧 index.html 缓存。
         let tail = u.split("&_=").nth(1).unwrap_or("");
         let ts: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();

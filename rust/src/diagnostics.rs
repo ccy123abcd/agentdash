@@ -31,6 +31,8 @@ fn cfg() -> JVal {
 }
 
 fn enabled() -> bool {
+    // 加载项版硬关闭匿名诊断：不上传任何遥测数据。
+    if config::is_addon() { return false; }
     cfg().get("diag_enabled").and_then(|v| v.as_bool()).unwrap_or(false)
 }
 

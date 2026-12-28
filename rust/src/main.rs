@@ -3,13 +3,21 @@
 //! 一期：HTTP 看板骨架 + 静态前端 + UDP 发现 + 只读 API + token 鉴权。
 //! 和 Python 版并行跑在不同端口，互不干扰。详见 SPEC.md。
 
+mod addon;
+mod addon_look;
 mod api;
 mod approval;
 mod apk;
 mod audio_guard;
+#[cfg(not(feature = "addon"))]
 mod audio_sink;
+#[cfg(not(feature = "addon"))]
 #[allow(dead_code)]
 mod bridge;
+#[cfg(not(feature = "addon"))]
+mod bridge_service;
+#[cfg(feature = "addon")]
+#[path = "bridge_service_stub.rs"]
 mod bridge_service;
 mod claude_l0;
 mod codex_hook;
@@ -50,10 +58,21 @@ mod watchdog;
 mod window_keeper;
 mod winutil;
 mod workbuddy_hook;
+#[cfg(not(feature = "addon"))]
 mod zoomcam;
 
+#[allow(unreachable_code)]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    // addon/rustyfiles 分支：加载项模式（独立版本线 0.1.0，只含免费核心）。
+    // RustyFiles 商店安装后以 `--theme ... --lang ...` 直接拉起窗口；`--uninstall` 一键自清理。
+    #[cfg(feature = "addon")]
+    {
+        if args.iter().any(|a| a == "--uninstall") {
+            std::process::exit(addon::run_uninstall());
+        }
+        addon::run_addon_mode(&args);
+    }
     // r0.14：WorkBuddy 语音钩子子命令。由 WorkBuddy 以子进程调用，必须最先处理、
     // 不启动任何服务/线程，失败也 exit 0（绝不能拖累 WorkBuddy 本体）。
     if args.iter().any(|a| a == "--hook-notify") {
@@ -146,6 +165,7 @@ fn main() {
         wake::start();
         // r0.20：拉起 Python zoomcam.py（虚拟摄像头喂帧），仅本机设置了
         // AGENTDASH_PYTHON + AGENTDASH_ZOOMCAM 才生效；闸门隔离时内部跳过。
+        #[cfg(not(feature = "addon"))]
         zoomcam::ensure_zoomcam();
         // r0.30：VB-CABLE 只给录音用；默认播放被虚拟线抢走时抢回真实扬声器。
         audio_guard::start();

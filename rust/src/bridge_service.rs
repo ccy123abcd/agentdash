@@ -8,6 +8,7 @@
 use std::env;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -121,7 +122,18 @@ impl CamState {
         if g.client == ip {
             g.on = false;
             g.client.clear();
-            g.error = "peer_closed".into();
+            if g.error != "pro_not_allowed" {
+                g.error = "peer_closed".into();
+            }
+        }
+    }
+
+    fn end_pro_if(&self, ip: &str) {
+        let mut g = self.inner.lock().unwrap();
+        if g.client == ip {
+            g.on = false;
+            g.client.clear();
+            g.error = "pro_not_allowed".into();
         }
     }
 
@@ -178,6 +190,51 @@ pub fn jpeg_size(jpeg: &[u8]) -> (u32, u32) {
     (0, 0)
 }
 
+// ---- r0.63 Fix B：Pro 桥门控（不改配对/token 算法，只在握手成功后校验权益） ----
+// 复查周期 2s（对齐 Python cam_bridge/mic_worker 的周期性 _lic_ok 收口并收紧延迟）。
+// 复查线程通过 shutdown 本连接打断阻塞中的 read_packet，绝不截断半包后继续读（避免错位误杀正常连接）。
+const PRO_CHECK_INTERVAL: Duration = Duration::from_secs(2);
+
+struct CamGateGuard {
+    stop: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for CamGateGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() { let _ = h.join(); }
+    }
+}
+
+fn spawn_cam_pro_guard(stream: &TcpStream, ip: &str, state: &Arc<CamState>) -> Option<CamGateGuard> {
+    let watch_stream = match stream.try_clone() {
+        Ok(s) => s,
+        Err(_) => return None,
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_w = stop.clone();
+    let ip_w = ip.to_string();
+    let st_w = state.clone();
+    let handle = thread::spawn(move || {
+        let mut last = Instant::now();
+        loop {
+            if stop_w.load(Ordering::Relaxed) { break; }
+            if last.elapsed() >= PRO_CHECK_INTERVAL {
+                last = Instant::now();
+                if !crate::license::pro_allowed() {
+                    st_w.end_pro_if(&ip_w);
+                    let _ = watch_stream.shutdown(std::net::Shutdown::Both);
+                    eprintln!("[rust/cam] {} Pro 已到期/不可用，断开已建立推流", ip_w);
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+    });
+    Some(CamGateGuard { stop, handle: Some(handle) })
+}
+
 fn cam_conn(mut stream: TcpStream, token: String, state: Arc<CamState>) {
     let ip = peer_ip(&stream);
     let hs = match bridge::authenticate(&mut stream, &token, crate::pair_auth::window_open()) {
@@ -192,7 +249,13 @@ fn cam_conn(mut stream: TcpStream, token: String, state: Arc<CamState>) {
         // authenticate 已经确认配对窗口开着才返回 legacy；窗口外根本走不到这里。
         println!("[rust/cam] {} 老 APK 在配对窗口内放行，首帧未丢", ip);
     }
+    if !crate::license::pro_allowed() {
+        eprintln!("[rust/cam] {} Pro 不可用（试用到期或未激活），拒绝摄像头推流", ip);
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        return;
+    }
     state.begin(ip.clone());
+    let _guard = spawn_cam_pro_guard(&stream, &ip, &state);
     loop {
         match bridge::read_packet(&mut stream, CAM_MAX_FRAME) {
             Ok(frame) => state.push(frame),
@@ -202,6 +265,7 @@ fn cam_conn(mut stream: TcpStream, token: String, state: Arc<CamState>) {
             }
         }
     }
+    drop(_guard);
     state.end_if(&ip);
 }
 
@@ -320,7 +384,18 @@ impl MicState {
         if g.client == ip {
             g.on = false;
             g.client.clear();
-            g.error = "peer_closed".into();
+            if g.error != "pro_not_allowed" {
+                g.error = "peer_closed".into();
+            }
+        }
+    }
+
+    fn end_pro_if(&self, ip: &str) {
+        let mut g = self.inner.lock().unwrap();
+        if g.client == ip {
+            g.on = false;
+            g.client.clear();
+            g.error = "pro_not_allowed".into();
         }
     }
 
@@ -357,6 +432,46 @@ impl MicState {
     }
 }
 
+struct MicGateGuard {
+    stop: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for MicGateGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() { let _ = h.join(); }
+    }
+}
+
+fn spawn_mic_pro_guard(stream: &TcpStream, ip: &str, state: &Arc<MicState>) -> Option<MicGateGuard> {
+    let watch_stream = match stream.try_clone() {
+        Ok(s) => s,
+        Err(_) => return None,
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_w = stop.clone();
+    let ip_w = ip.to_string();
+    let st_w = state.clone();
+    let handle = thread::spawn(move || {
+        let mut last = Instant::now();
+        loop {
+            if stop_w.load(Ordering::Relaxed) { break; }
+            if last.elapsed() >= PRO_CHECK_INTERVAL {
+                last = Instant::now();
+                if !crate::license::pro_allowed() {
+                    st_w.end_pro_if(&ip_w);
+                    let _ = watch_stream.shutdown(std::net::Shutdown::Both);
+                    eprintln!("[rust/mic] {} Pro 已到期/不可用，断开已建立推流", ip_w);
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+    });
+    Some(MicGateGuard { stop, handle: Some(handle) })
+}
+
 fn mic_conn(mut stream: TcpStream, token: String, state: Arc<MicState>) {
     let ip = peer_ip(&stream);
     let hs = match bridge::authenticate(&mut stream, &token, crate::pair_auth::window_open()) {
@@ -369,6 +484,11 @@ fn mic_conn(mut stream: TcpStream, token: String, state: Arc<MicState>) {
     };
     if hs.legacy {
         println!("[rust/mic] {} 老 APK 在配对窗口内放行，20 字节头未丢", ip);
+    }
+    if !crate::license::pro_allowed() {
+        eprintln!("[rust/mic] {} Pro 不可用（试用到期或未激活），拒绝麦克风推流", ip);
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        return;
     }
     let mut head = [0u8; 20];
     if let Err(e) = stream.read_exact(&mut head) {
@@ -383,7 +503,13 @@ fn mic_conn(mut stream: TcpStream, token: String, state: Arc<MicState>) {
             return;
         }
     };
+    if !crate::license::pro_allowed() {
+        eprintln!("[rust/mic] {} 读取头部后 Pro 已不可用，拒绝推流", ip);
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        return;
+    }
     state.begin(ip.clone(), rate, ch, bits, frame_ms);
+    let _guard = spawn_mic_pro_guard(&stream, &ip, &state);
     loop {
         match bridge::read_packet(&mut stream, PCM_MAX_CHUNK) {
             Ok(pcm) => state.push_pcm(&pcm),
@@ -393,6 +519,7 @@ fn mic_conn(mut stream: TcpStream, token: String, state: Arc<MicState>) {
             }
         }
     }
+    drop(_guard);
     state.end_if(&ip);
 }
 
@@ -484,6 +611,21 @@ mod tests {
     fn jpeg_size_parses_sof() {
         assert_eq!(jpeg_size(&fake_jpeg()), (800, 240));
         assert_eq!(jpeg_size(b"not jpeg"), (0, 0));
+    }
+
+    #[test]
+    fn pro_denied_status_not_overwritten_by_end_if() {
+        let cs = CamState::default();
+        cs.begin("127.0.0.1".into());
+        cs.end_pro_if("127.0.0.1");
+        cs.end_if("127.0.0.1");
+        assert!(cs.status_json().contains("\"on\":false"));
+        assert!(cs.status_json().contains("pro_not_allowed"));
+        let ms = MicState::default();
+        ms.begin("127.0.0.1".into(), 48000, 1, 16, 20);
+        ms.end_pro_if("127.0.0.1");
+        ms.end_if("127.0.0.1");
+        assert!(ms.status_json().contains("pro_not_allowed"));
     }
 
     #[test]

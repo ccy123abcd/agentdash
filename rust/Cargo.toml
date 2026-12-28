@@ -1,8 +1,18 @@
 [package]
 name = "agentdash-rust"
-version = "0.8.0"
+version = "0.1.0"
 edition = "2021"
-description = "AgentDash 电脑端 Rust 移植版（独立版本线 r0.xx）"
+description = "AgentDash free-core dashboard add-on for RustyFiles (Apache-2.0)"
+license = "Apache-2.0"
+
+[features]
+default = []
+# RustyFiles store package: free core only, no Pro camera/mic bridges, no audio sink, no auto-update.
+addon = []
+
+[[bin]]
+name = "agentdash"
+path = "src/main.rs"
 
 # 一期 HTTP/UDP/JSON 用标准库手写；r0.02 起数据采集引入 windows-sys 调系统 API。
 [dependencies]

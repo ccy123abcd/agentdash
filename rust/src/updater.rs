@@ -246,6 +246,9 @@ fn fetch_manifest() -> Result<JVal, String> {
 
 /// GET /api/update/check：返回前端要的形状；断网/坏清单一律静默 unavailable。
 pub fn check_json() -> String {
+    if config::is_addon() {
+        return "{\"ok\":false,\"status\":\"disabled\",\"store_managed\":true,\"reason\":\"updates_are_managed_by_rustyfiles\"}".into();
+    }
     let cur = config::version();
     let checked = now();
     let m = match fetch_manifest() {
@@ -389,6 +392,7 @@ pub fn should_auto_download(auto_on: bool, available: bool, busy_now: bool) -> b
 /// 有新版就后台下载；download 模式停在「已下载」等用户确认；full 模式下载完自动静默安装。
 /// 不发托盘气泡——状态只在用户打开看板时可见（用户 2026-12-23 要求）。
 pub fn start_auto_update() {
+    if config::is_addon() { return; } // 加载项由 RustyFiles 负责更新，绝不开自动更新线程
     let _ = std::thread::Builder::new().name("auto-update".into()).spawn(|| {
         loop {
             auto_update_tick();
@@ -423,6 +427,9 @@ fn auto_update_tick() {
 
 /// POST /api/update/download：用户确认后才启动；返回是否真的开始了。
 pub fn start_download() -> (bool, String) {
+    if config::is_addon() {
+        return (false, "{\"ok\":false,\"error\":\"store_managed_updates_only\"}".into());
+    }
     let s = load_state();
     let status = s.get("status").and_then(|v| v.as_str()).unwrap_or("");
     let m = s.get("manifest").cloned().unwrap_or(JVal::Null);
@@ -580,6 +587,9 @@ try { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyConti
 
 /// POST /api/update/install：只切换已校验包，worker 独立于当前进程。
 pub fn install_json() -> (bool, String) {
+    if config::is_addon() {
+        return (false, "{\"ok\":false,\"error\":\"store_managed_updates_only\"}".into());
+    }
     let Some(zip) = staged_path() else {
         return (false, "{\"ok\":false,\"error\":\"no_staged_package\"}".into());
     };

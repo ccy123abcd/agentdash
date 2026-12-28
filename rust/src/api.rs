@@ -126,6 +126,15 @@ fn dispatch_post(req: &Request) -> Response {
     if p == "/api/pair/confirm" {
         return pair_confirm(req);
     }
+    // addon/rustyfiles 分支：加载项引导（完成/重置）与 USB 安装手机 App（全部要 token）。
+    if p == "/api/addon/onboarding" {
+        if !authed(req) { return forbidden(); }
+        return Response::json(200, &crate::addon::onboarding_post(&req.body));
+    }
+    if p == "/api/addon/usb-install" {
+        if !authed(req) { return forbidden(); }
+        return Response::json(200, &crate::addon::usb_install_json(&req.body));
+    }
     // r0.50：窗口管家（记忆 / 不再记忆 / 恢复 / 忘记某个软件），桌面窗口「窗口管家」页调用。
     if p.starts_with("/api/wk/") {
         if !authed(req) { return forbidden(); }
@@ -380,6 +389,13 @@ pub fn dispatch(req: &Request) -> Response {
     if p == "/manifest.json" {
         return serve_static("manifest.json", "application/manifest+json");
     }
+    // 加载项：首次启动引导页（手机 App 安装优先，五步说明；英文）。
+    if p == "/onboarding" || p == "/onboarding.html" {
+        return serve_onboarding(req);
+    }
+    if p == "/addon.js" {
+        return serve_static("addon.js", "application/javascript; charset=utf-8");
+    }
     if p.starts_with("/icons/") {
         let name = p.rsplit('/').next().unwrap_or("");
         if name.ends_with(".png") {
@@ -490,6 +506,9 @@ pub fn dispatch(req: &Request) -> Response {
             }
         }
         "/api/license/status" => Response::json(200, &crate::license::status_json()),
+        // addon/rustyfiles：加载项状态与 look.json 实际生效值（核验用）。
+        "/api/addon/status" => Response::json(200, &crate::addon::status_json()),
+        "/api/addon/look" => Response::json(200, &crate::addon::look_json()),
         "/api/quota" => Response::json(200, &crate::quota::collect_json()),
         "/api/usage" => Response::json(200, &crate::hermes_l0::usage_snapshot()),
         // r0.14：WorkBuddy 语音提示钩子真实状态（对齐 Python workbuddy_hook.status()）。
@@ -600,7 +619,38 @@ fn serve_index(req: &Request) -> Response {
         }
     }
 
+    // 加载项：注入 __AGENT_ADDON__ 标记 + addon.js（右下角「手机安装引导」入口 + 配对确认条）。
+    if config::is_addon() {
+        let js = format!(
+            "<script>window.__AGENT_ADDON__=true;window.__AGENT_UI_LANG__={};</script><script src=\"/addon.js\"></script>",
+            crate::json::escape(crate::addon_look::active().ui_lang()));
+        if let Some(pos) = html.rfind("</body>") {
+            html.insert_str(pos, &js);
+        } else {
+            html.push_str(&js);
+        }
+    }
+
     Response::bytes(200, "text/html; charset=utf-8", html.into_bytes())
+}
+
+/// 加载项引导页：读 dashboard/onboarding.html，注入当前 look.json 样式变量与版本号；
+/// 仅本机回环请求注入 token（和 serve_index 同口径），页面按钮才能调 /api/addon/*。
+fn serve_onboarding(req: &Request) -> Response {
+    let raw = match fs::read(config::dashboard_dir().join("onboarding.html")) {
+        Ok(b) => b,
+        Err(e) => return Response::text(500, &format!("onboarding.html read failed: {}", e)),
+    };
+    let mut html = String::from_utf8_lossy(&raw).to_string();
+    let look = crate::addon_look::active();
+    html = html.replace("__AGENT_LOOK_CSS__", &look.css());
+    html = html.replace("__AGENT_VERSION__", &crate::json::escape(&config::version()));
+    html = html.replace("__AGENT_UI_LANG__", &crate::json::escape(look.ui_lang()));
+    let tok = if is_local(&req.peer) && host_is_loopback(req) { config::token() } else { String::new() };
+    let tok_js = if tok.is_empty() { "\"\"".to_string() } else { crate::json::escape(&tok) };
+    html = html.replace("__AGENT_TOKEN__", &tok_js);
+    html = html.replace("__OFFICIAL_PAGE__", &crate::json::escape(crate::addon::OFFICIAL_PAGE_URL));
+    html = html.replace("__OFFICIAL_APK__", &crate::json::escape(crate::addon::OFFICIAL_APK_URL));    Response::bytes(200, "text/html; charset=utf-8", html.into_bytes())
 }
 
 fn serve_html(name: &str) -> Response {

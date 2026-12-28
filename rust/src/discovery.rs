@@ -43,6 +43,16 @@ fn answer(sock: &UdpSocket, buf: &[u8], n: usize, src: SocketAddr, port: u16) {
     }
 }
 
+fn recv_loop(sock: UdpSocket, port: u16) -> std::io::Result<()> {
+    let mut buf = [0u8; 1024];
+    loop {
+        match sock.recv_from(&mut buf) {
+            Ok((n, src)) => answer(&sock, &buf, n, src, port),
+            Err(e) => eprintln!("[rust] UDP recv 失败: {}", e),
+        }
+    }
+}
+
 /// 绑定发现端口；失败（被旧版占用）就每 RETRY_SECS 秒重试，永不放弃。
 pub fn serve() -> std::io::Result<()> {
     let port_cfg = config::discover_port();
@@ -54,13 +64,7 @@ pub fn serve() -> std::io::Result<()> {
                 println!("[{}] UDP 发现已启动 0.0.0.0:{} -> 端口 {}",
                     config::version(), port_cfg, port);
                 warned = false;
-                let mut buf = [0u8; 1024];
-                loop {
-                    match sock.recv_from(&mut buf) {
-                        Ok((n, src)) => answer(&sock, &buf, n, src, port),
-                        Err(e) => eprintln!("[rust] UDP recv 失败: {}", e),
-                    }
-                }
+                return recv_loop(sock, port);
             }
             Err(e) => {
                 if !warned {
@@ -71,6 +75,27 @@ pub fn serve() -> std::io::Result<()> {
                 std::thread::sleep(Duration::from_secs(RETRY_SECS));
             }
         }
+    }
+}
+
+/// 加载项：手机端 UDP 发现固定发 8866（不可改 APK），所以优先绑 8866；
+/// 8866 被占用时退到 18966，两者都占用就每 2 秒重试，永不放弃。
+pub fn serve_addon() -> std::io::Result<()> {
+    let port = config::port();
+    let mut warned = false;
+    loop {
+        for cfg in [config::ADDON_DISCOVER_PORT, 18966u16] {
+            if let Ok(sock) = UdpSocket::bind(("0.0.0.0", cfg)) {
+                println!("[{}] UDP 发现已启动 0.0.0.0:{} -> 端口 {}",
+                    config::version(), cfg, port);
+                return recv_loop(sock, port);
+            }
+        }
+        if !warned {
+            eprintln!("[rust] UDP 发现端口 8866/18966 被占用，每 {} 秒重试", RETRY_SECS);
+            warned = true;
+        }
+        std::thread::sleep(Duration::from_secs(RETRY_SECS));
     }
 }
 

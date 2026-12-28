@@ -1,0 +1,27 @@
+{
+  "id": "agentdash",
+  "name": "AgentDash",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "by": "community",
+  "author": "pending-github-username",
+  "experimental": true,
+  "source": "https://github.com/OWNER/REPO/tree/addon/rustyfiles",
+  "files": {
+    "x64": {
+      "url": "https://github.com/OWNER/REPO/releases/download/v0.1.0/agentdash-0.1.0-x64.zip",
+      "sha256": "3ad16c150dc840a7f30aa78ff5cde05692921bfec0bec877c8760404ca91a4ad",
+      "size": 1231638
+    }
+  },
+  "uninstall": "--uninstall",
+  "icon": "https://github.com/OWNER/REPO/releases/download/v0.1.0/agentdash-256.png",
+  "summary": "Windows PC dashboard + Android phone companion (free core).",
+  "description": "AgentDash shows CPU, GPU, memory, disk, network, temperatures, processes and a quick app launcher on your Windows PC and mirrors the same dashboard on a paired Android phone. This add-on package contains the free core only; Pro camera and voice streaming are not included.",
+  "usage": "1. Install the AgentDash Android phone app first: scan the QR code on the setup page (opens https://aivaultpro.com/agentdash-download) or connect the phone over USB and click Install via USB. The phone app is required before pairing. 2. Connect the phone and the PC on the same Wi-Fi network, or enable USB tethering on the phone. 3. Open the phone app, click Open pairing window on the PC setup page, then approve the pairing request on the PC. 4. Use the free dashboard on the PC and phone. 5. Optional Pro camera/voice features are not included in this add-on package; get them from the official site https://aivaultpro.com/agentdash-download",
+  "screenshots": [
+    "https://github.com/OWNER/REPO/releases/download/v0.1.0/screenshot-1.png",
+    "https://github.com/OWNER/REPO/releases/download/v0.1.0/screenshot-2.png",
+    "https://github.com/OWNER/REPO/releases/download/v0.1.0/screenshot-3.png"
+  ]
+}

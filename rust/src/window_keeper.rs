@@ -71,7 +71,11 @@ pub fn config_path() -> PathBuf {
             return PathBuf::from(p);
         }
     }
-    let user_dir = crate::config::repo_root(); // = dashboard_dir().parent() = 用户数据目录
+    let user_dir = if crate::config::is_addon() {
+        crate::config::addon_data_dir() // 加载项：放版本目录之外，更新不丢
+    } else {
+        crate::config::repo_root() // = dashboard_dir().parent() = 用户数据目录
+    };
     let primary = user_dir.join("window-keeper.json");
     // 新路径已有文件 → 用它；否则看 exe 同目录旧文件（迁移兼容）。
     if primary.is_file() {
