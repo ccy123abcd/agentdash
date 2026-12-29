@@ -66,7 +66,8 @@ jobs:
         # rustc writes absolute cargo registry paths into panic strings on the runner;
         # remap them so the public add-on zip carries no user-home path literals.
         env:
-          RUSTFLAGS: "--remap-path-prefix=C:\Users=home --remap-path-prefix=D:\a=ci --remap-path-prefix=E:\Projects=dev --remap-path-prefix=D:\Desktop=desktop"
+          RUSTFLAGS: |-
+            --remap-path-prefix=C:\Users=home --remap-path-prefix=D:\a=ci --remap-path-prefix=E:\Projects=dev --remap-path-prefix=D:\Desktop=desktop
         run: cargo build --release --locked --features addon
 
       - name: Package the free core (allow-list zip, agentdash.exe at the top level)
