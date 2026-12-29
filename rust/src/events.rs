@@ -171,7 +171,16 @@ mod tests {
         let ev = json::parse(&line).unwrap();
         assert!(ev.get("id").and_then(|v| v.as_f64()).unwrap() > 0.0);
         assert_eq!(ev.get("speak").and_then(|v| v.as_bool()), Some(true));
-        assert_eq!(ev.get("speak_text").and_then(|v| v.as_str()), Some("任务完成了"));
+        // 播报短句跟随系统语言（中文 Windows 是「任务完成了」，英文 Windows 是
+        // "Task complete."）；这里按当前 locale 的 TTS 表取 done 短句做断言，
+        // 避免 GitHub Actions 英文 runner 上因硬编码中文而失败。
+        let expect = {
+            let raw = config::tts_strings(&config::locale());
+            let table = json::parse(&raw).unwrap();
+            table.get("done").and_then(|v| v.as_str()).unwrap_or("").to_string()
+        };
+        assert!(!expect.is_empty(), "tts table must define a done phrase");
+        assert_eq!(ev.get("speak_text").and_then(|v| v.as_str()), Some(expect.as_str()));
         let out = read_json(&p, 0, 10);
         assert!(out.contains("任务结束"));
         let _ = fs::remove_file(&p);
