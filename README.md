@@ -3,7 +3,7 @@
 **Turn your old phone into a control deck for your PC.**
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Download](https://img.shields.io/badge/Download-r1.21-green.svg)](https://aivaultpro.com/agentdash)
+[![Download](https://img.shields.io/badge/Download-r1.28-green.svg)](https://aivaultpro.com/agentdash)
 [![RustyStore](https://img.shields.io/badge/Listed%20on-RustyStore-orange.svg)](https://rustystore.aivaultpro.com/en/?q=AgentDash)
 
 ![AgentDash dashboard](assets/dashboard.png)
@@ -36,7 +36,7 @@ Written in Rust. Small, fast, no runtime to install.
 
 ## Install
 
-1. Download the latest release (r1.21) from [aivaultpro.com/agentdash](https://aivaultpro.com/agentdash) — [installer (.exe)](https://aivaultpro.com/downloads/AgentDash-Rust-Setup-r1.21.exe) or [full package (.zip)](https://aivaultpro.com/downloads/AgentDash-Rust-r1.21.zip)
+1. Download the latest release (r1.28) from [aivaultpro.com/agentdash](https://aivaultpro.com/agentdash) — [installer (.exe)](https://aivaultpro.com/downloads/AgentDash-Rust-Setup-r1.28.exe) or [full package (.zip)](https://aivaultpro.com/downloads/AgentDash-Rust-r1.28.zip)
 2. Install or unzip and run AgentDash on your PC
 3. Install the companion Android app from the same page, open it, and it connects to your PC on the same network
 
